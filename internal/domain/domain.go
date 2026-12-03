@@ -1,0 +1,61 @@
+// Package domain 定义 White Sail 的核心领域实体与枚举。
+package domain
+
+// ChatType 会话类型，对应设计文档中的 private | group | channel。
+type ChatType string
+
+const (
+	ChatPrivate ChatType = "private"
+	ChatGroup   ChatType = "group"
+	ChatChannel ChatType = "channel"
+)
+
+// MessageStatus 消息状态，覆盖乐观发送流程。
+type MessageStatus string
+
+const (
+	MessageSending MessageStatus = "sending"
+	MessageSent    MessageStatus = "sent"
+	MessageRead    MessageStatus = "read"
+	MessageFailed  MessageStatus = "failed"
+)
+
+// User 联系人 / 消息发送者。
+type User struct {
+	ID          int64
+	FirstName   string
+	LastName    string
+	Username    string
+	DisplayName string
+}
+
+// Chat 会话元数据，SortKey 用于按最近活动排序。
+type Chat struct {
+	ID            int64
+	Type          ChatType
+	Title         string
+	LastMessageID int64
+	UnreadCount   int
+	Pinned        bool
+	Muted         bool
+	SortKey       int64
+}
+
+// Message 消息缓存。Date 为 Unix 秒；Outgoing 表示是否为自己发出的消息。
+type Message struct {
+	ID       int64
+	ChatID   int64
+	SenderID int64
+	Text     string
+	Date     int64
+	Outgoing bool
+	Status   MessageStatus
+}
+
+// Settings 用户设置，全部持久化到 SQLite 的 state 表，不生成配置文件。
+type Settings struct {
+	Theme                string
+	NotificationsEnabled bool
+	APIID                int64
+	APIHash              string
+}
