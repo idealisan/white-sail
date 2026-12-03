@@ -111,17 +111,29 @@ type client struct {
 	updates     *updateHandler
 	sessionPath string
 
-	mu    sync.RWMutex
-	peers map[int64]tg.InputPeerClass
+	mu      sync.RWMutex
+	peers   map[int64]tg.InputPeerClass
+	started bool
 }
 
 func (c *client) Auth() AuthFlow { return c.auth }
 
 // Start 建立连接并立即返回；客户端在后台保持 reconnect，直到 Close 或生命周期结束。
 func (c *client) Start(ctx context.Context) error {
+	c.mu.Lock()
+	if c.started {
+		c.mu.Unlock()
+		return nil
+	}
+	c.started = true
+	c.mu.Unlock()
+
 	started := time.Now()
 	slog.Info("telegram client starting", "session_path", c.sessionPath)
 	if err := c.raw.Start(ctx); err != nil {
+		c.mu.Lock()
+		c.started = false
+		c.mu.Unlock()
 		slog.Error("telegram client start failed", "err", err, "elapsed_ms", time.Since(started).Milliseconds())
 		return fmt.Errorf("启动 Telegram 客户端: %w", err)
 	}

@@ -94,6 +94,10 @@ func (a *App) OnRequestCode(phone string) {
 			a.fail("app.request_code", err, "Telegram 客户端未就绪，请检查凭据")
 			return
 		}
+		if err := c.Start(a.ctx); err != nil {
+			a.fail("app.request_code", err, "Telegram 客户端启动失败，请检查代理设置")
+			return
+		}
 		codeHash, err := c.Auth().SendCode(a.ctx, phone)
 		if err != nil {
 			a.fail("app.request_code", err, "验证码发送失败，请检查手机号后重试")
@@ -131,6 +135,10 @@ func (a *App) OnVerifyCode(code string) {
 			a.fail("app.verify_code", err, "Telegram 客户端未就绪，请检查凭据")
 			return
 		}
+		if err := c.Start(a.ctx); err != nil {
+			a.fail("app.verify_code", err, "Telegram 客户端启动失败，请检查代理设置")
+			return
+		}
 		if err := c.Auth().SignIn(a.ctx, phone, codeHash, code); err != nil {
 			if errors.Is(err, telegram.ErrPasswordRequired) {
 				a.setState(func(s *view.State) {
@@ -159,6 +167,10 @@ func (a *App) OnSubmitPassword(password string) {
 		c, err := a.ensureClient()
 		if err != nil {
 			a.fail("app.submit_password", err, "Telegram 客户端未就绪，请检查凭据")
+			return
+		}
+		if err := c.Start(a.ctx); err != nil {
+			a.fail("app.submit_password", err, "Telegram 客户端启动失败，请检查代理设置")
 			return
 		}
 		if err := c.Auth().Password(a.ctx, password); err != nil {

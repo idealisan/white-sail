@@ -123,6 +123,11 @@ func (a *App) OnSelectChat(id int64) {
 				"chat_id", id, "err", err)
 			return
 		}
+		if err := c.Start(a.ctx); err != nil {
+			slog.Warn("client start skipped history", "action", "app.fetch_history",
+				"chat_id", id, "err", err)
+			return
+		}
 		msgs, err := c.History(a.ctx, id, pageSize)
 		if err != nil {
 			slog.Warn("fetch history failed, showing cache", "action", "app.fetch_history",
@@ -172,6 +177,10 @@ func (a *App) OnSendText(chatID int64, text string) {
 	a.runAsync("app.send_text", func() {
 		c, err := a.ensureClient()
 		if err != nil {
+			a.markPendingFailed(chatID, msg.ID, err)
+			return
+		}
+		if err := c.Start(a.ctx); err != nil {
 			a.markPendingFailed(chatID, msg.ID, err)
 			return
 		}

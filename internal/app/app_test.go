@@ -162,6 +162,7 @@ type fakeClient struct {
 	send     func(int64, string) (domain.Message, error)
 	callback func(domain.Message)
 	captured telegram.Options
+	starts   int
 	closed   bool
 }
 
@@ -178,7 +179,12 @@ func (f *fakeClient) Auth() telegram.AuthFlow {
 	return f.auth
 }
 
-func (f *fakeClient) Start(context.Context) error { return nil }
+func (f *fakeClient) Start(context.Context) error {
+	f.mu.Lock()
+	f.starts++
+	f.mu.Unlock()
+	return nil
+}
 
 func (f *fakeClient) Dialogs(context.Context) ([]domain.Chat, error) {
 	return f.dialogs, nil
@@ -526,6 +532,23 @@ func TestProxySelectAndDelete(t *testing.T) {
 	got, _ = st.Settings()
 	if len(got.ProxyList) != 1 || !got.ProxyList[0].Selected {
 		t.Fatalf("删除后应自动选中剩余条目: %+v", got.ProxyList)
+	}
+}
+
+func TestRequestCodeStartsClientBeforeSendCode(t *testing.T) {
+	st := newFakeStore()
+	st.settings = domain.Settings{APIID: 1, APIHash: "0123456789abcdef"}
+	client := &fakeClient{}
+	app := newTestApp(t, st, client)
+
+	app.OnRequestCode("+8613800001234")
+	waitFor(t, func() bool { return app.State().LoginStep == view.LoginCode })
+
+	client.mu.Lock()
+	starts := client.starts
+	client.mu.Unlock()
+	if starts == 0 {
+		t.Fatal("发送验证码前必须先启动 Telegram 客户端")
 	}
 }
 
