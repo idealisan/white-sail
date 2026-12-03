@@ -8,7 +8,7 @@ import (
 // 由上层写入 SQLite。
 func (a *App) settings(c *ui.Context) {
 	t := c.Theme()
-	ui.Column(c).Fill().Padding(28, 32).Gap(12).Children(func() {
+	ui.Column(c).Fill().Grow(1).Padding(28, 32).Gap(12).Children(func() {
 		ui.Text(c, "设置").FontSize(20).FontWeight(600).TextColor(t.Text)
 
 		ui.Text(c, "账号").FontSize(15).FontWeight(600).TextColor(t.Text).Margin(12, 0, 0, 0)
@@ -52,7 +52,7 @@ func (a *App) settings(c *ui.Context) {
 
 		ui.Text(c, "网络代理").FontSize(15).FontWeight(600).TextColor(t.Text).Margin(18, 0, 0, 0)
 		ui.Text(c, "使用代理").FontSize(13).TextColor(t.TextMuted)
-		enabledSwitch := ui.Segmented(c, &a.d.proxyEnabledIndex, "off", "on").Label("代理总开关")
+		enabledSwitch := ui.Segmented(c, &a.d.proxyEnabledIndex, "off", "on").Width(120).Label("代理总开关")
 		if enabledSwitch.Changed() {
 			enabled := a.d.proxyEnabledIndex == 1
 			logAction("proxy_enabled", "enabled", enabled)
@@ -62,13 +62,13 @@ func (a *App) settings(c *ui.Context) {
 			ui.Text(c, "暂无代理配置").FontSize(12).TextColor(t.TextMuted).Margin(6, 0, 0, 0)
 		}
 		for _, proxyEntry := range a.state.Proxies {
-			proxyRow(c, proxyEntry, func() {
+			proxyRow(c, proxyEntry, 320, func() {
 				logAction("proxy_select", "proxy_id", proxyEntry.ID)
 				a.handler.OnProxySelected(proxyEntry.ID)
 				a.handler.OnEditProxy(proxyEntry.ID)
 			})
 		}
-		if ui.Button(c, "添加代理").Margin(6, 0, 0, 0).Clicked() {
+		if ui.Button(c, "添加代理").Width(160).Margin(6, 0, 0, 0).Clicked() {
 			logAction("proxy_add")
 			a.handler.OnAddProxy()
 		}

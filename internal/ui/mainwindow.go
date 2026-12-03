@@ -9,10 +9,10 @@ import (
 
 // main 渲染三栏主窗口：导航栏 + 会话列表 + 消息区（设置页替换消息区）。
 func (a *App) main(c *ui.Context) {
-	ui.Row(c).Fill().Children(func() {
+	ui.Row(c).Fill().Grow(1).Children(func() {
 		a.navBar(c)
 		a.chatPane(c)
-		ui.Column(c).Grow(1).Children(func() {
+		ui.Column(c).Grow(1).FillHeight().Children(func() {
 			if a.state.Screen == ScreenSettings {
 				a.settings(c)
 			} else {
@@ -25,7 +25,7 @@ func (a *App) main(c *ui.Context) {
 // navBar 是左侧固定宽度导航栏。
 func (a *App) navBar(c *ui.Context) {
 	t := c.Theme()
-	ui.Column(c).Width(92).Background(t.Surface).Padding(10, 6).Gap(6).Children(func() {
+	ui.Column(c).Width(92).FillHeight().Background(t.Surface).Padding(10, 6).Gap(6).Children(func() {
 		navItem(c, "会话", a.state.Screen == ScreenMain, func() {
 			logAction("navigate", "screen", ScreenMain)
 			a.handler.OnNavigate(ScreenMain)
@@ -78,7 +78,7 @@ func navItem(c *ui.Context, label string, active bool, onClick func()) {
 // chatPane 是中栏：搜索、过滤标签与会话虚拟列表。
 func (a *App) chatPane(c *ui.Context) {
 	t := c.Theme()
-	ui.Column(c).Width(320).Background(t.Background).Children(func() {
+	ui.Column(c).Width(320).FillHeight().Background(t.Background).Children(func() {
 		ui.Row(c).Padding(10, 10, 6, 10).Children(func() {
 			search := ui.TextInput(c, &a.d.search).Placeholder("搜索会话...").Grow(1).Label("搜索会话")
 			if search.Changed() {
@@ -203,7 +203,7 @@ func (a *App) conversation(c *ui.Context) {
 	}
 
 	chat := a.findChat(a.state.SelectedChatID)
-	ui.Column(c).Fill().Children(func() {
+	ui.Column(c).Fill().Grow(1).Children(func() {
 		ui.Row(c).Height(56).AlignItems(ui.Center).Gap(10).Padding(0, 18).Children(func() {
 			avatarColor := uint32(0)
 			initial := "?"

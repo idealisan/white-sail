@@ -161,7 +161,7 @@ func (a *App) view(c *ui.Context) {
 		a.proxyPanel(c)
 		return
 	}
-	ui.Column(c).Fill().Background(t.Background).Children(func() {
+	ui.Column(c).Fill().Grow(1).Background(t.Background).Children(func() {
 		switch a.state.Screen {
 		case ScreenCredentials:
 			a.credentials(c)
