@@ -44,3 +44,7 @@
 ## 8. 工具偏好
 
 尽量使用bash、python而不是powershell，从而避免因为powershell而出现各种麻烦。
+
+## 9. ASCII 线框图规范
+
+绘制或修改 `docs/` 下 HTML 文档中的 ASCII 线框图前，先阅读 [002 - ASCII 线框图绘制规范](docs/002-wireframe-guidelines.html)。核心要求：框内只用纯 ASCII 字符（中文说明写在框外正文）、使用等宽字体栈（含 CJK 等宽字体）、用脚本生成并用 `wcwidth.wcswidth` 校验对齐，禁止手工画框。

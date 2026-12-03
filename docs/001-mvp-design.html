@@ -222,20 +222,20 @@
 
 <p>采用单向数据流：mygo 的 view 是应用状态的纯函数；所有 Telegram 事件先进入领域状态与本地缓存，再驱动 UI 刷新。</p>
 
-<pre><code>┌──────────────────────────────────────────────────────────┐
-│  cmd/whitesail          启动、mygo.App、窗口、菜单、托盘     │
-├──────────────────────────────────────────────────────────┤
-│  internal/ui            mygo 原生视图（三栏布局、组件）      │
-│        ↓ 用户操作                     ↑ 状态渲染             │
-│  internal/app           应用状态 / Controller / 事件总线     │
-│        ↓ 调用                         ↑ 事件                 │
-│  internal/telegram      gotd/td 封装：认证、Updates、收发     │
-│        ↓ 读写                                               │
-│  internal/store         SQLite 仓储（会话 / 消息 / 设置）   │
-├──────────────────────────────────────────────────────────┤
-│  internal/domain        Chat / Message / User 等领域实体     │
-│  internal/config        设置读写（存 SQLite，无配置文件）      │
-└──────────────────────────────────────────────────────────┘</code></pre>
+<pre class="wireframe"><code>+----------------------------------------------------------+
+| cmd/whitesail       startup, mygo.App, windows, tray     |
+| ---------------------------------------------------------|
+| internal/ui          mygo native UI (3-column, widgets)  |
+|        | user actions                ^ state render      |
+| internal/app          app state / controllers / event bus|
+|        | calls                       ^ events            |
+| internal/telegram    gotd/td: auth, updates, send/recv   |
+|        | read/write                                      |
+| internal/store       SQLite repos (chats/msg/settings)   |
+| ---------------------------------------------------------|
+| internal/domain      Chat / Message / User entities      |
+| internal/config      settings (SQLite, no config file)   |
++----------------------------------------------------------+</code></pre>
 
 <h3>4.1 模块职责</h3>
 <ul>

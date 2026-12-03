@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>002 - ASCII 线框图绘制规范</title>
+<style>
+  :root {
+    --fg: #1f2328; --muted: #656d76; --border: #d0d7de;
+    --bg: #ffffff; --code-bg: #f6f8fa; --accent: #0969da;
+    --warn: #9a6700; --warn-bg: #fff8c5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0 1rem 4rem;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", Helvetica, Arial, sans-serif;
+    font-size: 15px; line-height: 1.7; color: var(--fg); background: var(--bg);
+  }
+  .wrap { max-width: 960px; margin: 0 auto; }
+  header.doc-head { border-bottom: 2px solid var(--border); padding: 2rem 0 1rem; margin-bottom: 1.5rem; }
+  header.doc-head h1 { margin: 0 0 .3rem; font-size: 1.9rem; }
+  header.doc-head .sub { color: var(--muted); font-size: .95rem; }
+  h2 { margin-top: 2.4rem; padding-bottom: .35rem; border-bottom: 1px solid var(--border); font-size: 1.35rem; }
+  h3 { margin-top: 1.6rem; font-size: 1.1rem; }
+  p, ul, ol { margin: .7rem 0; }
+  ul, ol { padding-left: 1.6rem; }
+  li { margin: .35rem 0; }
+  code, pre {
+    font-family: Consolas, "Courier New", "Sarasa Mono SC", "Noto Sans Mono CJK SC", "SimSun", monospace;
+    font-variant-ligatures: none;
+  }
+  code { font-size: .88em; background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px; padding: .1em .35em; }
+  pre { background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: 1rem; overflow-x: auto; line-height: 1.5; white-space: pre; }
+  pre code { background: none; border: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .92rem; }
+  th, td { border: 1px solid var(--border); padding: .5rem .7rem; text-align: left; vertical-align: top; }
+  th { background: var(--code-bg); font-weight: 600; }
+  .note { border-left: 4px solid var(--warn); background: var(--warn-bg); padding: .7rem 1rem; margin: 1rem 0; border-radius: 0 6px 6px 0; }
+  .note strong { color: var(--warn); }
+  .must { color: #cf222e; font-weight: 600; }
+  .small { font-size: .85rem; color: var(--muted); }
+  footer { margin-top: 3rem; border-top: 1px solid var(--border); padding-top: 1rem; color: var(--muted); font-size: .85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>002 — ASCII 线框图绘制规范</h1>
+  <div class="sub">本项目所有文档中的 ASCII 线框图必须遵循本规范</div>
+</header>
+
+<table class="meta">
+  <tr><th>文档编号</th><td>002</td></tr>
+  <tr><th>状态</th><td>生效</td></tr>
+  <tr><th>日期</th><td>2026-12-03</td></tr>
+  <tr><th>适用范围</th><td><code>docs/</code> 下所有 HTML 文档中的 ASCII 线框图</td></tr>
+</table>
+
+<h2>1. 为什么需要这份规范</h2>
+
+<p>
+  在 HTML 的 <code>&lt;pre&gt;</code> 中，等宽字体对 ASCII 字符的步进约为 <code>0.6em</code>，
+  而中文回退字体常以 <code>1em</code> 渲染，比例约 <strong>1.67:1</strong>，并非 <code>wcwidth</code> 假定的 <strong>2:1</strong>。
+  因此即便用 <code>wcwidth.wcswidth</code> 精确计算了 CJK 双宽，只要框内混入中文，浏览器渲染时边框依然会参差。
+</p>
+
+<div class="note">
+  <strong>结论：</strong>不能靠「按显示宽度补空格」解决浏览器里的错位。唯一可靠的办法是
+  <span class="must">线框图内完全不出现非 ASCII 字符</span>，把说明文字放到框外的正文中。
+</div>
+
+<h2>2. 强制要求</h2>
+
+<ol>
+  <li><span class="must">纯 ASCII</span>：线框图内容（含边框、标签、箭头）只允许 ASCII 字符。边框用 <code>+---+</code> / <code>|</code>，箭头用 <code>|</code> / <code>^</code> / <code>v</code>，不要用 <code>┌│└↑↓✓→</code> 等。</li>
+  <li><span class="must">英文标签</span>：框内标签用英文（如 <code>Chats</code>、<code>Search chats...</code>、<code>Next &gt;</code>）；中文解释写在框外的正文段落中。</li>
+  <li><span class="must">等宽字体</span>：所有 <code>pre</code> / <code>code</code> 显式设置等宽字体栈，并包含 CJK 等宽字体（见 §3）。</li>
+  <li><span class="must">专用类</span>：线框图使用 <code>&lt;pre class="wireframe"&gt;</code>，CSS 中强制 <code>font-variant-ligatures: none</code>、<code>white-space: pre</code>、<code>tab-size: 1</code>。</li>
+  <li><span class="must">脚本生成</span>：不要手工画框。使用生成脚本（helper 见 §4）按列宽计算，并逐块替换进 HTML。</li>
+  <li><span class="must">双重校验</span>：生成后用 <code>wcswidth</code> 检查「每块内所有行显示宽度一致」且「无非 ASCII 字符」；替换后再检查一遍文档与生成结果逐字一致。</li>
+</ol>
+
+<h2>3. CSS 字体要求</h2>
+
+<pre><code>code, pre {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo,
+               "Sarasa Mono SC", "Noto Sans Mono CJK SC", "SimSun", monospace;
+  font-variant-ligatures: none;
+}
+pre { white-space: pre; }
+pre.wireframe {
+  font-family: Consolas, "Courier New", "Sarasa Mono SC",
+               "Noto Sans Mono CJK SC", "SimSun", monospace;
+  font-variant-ligatures: none;
+  white-space: pre;
+  tab-size: 1;
+}</code></pre>
+
+<h2>4. 生成脚本的 helper 模式</h2>
+
+<p>脚本放在项目内 <code>TMP/</code>（已 gitignore）。核心 helper 如下；由于框内全是 ASCII，<code>pad</code> 的显示宽度计算退化为字符数，但仍保留 <code>wcswidth</code> 以便将来扩展。</p>
+
+<pre><code>from wcwidth import wcswidth
+
+def w(s):            return wcswidth(s)
+def pad(s, n):       return s + " " * max(0, n - w(s))
+def rule(width):     return "-" * width
+
+def sbox(lines, inner):
+    out = ["+" + "-" * inner + "+"]
+    for ln in lines:
+        out.append("|" + pad(ln, inner) + "|")
+    out.append("+" + "-" * inner + "+")
+    return out
+
+def bubble(text, width, indent=0):
+    inner = width - 2
+    rows = ["| " + pad(t, inner - 2) + " |" for t in text]
+    b = ["+" + "-" * inner + "+"] + rows + ["+" + "-" * inner + "+"]
+    return [" " * indent + x for x in b]
+
+def grid(cols, widths, sep="|"):
+    n = max(len(c) for c in cols)
+    cols = [c + [""] * (n - len(c)) for c in cols]
+    out = ["+" + "+".join("-" * x for x in widths) + "+"]
+    for i in range(n):
+        out.append(sep + sep.join(pad(c, wd) for c, wd in zip(cols, widths)) + sep)
+    out.append("+" + "+".join("-" * x for x in widths) + "+")
+    return out</code></pre>
+
+<h2>5. 新增或修改线框图的流程</h2>
+
+<ol>
+  <li>在生成脚本里新增或修改一个返回「字符串行列表」的函数，用上面的 helper 组装，不要手写对齐空格。</li>
+  <li>运行脚本，确认 stderr 无 <code>OVERFLOW</code> 告警。</li>
+  <li>校验每个线框图块：所有行的 <code>wcswidth</code> 一致、非 ASCII 字符数为 0。</li>
+  <li>用替换脚本按块序号写回 HTML，给每个块加 <code>class="wireframe"</code>。</li>
+  <li>替换后再跑一次校验：HTML 中的块与生成结果逐字一致，文档中不再残留旧框线字符。</li>
+</ol>
+
+<h2>6. 验收清单</h2>
+
+<table>
+  <thead><tr><th style="width:12%">#</th><th>检查项</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>框内全部为 ASCII：非 ASCII 字符数为 0</td></tr>
+    <tr><td>2</td><td>每张图内所有行的显示宽度一致（允许托盘图因右侧框较短而有两种宽度）</td></tr>
+    <tr><td>3</td><td>生成时无溢出告警</td></tr>
+    <tr><td>4</td><td>HTML 中代码块使用等宽字体栈，含 CJK 等宽字体</td></tr>
+    <tr><td>5</td><td>线框图块带 <code>class="wireframe"</code>，禁用连字与换行</td></tr>
+    <tr><td>6</td><td>文档内容与生成结果逐字一致，无残留旧框线字符</td></tr>
+  </tbody>
+</table>
+
+<footer>
+  White Sail · 002 ASCII 线框图绘制规范 · 2026-12-03 · 本规范由 AGENTS.md 引用，修改需同步更新。
+</footer>
+
+</div>
+</body>
+</html>
