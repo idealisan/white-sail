@@ -167,11 +167,11 @@
 <table>
   <thead><tr><th style="width:28%">能力域</th><th>内容</th></tr></thead>
   <tbody>
-    <tr><td>账号</td><td>手机号 + 验证码登录；可选的 2FA 密码；会话本地持久化；退出登录</td></tr>
+    <tr><td>账号</td><td>首次启动填写自备的 <code>api_id</code> / <code>api_hash</code>；手机号 + 验证码登录；可选的 2FA 密码；会话本地持久化；退出登录</td></tr>
     <tr><td>会话列表</td><td>拉取会话列表；显示标题 / 头像占位 / 最后一条消息 / 时间 / 未读数；按名称搜索；全部 / 未读 / 群组过滤</td></tr>
     <tr><td>消息</td><td>分页加载历史消息；实时接收新消息；发送文本消息；发送状态（发送中 / 已发送 / 已读）；标记已读</td></tr>
     <tr><td>联系人</td><td>解析并显示发送者姓名（MVP 头像可用姓名首字母占位）</td></tr>
-    <tr><td>系统</td><td>系统通知（窗口未聚焦时）；托盘图标与显示 / 隐藏；基础设置（主题浅色/深色、通知开关、账号信息）</td></tr>
+    <tr><td>系统</td><td>系统通知（窗口未聚焦时）；托盘图标与显示 / 隐藏；基础设置（主题浅色/深色、通知开关、账号信息），全部存 SQLite，无配置文件</td></tr>
   </tbody>
 </table>
 
@@ -193,14 +193,14 @@
     <tr><td>Telegram 协议</td><td><code>github.com/gotd/td</code></td><td>纯 Go 实现的 MTProto 客户端，提供高层 <code>telegram.Client</code>：登录认证、会话存储、Updates 流、消息收发等能力，无需 cgo。</td></tr>
     <tr><td>本地存储</td><td><code>modernc.org/sqlite</code>（纯 Go SQLite）</td><td>缓存会话 / 消息 / 联系人，支持离线打开与快速检索；纯 Go 实现契合「无 cgo」约束。</td></tr>
     <tr><td>会话密钥</td><td>本地文件 + 严格权限（如 0600）</td><td>MVP 先落盘；系统钥匙串（Keychain / Credential Manager / libsecret）列入后续迭代。</td></tr>
-    <tr><td>日志 / 配置</td><td>标准库 <code>log/slog</code> + JSON 配置文件</td><td>保持依赖最小。</td></tr>
+    <tr><td>日志 / 配置</td><td>标准库 <code>log/slog</code>；配置与设置统一存 SQLite</td><td>保持依赖最小；不引入独立配置文件，避免配置与缓存数据不一致。</td></tr>
   </tbody>
 </table>
 
 <div class="note">
   <strong>前置依赖：</strong>Telegram 的 <code>api_id</code> / <code>api_hash</code> 需在
-  <code>my.telegram.org</code> 申请。MVP 采用「构建时注入」策略（打包进二进制或随构建产物提供），
-  多用户分发时的凭据方案见 §10。
+  <code>my.telegram.org</code> 申请，由用户自备，首次启动时在应用内填写。应用不内置任何凭据；
+  凭据与其他设置一并存入本地 SQLite（见 §6），不引入独立配置文件。
 </div>
 
 <h2 id="s4">4. 整体架构</h2>
@@ -216,17 +216,17 @@
 │        ↓ 调用                         ↑ 事件                 │
 │  internal/telegram      gotd/td 封装：认证、Updates、收发     │
 │        ↓ 读写                                               │
-│  internal/store         SQLite 仓储（会话 / 消息 / 联系人）  │
+│  internal/store         SQLite 仓储（会话 / 消息 / 设置）   │
 ├──────────────────────────────────────────────────────────┤
 │  internal/domain        Chat / Message / User 等领域实体     │
-│  internal/config        配置、凭据、主题                     │
+│  internal/config        设置读写（存 SQLite，无配置文件）      │
 └──────────────────────────────────────────────────────────┘</code></pre>
 
 <h3>4.1 模块职责</h3>
 <ul>
   <li><code>internal/telegram</code>：把 gotd/td 的类型转换为 domain 实体，屏蔽协议细节；实现 <code>tg.UpdateHandler</code>，把 Updates 转成应用事件；对外只暴露语义化方法（<code>Login</code>、<code>Dialogs</code>、<code>History</code>、<code>SendText</code>、<code>Read</code>）。</li>
   <li><code>internal/app</code>：持有可变的 <code>State</code>（当前账号、会话列表、当前会话、消息列表、连接状态）；处理 UI 意图（登录、切换会话、发送消息）；负责乐观更新与状态回写。UI 不直接访问 Telegram 客户端。</li>
-  <li><code>internal/store</code>：仓储接口 + SQLite 实现；MVP 的写路径为「先落库、再发事件」，读路径优先缓存、必要时回源。</li>
+  <li><code>internal/store</code>：仓储接口 + SQLite 实现；会话、消息、联系人以及用户设置（含自备凭据）都存这里。MVP 的写路径为「先落库、再发事件」，读路径优先缓存、必要时回源。</li>
   <li><code>internal/ui</code>：使用 mygo <code>ui</code> 包声明式构建视图；长列表使用 mygo 的虚拟列表能力，避免消息量大时卡顿。</li>
 </ul>
 
@@ -260,7 +260,8 @@
 <table>
   <thead><tr><th style="width:22%">区域</th><th>组件 / 行为</th></tr></thead>
   <tbody>
-    <tr><td>导航栏</td><td>图标按钮：会话 / 联系人 / 设置。MVP 中联系人仅用于展示姓名，设置页提供退出登录与主题切换。</td></tr>
+    <tr><td>首次启动</td><td>若 SQLite 中没有 api_id / api_hash，引导用户填写并校验，保存到 <code>state</code> 表；凭据错误给出明确提示，之后可在设置页修改。</td></tr>
+    <tr><td>导航栏</td><td>图标按钮：会话 / 联系人 / 设置。MVP 中联系人仅用于展示姓名，设置页可修改自备的 api_id / api_hash、退出登录与切换主题；设置统一存 SQLite。</td></tr>
     <tr><td>会话列表</td><td>顶部搜索框（按标题过滤）与过滤标签（全部 / 未读 / 群组）；列表项为「头像占位 + 标题 + 最后一条消息摘要 + 时间 + 未读徽标」；使用 mygo 虚拟列表。</td></tr>
     <tr><td>消息区</td><td>虚拟列表；按日期分组分隔；对方消息左对齐、自己的消息右对齐；消息气泡显示时间与发送状态图标（✓ / ✓✓）。向上滚动到顶时分页加载更早消息。</td></tr>
     <tr><td>输入区</td><td>多行文本输入框（支持输入法）、附件按钮（MVP 占位不可点或提示「后续支持」）、发送按钮；Enter 发送，Shift+Enter 换行。</td></tr>
@@ -271,7 +272,8 @@
 <h3>5.2 状态与主题</h3>
 <ul>
   <li>连接状态：顶部或导航栏以小图标提示「连接中 / 在线 / 离线」。</li>
-  <li>主题：浅色 / 深色两套配色，通过配置切换；MVP 不做跟随系统。</li>
+  <li>主题：浅色 / 深色两套配色，通过设置切换；MVP 不做跟随系统。</li>
+  <li>设置存储：主题、通知开关、api_id / api_hash 等一律存 SQLite，不生成配置文件；数据目录按操作系统约定确定。</li>
   <li>头像：MVP 使用姓名首字母 + 确定性配色的占位块，不下载真实头像（见 §10 风险）。</li>
 </ul>
 
@@ -282,7 +284,7 @@ User      { id, firstName, lastName, username, displayName }
 Chat      { id, type(private|group|channel), title, lastMessageID,
             unreadCount, pinned, muted, sortKey }
 Message   { id, chatID, senderID, text, date, outgoing, status, replyToID }
-Config    { theme(light|dark), notificationsEnabled, apiID, apiHash, dataDir }</code></pre>
+Config(存 SQLite) { theme(light|dark), notificationsEnabled, apiID, apiHash }</code></pre>
 
 <table>
   <thead><tr><th style="width:24%">表</th><th>主键</th><th>说明</th></tr></thead>
@@ -290,14 +292,17 @@ Config    { theme(light|dark), notificationsEnabled, apiID, apiHash, dataDir }</
     <tr><td><code>users</code></td><td><code>id</code></td><td>联系人 / 消息发送者缓存。</td></tr>
     <tr><td><code>chats</code></td><td><code>id</code></td><td>会话元数据；<code>sortKey</code> 用于按最近活动排序。</td></tr>
     <tr><td><code>messages</code></td><td><code>(chat_id, id)</code></td><td>消息缓存；按 <code>date</code> 索引支持分页。</td></tr>
-    <tr><td><code>state</code></td><td><code>key</code></td><td>键值表：最后同步位置、配置项等。</td></tr>
+    <tr><td><code>state</code></td><td><code>key</code></td><td>键值表：最后同步位置、用户设置（含自备的 api_id / api_hash）。</td></tr>
   </tbody>
 </table>
+
+<p class="small">所有设置都存 SQLite 的 <code>state</code> 表，不生成独立配置文件；应用数据目录按操作系统约定确定，不作为设置项持久化。</p>
 
 <h2 id="s7">7. 关键流程</h2>
 
 <h3>7.1 登录认证</h3>
 <ol>
+  <li>首次启动：若 SQLite 中没有 api_id / api_hash，引导用户填写（在 my.telegram.org 申请）并保存到 <code>state</code> 表；应用不内置凭据。</li>
   <li>用户输入手机号 → <code>telegram.SendCode(phone)</code>，得到 <code>phoneCodeHash</code>。</li>
   <li>用户输入验证码 → <code>telegram.SignIn(phone, phoneCodeHash, code)</code>。</li>
   <li>若返回 <code>auth.PasswordRequired</code> → 要求输入 2FA 密码 → <code>Password(password)</code>。</li>
@@ -322,7 +327,7 @@ Config    { theme(light|dark), notificationsEnabled, apiID, apiHash, dataDir }</
 
 <h3>7.4 启动与离线</h3>
 <ol>
-  <li>启动：加载配置 → 恢复会话 → 打开数据库 → 连接 Telegram → 拉取会话列表 → 渲染缓存（离线也能看到历史）。</li>
+  <li>启动：打开 SQLite 读取设置 → 若无自备凭据则进入引导页 → 恢复会话 → 连接 Telegram → 拉取会话列表 → 渲染缓存（离线也能看到历史）。</li>
   <li>断线：展示离线状态，保留本地缓存；重连后重新同步增量更新。</li>
 </ol>
 
@@ -343,6 +348,7 @@ Config    { theme(light|dark), notificationsEnabled, apiID, apiHash, dataDir }</
     <tr><td>AC-08</td><td>托盘可显示 / 隐藏窗口，菜单可退出应用</td><td>点击托盘图标与菜单项</td></tr>
     <tr><td>AC-09</td><td>可切换浅色 / 深色主题，可退出登录</td><td>设置页操作并重启验证</td></tr>
     <tr><td>AC-10</td><td>离线启动时可浏览已缓存的会话与消息</td><td>登录后断网，重启应用</td></tr>
+    <tr><td>AC-11</td><td>首次启动可填写自备的 api_id / api_hash，凭据错误有明确提示；应用不内置凭据，所有设置仅存 SQLite，无配置文件</td><td>全新数据目录启动填写凭据；确认数据目录未生成配置文件，重启后设置仍在</td></tr>
   </tbody>
 </table>
 
@@ -351,8 +357,8 @@ Config    { theme(light|dark), notificationsEnabled, apiID, apiHash, dataDir }</
 <table>
   <thead><tr><th style="width:12%">阶段</th><th style="width:36%">交付内容</th><th>对应 AC</th></tr></thead>
   <tbody>
-    <tr><td>M0 骨架</td><td>项目脚手架、mygo 窗口与三栏空布局、gotd/td / SQLite 依赖接入、配置与日志</td><td>—</td></tr>
-    <tr><td>M1 账号</td><td>登录流程、会话持久化、自动恢复</td><td>AC-01</td></tr>
+    <tr><td>M0 骨架</td><td>项目脚手架、mygo 窗口与三栏空布局、gotd/td / SQLite 依赖接入、设置存储与日志</td><td>—</td></tr>
+    <tr><td>M1 账号</td><td>凭据引导与 SQLite 设置存储、登录流程、会话持久化、自动恢复</td><td>AC-01, AC-11</td></tr>
     <tr><td>M2 会话</td><td>会话列表拉取、排序、搜索与过滤、缓存</td><td>AC-02, AC-03</td></tr>
     <tr><td>M3 消息</td><td>历史分页、实时接收、文本发送、状态与已读</td><td>AC-04, AC-05, AC-06</td></tr>
     <tr><td>M4 系统</td><td>通知、托盘、设置、主题、离线浏览</td><td>AC-07, AC-08, AC-09, AC-10</td></tr>
@@ -365,10 +371,10 @@ Config    { theme(light|dark), notificationsEnabled, apiID, apiHash, dataDir }</
 <table>
   <thead><tr><th style="width:30%">项</th><th>说明 / 待决</th></tr></thead>
   <tbody>
-    <tr><td>API 凭据分发</td><td><code>api_id</code> / <code>api_hash</code> 构建时注入可行，但公开分发需要考虑：要求用户自备凭据，还是申请官方分发许可？需在 M1 前决策。</td></tr>
+    <tr><td>API 凭据（已决：用户自备）</td><td>首次启动引导填写 <code>api_id</code> / <code>api_hash</code>，存 SQLite，应用不内置任何凭据。剩余关注点：错误凭据的友好提示、修改凭据后重新登录。</td></tr>
     <tr><td>mygo 控件完备度</td><td>消息气泡、右键菜单、输入框等是否都有现成控件？不确定处需要自定义 view。M0 阶段做技术验证（spike）。</td></tr>
     <tr><td>可变高度虚拟列表</td><td>消息气泡高度不一，需验证 mygo 虚拟列表对动态高度的支持与滚动位置保持。</td></tr>
-    <tr><td>会话安全存储</td><td>MVP 明文落盘（权限 0600）；钥匙串集成排入后续迭代。</td></tr>
+    <tr><td>会话与设置存储</td><td>会话密钥与用户设置（含自备凭据）统一存 SQLite / 本地文件（权限 0600）；钥匙串集成排入后续迭代。</td></tr>
     <tr><td>头像与媒体</td><td>MVP 用占位块；真实头像需要从 Telegram CDN 下载并缓存，涉及网络与存储策略。</td></tr>
     <tr><td>gotd/td 限制</td><td>Flood wait / 速率限制、Updates 丢失后的补偿同步策略需要在 M3 验证。</td></tr>
     <tr><td>跨平台</td><td>mygo 支持三大桌面平台；MVP 先在主要开发平台验证，其余平台 CI 与打包后置。</td></tr>
@@ -376,8 +382,7 @@ Config    { theme(light|dark), notificationsEnabled, apiID, apiHash, dataDir }</
 </table>
 
 <div class="note">
-  <strong>需要用户确认：</strong>上面 §10 的「API 凭据分发」和「MVP 是否接受占位头像」两项会直接影响 Implementation 方案，
-  建议在进入 M1 前给出结论。若您还有其他约束或补充说明，也请一并告知。
+  <strong>仍需确认：</strong>「MVP 是否接受占位头像」会影响 M2 的实现范围。若您还有其他约束或补充说明，请一并告知。
 </div>
 
 <footer>
