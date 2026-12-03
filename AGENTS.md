@@ -45,6 +45,11 @@
 
 尽量使用bash、python而不是powershell，从而避免因为powershell而出现各种麻烦。
 
-## 9. ASCII 线框图规范
+## 9. 项目规范文档
 
-绘制或修改 `docs/` 下 HTML 文档中的 ASCII 线框图前，先阅读 [002 - ASCII 线框图绘制规范](docs/002-wireframe-guidelines.html)。核心要求：框内只用纯 ASCII 字符（中文说明写在框外正文）、使用等宽字体栈（含 CJK 等宽字体）、用脚本生成并用 `wcwidth.wcswidth` 校验对齐，禁止手工画框。
+项目相关的规范统一记录在 `docs/` 下，AGENTS.md 只做引用，不重复正文。修改代码或文档前按需阅读：
+
+- [001 - MVP 设计](docs/001-mvp-design.html)：功能范围、架构、数据模型、AC 验收标准。
+- [002 - 线框图绘制规范](docs/002-wireframe-guidelines.html)：当前主方案 SVG，纯文本为回退。
+- [005 - 日志规范](docs/005-logging-guidelines.html)：统一使用 `log/slog`，关键路径与错误路径的日志要求。
+- `README.md`：纯 Go 无 cgo / purego、设置存 SQLite 无配置文件、数据目录、GOGC=25 等约束。

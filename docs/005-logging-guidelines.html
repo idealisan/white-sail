@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>005 - 日志规范</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa; --accent:#0969da; --warn:#9a6700; --warn-bg:#fff8c5; --red:#cf222e; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:0 1rem 4rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:960px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .3rem; font-size:1.9rem; }
+  h2 { margin-top:2.4rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.35rem; }
+  h3 { margin-top:1.6rem; font-size:1.1rem; }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code,pre { font-family:Consolas,"Courier New","Sarasa Mono SC","Noto Sans Mono CJK SC","SimSun",monospace; font-variant-ligatures:none; }
+  code { font-size:.88em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.1em .35em; }
+  pre { background:var(--code-bg); border:1px solid var(--border); border-radius:6px; padding:1rem; overflow-x:auto; line-height:1.5; }
+  pre code { background:none; border:none; padding:0; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .must { color:var(--red); font-weight:600; }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>005 — 日志规范</h1>
+  <div class="sub">添加充足的日志，便于调试与定位问题</div>
+</header>
+
+<table class="meta">
+  <tr><th>文档编号</th><td>005</td></tr>
+  <tr><th>状态</th><td>生效</td></tr>
+  <tr><th>日期</th><td>2026-12-03</td></tr>
+  <tr><th>适用范围</th><td>本项目所有 Go 代码</td></tr>
+</table>
+
+<h2>1. 总体要求</h2>
+
+<ul>
+  <li><span class="must">统一使用标准库 <code>log/slog</code></span>（<code>slog.Default()</code> 或由上层注入），禁止自建日志体系或直接 <code>fmt.Println</code>。</li>
+  <li>日志要<span class="must">充足但不冗余</span>：关键路径必须记录，高频循环内部避免逐条打印（可用计数汇总）。</li>
+  <li>所有错误路径必须打日志并带 <code>err</code> 字段，<span class="must">禁止静默失败</span>。</li>
+  <li>日志必须带定位问题的上下文字段，至少包含 <code>step</code> / <code>action</code> 与相关 ID（如 <code>chat_id</code>），耗时用 <code>duration_ms</code>。</li>
+  <li>敏感信息一律不写入日志：<code>api_hash</code>、验证码、密码、会话密钥；手机号必须脱敏（如 <code>+86 **** **** 1234</code>）。</li>
+</ul>
+
+<div class="note">
+  <strong>目标：</strong>仅凭日志就能还原一次用户操作和一次网络/数据库交互的来龙去脉，不需要复现即可定位问题所在层。
+</div>
+
+<h2>2. 级别约定</h2>
+
+<table>
+  <thead><tr><th style="width:14%">级别</th><th style="width:30%">使用场景</th><th>示例</th></tr></thead>
+  <tbody>
+    <tr><td><code>Debug</code></td><td>详细流程、参数、中间状态</td><td>进入某个 view、虚拟列表加载更多、Updates 原始类型</td></tr>
+    <tr><td><code>Info</code></td><td>关键生命周期节点</td><td>程序启动/退出、数据目录确定、登录成功、窗口创建</td></tr>
+    <tr><td><code>Warn</code></td><td>可恢复的异常</td><td>数据目录无写权限回退、重连、flood wait</td></tr>
+    <tr><td><code>Error</code></td><td>失败且需要关注</td><td>数据库连接失败、认证失败、发送消息失败、渲染错误</td></tr>
+  </tbody>
+</table>
+
+<h2>3. 各层必打日志点</h2>
+
+<h3>3.1 启动与配置（scaffold）</h3>
+<ul>
+  <li>程序启动/退出、版本、Go 版本。</li>
+  <li>GC 设置（AC-13）：<code>debug.SetGCPercent(25)</code>。</li>
+  <li>数据目录探测（AC-12）：尝试 <code>./white-sail-data</code>、是否可写、回退决定、最终路径。</li>
+  <li>mygo App 初始化、窗口创建/关闭、各阶段耗时。</li>
+</ul>
+
+<h3>3.2 仓储层（store）</h3>
+<ul>
+  <li><code>Open(dbPath)</code>：打开数据库、建表/建索引、耗时。</li>
+  <li><code>Settings</code> / <code>SaveSettings</code>：设置读写（不打印凭据值）。</li>
+  <li><code>Chats</code> / <code>SaveChats</code> / <code>Messages</code> / <code>SaveMessages</code>：关键参数（<code>chat_id</code>、<code>before</code>、<code>limit</code>）与返回条数、耗时。</li>
+  <li>所有 SQL 错误、扫描错误、事务错误、记录不存在。</li>
+</ul>
+
+<h3>3.3 Telegram 协议层（telegram）</h3>
+<ul>
+  <li><code>SendCode</code> / <code>SignIn</code> / <code>Password</code> 每一步的成功与失败（<code>step</code> 字段）。</li>
+  <li><code>Start</code> 连接建立、断线、重连。</li>
+  <li><code>Dialogs</code> / <code>History</code>：拉取条数与耗时；<code>SendText</code>：发送结果与服务端返回。</li>
+  <li><code>OnUpdate</code>：收到更新、转换后的消息 ID 与会话 ID；flood wait、网络错误、认证失败。</li>
+  <li>session 文件的读写位置（不打印内容）。</li>
+</ul>
+
+<h3>3.4 UI 层（ui）</h3>
+<ul>
+  <li>界面状态切换：引导 → 登录 → 主窗口、设置页开关。</li>
+  <li>用户操作：提交凭据、登录各步、切换会话、发送消息、搜索/过滤、主题切换。</li>
+  <li>窗口创建/关闭、虚拟列表加载更多、回调与渲染错误。</li>
+</ul>
+
+<h2>4. 日志输出位置</h2>
+
+<ul>
+  <li>日志文件写到应用数据目录内（即 <code>./white-sail-data</code> 或其回退目录），<span class="must">不要写到项目外的系统临时目录</span>。</li>
+  <li>调试时可通过环境变量（如 <code>WHITE_SAIL_LOG_LEVEL=debug</code>）提高日志级别，默认 <code>Info</code>。</li>
+  <li>日志轮转与保留策略后续迭代再定；MVP 阶段至少保证单个日志文件可读、可定位。</li>
+</ul>
+
+<h2>5. 示例代码</h2>
+
+<pre><code>import "log/slog"
+
+func (s *Store) Messages(chatID int64, before int64, limit int) ([]domain.Message, error) {
+    start := time.Now()
+    msgs, err := s.queryMessages(chatID, before, limit)
+    if err != nil {
+        slog.Error("query messages failed",
+            "chat_id", chatID, "before", before, "limit", limit, "err", err)
+        return nil, err
+    }
+    slog.Debug("messages loaded",
+        "chat_id", chatID, "count", len(msgs), "duration_ms", time.Since(start).Milliseconds())
+    return msgs, nil
+}</code></pre>
+
+<h2>6. 验收清单</h2>
+
+<table>
+  <thead><tr><th style="width:12%">#</th><th>检查项</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>统一使用 <code>log/slog</code>，无自建日志体系、无 <code>fmt.Println</code> 调试输出</td></tr>
+    <tr><td>2</td><td>§3 列出的每个关键路径都有对应日志</td></tr>
+    <tr><td>3</td><td>所有错误路径都记录 <code>err</code>，无静默失败</td></tr>
+    <tr><td>4</td><td>日志含定位字段（<code>step</code>/<code>chat_id</code>/<code>duration_ms</code> 等）</td></tr>
+    <tr><td>5</td><td>无敏感信息（凭据、验证码、密码、会话密钥）入日志，手机号脱敏</td></tr>
+    <tr><td>6</td><td>日志写到应用数据目录，不写到系统临时目录</td></tr>
+  </tbody>
+</table>
+
+<footer>
+  White Sail · 005 日志规范 · 2026-12-03 · 本规范由 AGENTS.md 引用。
+</footer>
+
+</div>
+</body>
+</html>
