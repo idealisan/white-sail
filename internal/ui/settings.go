@@ -21,18 +21,7 @@ func (a *App) settings(c *ui.Context) {
 			}
 
 			ui.Text(c, "外观").FontSize(15).FontWeight(600).TextColor(t.Text).Margin(18, 0, 0, 0)
-			ui.Text(c, "主题").FontSize(13).TextColor(t.TextMuted)
-			theme := a.state.Theme
-			ui.Row(c).Gap(24).Children(func() {
-				ui.Radio(c, &theme, ThemeLight, "浅色").OnChange(func() {
-					logAction("settings_theme", "theme", theme)
-					a.handler.OnThemeChanged(theme)
-				})
-				ui.Radio(c, &theme, ThemeDark, "深色").OnChange(func() {
-					logAction("settings_theme", "theme", theme)
-					a.handler.OnThemeChanged(theme)
-				})
-			})
+			settingRow(c, "主题", "跟随系统")
 
 			ui.Text(c, "通知").FontSize(15).FontWeight(600).TextColor(t.Text).Margin(18, 0, 0, 0)
 			notify := a.state.NotificationsEnabled
@@ -53,9 +42,9 @@ func (a *App) settings(c *ui.Context) {
 
 			ui.Text(c, "网络代理").FontSize(15).FontWeight(600).TextColor(t.Text).Margin(18, 0, 0, 0)
 			ui.Text(c, "使用代理").FontSize(13).TextColor(t.TextMuted)
-			enabledSwitch := ui.Segmented(c, &a.d.proxyEnabledIndex, "off", "on").Width(120).Label("代理总开关")
+			enabledSwitch := ui.Switch(c, &a.d.proxyEnabled).Label("使用代理")
 			if enabledSwitch.Changed() {
-				enabled := a.d.proxyEnabledIndex == 1
+				enabled := a.d.proxyEnabled
 				logAction("proxy_enabled", "enabled", enabled)
 				a.handler.OnProxyEnabled(enabled)
 			}

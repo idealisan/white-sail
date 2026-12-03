@@ -58,9 +58,9 @@ func (a *App) proxyPanel(c *ui.Context) {
 func (a *App) proxyListView(c *ui.Context) {
 	t := c.Theme()
 	ui.Text(c, "使用代理").FontSize(13).TextColor(t.TextMuted)
-	enabledSwitch := ui.Segmented(c, &a.d.proxyEnabledIndex, "off", "on").Width(120).Label("代理总开关")
+	enabledSwitch := ui.Switch(c, &a.d.proxyEnabled).Label("使用代理")
 	if enabledSwitch.Changed() {
-		enabled := a.d.proxyEnabledIndex == 1
+		enabled := a.d.proxyEnabled
 		logAction("proxy_enabled", "enabled", enabled)
 		a.handler.OnProxyEnabled(enabled)
 	}

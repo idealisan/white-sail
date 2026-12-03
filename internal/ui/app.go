@@ -23,7 +23,7 @@ type drafts struct {
 	message        string
 
 	// 代理输入草稿：密码只在这里，绝不写入 State 或日志。
-	proxyEnabledIndex                          int // 0 = off, 1 = on
+	proxyEnabled                               bool
 	proxyTypeIndex                             int // 0 = socks5, 1 = http
 	proxyAddr, proxyPort, proxyUser, proxyPass string
 	proxyEditingKey                            string // 避免每次 SetState 覆盖正在输入的内容
@@ -70,11 +70,7 @@ func (a *App) State() State { return a.state }
 
 // syncProxyDraft 在面板刚打开或切换编辑条目时填入草稿，不覆盖正在输入的内容。
 func (a *App) syncProxyDraft(s State) {
-	if s.ProxyEnabled {
-		a.d.proxyEnabledIndex = 1
-	} else {
-		a.d.proxyEnabledIndex = 0
-	}
+	a.d.proxyEnabled = s.ProxyEnabled
 	if s.ProxyEditing == nil {
 		a.d.proxyEditingKey = ""
 		return
@@ -151,12 +147,7 @@ func (a *App) logTransition(old, now State) {
 }
 
 func (a *App) view(c *ui.Context) {
-	// 主题由 SQLite 中的设置决定，不跟随系统外观（MVP 约定）。
-	if a.state.Theme == ThemeDark {
-		c.SetTheme(ui.DarkTheme())
-	} else {
-		c.SetTheme(ui.LightTheme())
-	}
+	// 跟随系统浅色 / 深色外观；不再由应用强制切换主题。
 	t := c.Theme()
 	if a.state.ProxyPanel {
 		a.proxyPanel(c)
