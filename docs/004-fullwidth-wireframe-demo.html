@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>004 - 全角字符线框图对照 Demo</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa; --accent:#0969da; --warn-bg:#fff8c5; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:0 1rem 4rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:1280px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .3rem; font-size:1.9rem; }
+  h2 { margin-top:2.4rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.35rem; }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code { font-family:Consolas,"Courier New",monospace; font-size:.9em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.05em .3em; }
+  .note { border-left:4px solid #9a6700; background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .figure { margin:1.2rem 0 2rem; }
+  .figure figcaption { color:var(--muted); font-size:.9rem; margin-bottom:.5rem; }
+  pre.wire { display:block; overflow-x:auto; padding:1rem; border:1px solid var(--border); border-radius:8px; line-height:1.5; white-space:pre; font-size:14px; }
+  /* A：普通等宽字体 —— ASCII 约 0.6em，汉字约 1em，必然错位 */
+  pre.wire.normal { font-family:Consolas,"Courier New",monospace; }
+  /* B：全角渲染 —— 所有字符统一 1em，按字符数即可对齐 */
+  pre.wire.fullwidth {
+    font-family:"Sarasa Mono SC","Noto Sans Mono CJK SC","Microsoft YaHei","SimSun",monospace;
+    font-variant-east-asian: full-width;
+    font-variant-ligatures: none;
+  }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>004 — 全角字符线框图对照 Demo</h1>
+  <div class="sub">用 <code>font-variant-east-asian: full-width</code> 让 ASCII 与汉字都按 1em 渲染</div>
+</header>
+
+<p>
+  你的思路是对的：问题出在「汉字与 ASCII 宽度不一致」。不必把字符手动换成全角形式，
+  CSS 属性 <code>font-variant-east-asian: full-width</code> 可以自动把 ASCII 也渲染成全角（1em），
+  这样<strong>每个字符都占同样宽度</strong>，对齐只需按「字符数」计算，<code>wcswidth</code> 的 2:1 假设就不需要了。
+</p>
+
+<div class="note">
+  <strong>下面两张图内容完全相同</strong>（每行字符数均为 84，由脚本按字符数补齐），
+  区别只在 CSS：上图是普通等宽字体，下图开启了全角渲染。请对照看哪一侧边框更齐。
+</div>
+
+<h2>A. 普通等宽字体（对照组）</h2>
+<figure class="figure">
+  <figcaption><code>font-family: Consolas, monospace</code> — ASCII 约 0.6em、汉字约 1em，混排时边框会参差。</figcaption>
+  <pre class="wire normal">┌────────┬────────────────────────────┬────────────────────────────────────────────┐
+│ 会话     │[ 搜索会话...        ]          │ 张三                      在线  ...            │
+│ ────   │[全部][未读][群组]                │────────────────────────────────────────────│
+│ 联系人    │────────────────────────────│        ↑ 加载更早消息                            │
+│ 设置     │&gt; 张三              10:24     │              09:58                         │
+│        │  好的，收到        [2]          │  ┌──────────────────────────┐              │
+│        │────────────────────────────│  │ 早上好，今天能 review 一下        │              │
+│        │  产品群 [群]       09:12       │  │ PR 吗？                    │              │
+│        │  新版本已发布      [5]           │  └──────────────────────────┘              │
+│        │────────────────────────────│                                            │
+│        │  李四              昨天        │                              ✓✓ 10:01      │
+│        │  明天见                       │                                            │
+│        │────────────────────────────│                ┌──────────────────────────┐│
+│        │  通知 [群] (免)    周一          │                │ 可以，上午发你                  ││
+│        │  系统维护通知                    │                └──────────────────────────┘│
+│        │────────────────────────────│                                            │
+│        │  设计讨论组 [群]   周日            │              10:03                         │
+│        │  ...（虚拟列表）                 │  ┌──────────────────────────┐              │
+│        │                            │  │ 收到，谢谢！                   │              │
+│        │                            │  └──────────────────────────┘              │
+│        │                            │                                            │
+│        │                            │              ── 今天 ──                      │
+│        │                            │                                            │
+│        │                            │        ▼ 3 条新消息                            │
+│        │                            │                                            │
+│        │                            │                                            │
+│        │                            │                                            │
+│        │                            │                                            │
+│        │                            │                                            │
+│        │                            │────────────────────────────────────────────│
+│ ● 在线   │                            │[附件] [ 输入消息...           ] [发送]             │
+└────────┴────────────────────────────┴────────────────────────────────────────────┘</pre>
+</figure>
+
+<h2>B. 开启全角渲染（实验组）</h2>
+<figure class="figure">
+  <figcaption><code>font-variant-east-asian: full-width</code> — 所有字符 1em，中文可直接写进框内。</figcaption>
+  <pre class="wire fullwidth">┌────────┬────────────────────────────┬────────────────────────────────────────────┐
+│ 会话     │[ 搜索会话...        ]          │ 张三                      在线  ...            │
+│ ────   │[全部][未读][群组]                │────────────────────────────────────────────│
+│ 联系人    │────────────────────────────│        ↑ 加载更早消息                            │
+│ 设置     │&gt; 张三              10:24     │              09:58                         │
+│        │  好的，收到        [2]          │  ┌──────────────────────────┐              │
+│        │────────────────────────────│  │ 早上好，今天能 review 一下        │              │
+│        │  产品群 [群]       09:12       │  │ PR 吗？                    │              │
+│        │  新版本已发布      [5]           │  └──────────────────────────┘              │
+│        │────────────────────────────│                                            │
+│        │  李四              昨天        │                              ✓✓ 10:01      │
+│        │  明天见                       │                                            │
+│        │────────────────────────────│                ┌──────────────────────────┐│
+│        │  通知 [群] (免)    周一          │                │ 可以，上午发你                  ││
+│        │  系统维护通知                    │                └──────────────────────────┘│
+│        │────────────────────────────│                                            │
+│        │  设计讨论组 [群]   周日            │              10:03                         │
+│        │  ...（虚拟列表）                 │  ┌──────────────────────────┐              │
+│        │                            │  │ 收到，谢谢！                   │              │
+│        │                            │  └──────────────────────────┘              │
+│        │                            │                                            │
+│        │                            │              ── 今天 ──                      │
+│        │                            │                                            │
+│        │                            │        ▼ 3 条新消息                            │
+│        │                            │                                            │
+│        │                            │                                            │
+│        │                            │                                            │
+│        │                            │                                            │
+│        │                            │                                            │
+│        │                            │────────────────────────────────────────────│
+│ ● 在线   │                            │[附件] [ 输入消息...           ] [发送]             │
+└────────┴────────────────────────────┴────────────────────────────────────────────┘</pre>
+</figure>
+
+<h2>原理与代价</h2>
+<table>
+  <thead><tr><th style="width:22%">项</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>核心机制</td><td><code>font-variant-east-asian: full-width</code> 让 ASCII 字母、数字、标点使用全角字形，宽度与汉字一致（1em）。</td></tr>
+    <tr><td>对齐算法</td><td>从 <code>wcswidth</code>（CJK=2）改为按<strong>字符数</strong> <code>len(s)</code> 补齐，生成时校验每行字符数一致。</td></tr>
+    <tr><td>中文字体</td><td>仍建议字体栈包含 Sarasa Mono SC / Noto Sans Mono CJK SC / SimSun 等 CJK 等宽字体。</td></tr>
+    <tr><td>浏览器支持</td><td>Chrome / Edge / Firefox 支持；个别旧浏览器可能不支持该属性，会退化成对照组效果。</td></tr>
+    <tr><td>可读性</td><td>全角 ASCII 字母（如 <code>ａｐｉ</code> 形态）比半角略松散，但比手工替换全角字符更易维护。</td></tr>
+  </tbody>
+</table>
+
+<p>如果 B 组效果你满意，我可以把 001 的线框图改回中文版，并把 002 规范从「纯 ASCII」改为「全角渲染 + 按字符数对齐」。</p>
+
+<footer>
+  White Sail · 004 全角字符线框图对照 Demo · 2026-12-03 · 仅作对照，不作为最终规范。
+</footer>
+
+</div>
+</body>
+</html>
