@@ -1,0 +1,232 @@
+package app
+
+import (
+	"errors"
+	"log/slog"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/idealisan/white-sail/internal/telegram"
+	"github.com/idealisan/white-sail/internal/ui"
+)
+
+// OnSubmitCredentials 校验并保存用户自备的凭据（AC-11）。
+// 日志只记录 api_id 长度，绝不记录 api_hash 本身。
+func (a *App) OnSubmitCredentials(apiID, apiHash string) {
+	start := time.Now()
+	id, err := strconv.ParseInt(strings.TrimSpace(apiID), 10, 64)
+	hash := strings.TrimSpace(apiHash)
+	if err != nil || id <= 0 || hash == "" {
+		slog.Warn("invalid credentials submitted", "action", "app.submit_credentials",
+			"api_id_len", len(apiID), "err", err)
+		a.setError("请填写有效的 api_id 与 api_hash")
+		return
+	}
+
+	a.mu.RLock()
+	oldID, oldHash := a.settings.APIID, a.settings.APIHash
+	a.mu.RUnlock()
+	if oldID != id || oldHash != hash {
+		if err := a.closeClient(); err != nil {
+			slog.Warn("close old client after credential change", "action", "app.submit_credentials", "err", err)
+		}
+	}
+
+	settings := a.settings
+	settings.APIID, settings.APIHash = id, hash
+	if err := a.st.SaveSettings(settings); err != nil {
+		a.fail("app.submit_credentials", err, "保存凭据失败，请重试")
+		return
+	}
+	a.mu.Lock()
+	a.settings = settings
+	a.phone, a.codeHash = "", ""
+	a.mu.Unlock()
+
+	a.setState(func(s *ui.State) {
+		s.Screen = ui.ScreenLogin
+		s.LoginStep = ui.LoginPhone
+		s.Connection = ui.ConnectionOffline
+		s.Error = ""
+		s.APIID = strconv.FormatInt(id, 10)
+		s.APIHash = maskSecret(hash)
+		s.CodeSentTo = ""
+		s.Account.Phone = ""
+	})
+	slog.Info("credentials saved", "action", "app.submit_credentials",
+		"api_id_len", len(apiID), "duration_ms", time.Since(start).Milliseconds())
+}
+
+// OnCancelCredentials 在已有凭据时退回登录页，否则留在引导页。
+func (a *App) OnCancelCredentials() {
+	a.mu.RLock()
+	hasCredentials := a.settings.APIID > 0 && a.settings.APIHash != ""
+	a.mu.RUnlock()
+	if hasCredentials {
+		a.setState(func(s *ui.State) {
+			s.Screen = ui.ScreenLogin
+			s.Error = ""
+		})
+		return
+	}
+	a.setError("")
+}
+
+// OnRequestCode 发送验证码；手机号只在内存保存，state 与日志中都是脱敏值。
+func (a *App) OnRequestCode(phone string) {
+	phone = strings.TrimSpace(phone)
+	masked := maskPhone(phone)
+	if len(phone) < 6 {
+		slog.Warn("invalid phone submitted", "action", "app.request_code", "phone", masked)
+		a.setError("请输入正确的手机号")
+		return
+	}
+	a.mu.Lock()
+	a.phone = phone
+	a.codeHash = ""
+	a.mu.Unlock()
+
+	slog.Info("requesting login code", "action", "app.request_code", "phone", masked)
+	a.runAsync("app.request_code", func() {
+		c, err := a.ensureClient()
+		if err != nil {
+			a.fail("app.request_code", err, "Telegram 客户端未就绪，请检查凭据")
+			return
+		}
+		codeHash, err := c.Auth().SendCode(a.ctx, phone)
+		if err != nil {
+			a.fail("app.request_code", err, "验证码发送失败，请检查手机号后重试")
+			return
+		}
+		a.mu.Lock()
+		a.codeHash = codeHash
+		a.mu.Unlock()
+		a.setState(func(s *ui.State) {
+			s.LoginStep = ui.LoginCode
+			s.CodeSentTo = masked
+			s.Error = ""
+		})
+	})
+}
+
+// OnVerifyCode 用验证码登录；验证码绝不写入日志。
+func (a *App) OnVerifyCode(code string) {
+	code = strings.TrimSpace(code)
+	a.mu.RLock()
+	phone, codeHash := a.phone, a.codeHash
+	a.mu.RUnlock()
+	if phone == "" || codeHash == "" || code == "" {
+		slog.Warn("verify code without pending login", "action", "app.verify_code",
+			"phone", maskPhone(phone), "has_hash", codeHash != "", "code_len", len(code))
+		a.setError("请先获取验证码")
+		return
+	}
+
+	slog.Info("verifying login code", "action", "app.verify_code",
+		"phone", maskPhone(phone), "code_len", len(code))
+	a.runAsync("app.verify_code", func() {
+		c, err := a.ensureClient()
+		if err != nil {
+			a.fail("app.verify_code", err, "Telegram 客户端未就绪，请检查凭据")
+			return
+		}
+		if err := c.Auth().SignIn(a.ctx, phone, codeHash, code); err != nil {
+			if errors.Is(err, telegram.ErrPasswordRequired) {
+				a.setState(func(s *ui.State) {
+					s.LoginStep = ui.LoginTwoFactor
+					s.Error = ""
+				})
+				return
+			}
+			a.fail("app.verify_code", err, "验证码错误或已过期，请重试")
+			return
+		}
+		a.afterAuthorized()
+	})
+}
+
+// OnSubmitPassword 提交两步验证密码；密码绝不写入日志。
+func (a *App) OnSubmitPassword(password string) {
+	password = strings.TrimSpace(password)
+	if password == "" {
+		slog.Warn("empty 2fa password", "action", "app.submit_password")
+		a.setError("请输入两步验证密码")
+		return
+	}
+	slog.Info("submitting 2fa password", "action", "app.submit_password")
+	a.runAsync("app.submit_password", func() {
+		c, err := a.ensureClient()
+		if err != nil {
+			a.fail("app.submit_password", err, "Telegram 客户端未就绪，请检查凭据")
+			return
+		}
+		if err := c.Auth().Password(a.ctx, password); err != nil {
+			a.fail("app.submit_password", err, "两步验证失败，请重试")
+			return
+		}
+		a.afterAuthorized()
+	})
+}
+
+// OnLoginBack 在手机号 / 验证码 / 2FA 三步之间回退。
+func (a *App) OnLoginBack() {
+	step := a.State().LoginStep
+	switch step {
+	case ui.LoginCode:
+		a.mu.Lock()
+		a.codeHash = ""
+		a.mu.Unlock()
+		a.setState(func(s *ui.State) {
+			s.LoginStep = ui.LoginPhone
+			s.CodeSentTo = ""
+			s.Error = ""
+		})
+	case ui.LoginTwoFactor:
+		a.setState(func(s *ui.State) {
+			s.LoginStep = ui.LoginCode
+			s.Error = ""
+		})
+	default:
+		a.setState(func(s *ui.State) { s.Error = "" })
+	}
+}
+
+// afterAuthorized 启动客户端、拉取并落库会话列表，然后切到主窗口。
+func (a *App) afterAuthorized() {
+	c, err := a.ensureClient()
+	if err != nil {
+		a.fail("app.after_authorized", err, "Telegram 客户端未就绪")
+		return
+	}
+	if err := c.Start(a.ctx); err != nil {
+		a.fail("app.after_authorized", err, "连接 Telegram 失败，请重试")
+		return
+	}
+	a.setState(func(s *ui.State) {
+		s.Connection = ui.ConnectionOnline
+		s.Error = ""
+	})
+
+	chats, dialogErr := c.Dialogs(a.ctx)
+	if dialogErr != nil {
+		slog.Warn("fetch dialogs failed, showing cache", "action", "app.after_authorized", "err", dialogErr)
+	} else if err := a.st.SaveChats(chats); err != nil {
+		slog.Error("save dialogs failed", "action", "app.after_authorized", "err", err, "count", len(chats))
+	}
+	a.loadChats()
+
+	a.mu.RLock()
+	phone := a.phone
+	a.mu.RUnlock()
+	a.setState(func(s *ui.State) {
+		s.Screen = ui.ScreenMain
+		s.LoginStep = ui.LoginPhone
+		s.Account.Phone = maskPhone(phone)
+		s.Connection = ui.ConnectionOnline
+		if dialogErr != nil {
+			s.Error = "会话列表拉取失败，当前显示本地缓存"
+		}
+	})
+	slog.Info("login flow completed", "action", "app.after_authorized", "screen", ui.ScreenMain)
+}

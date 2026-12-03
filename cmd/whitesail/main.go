@@ -2,20 +2,28 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/ui"
 
+	"github.com/idealisan/white-sail/internal/app"
 	"github.com/idealisan/white-sail/internal/config"
+	"github.com/idealisan/white-sail/internal/store"
 )
 
 const logLevelEnv = "WHITE_SAIL_LOG_LEVEL"
+
+var (
+	currentLevel slog.Level
+	logFile      *os.File
+)
 
 func main() {
 	if err := run(); err != nil {
@@ -27,6 +35,13 @@ func main() {
 func run() error {
 	start := time.Now()
 	initLogger()
+	defer func() {
+		if logFile != nil {
+			if err := logFile.Close(); err != nil {
+				slog.Error("关闭日志文件失败", "action", "app.log", "err", err)
+			}
+		}
+	}()
 	slog.Info("程序启动", "go_version", runtime.Version())
 	defer func() {
 		slog.Info("程序退出", "uptime_ms", time.Since(start).Milliseconds())
@@ -42,26 +57,45 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("解析数据目录: %w", err)
 	}
-	slog.Info("SQLite 数据库路径已解析", "ac", "AC-12", "db_path", paths.DBPath)
+	initFileLogger(paths.DataDir)
+
+	storeStart := time.Now()
+	st, err := store.Open(paths.DBPath)
+	if err != nil {
+		return fmt.Errorf("打开数据库: %w", err)
+	}
+	slog.Info("数据库已就绪", "ac", "AC-12", "db_path", paths.DBPath,
+		"cost_ms", time.Since(storeStart).Milliseconds())
+
+	appStart := time.Now()
+	controller, err := app.New(app.Deps{Store: st, DataDir: paths.DataDir})
+	if err != nil {
+		if closeErr := st.Close(); closeErr != nil {
+			slog.Error("关闭数据库失败", "action", "app.Close", "err", closeErr)
+		}
+		return fmt.Errorf("初始化应用: %w", err)
+	}
+	defer controller.Close()
 
 	initStart := time.Now()
 	mygo.App.WhenReady(func() {
-		slog.Info("mygo 已就绪，创建占位窗口")
+		slog.Info("mygo 已就绪，创建主窗口")
 		windowStart := time.Now()
-		mygo.NewWindow(mygo.WindowOptions{
-			Title:  "White Sail",
-			Width:  960,
-			Height: 640,
-			Content: ui.View(func(c *ui.Context) {
-				ui.Column(c).Fill().Center().Children(func() {
-					ui.Text(c, "White Sail").FontSize(28)
-					ui.Text(c, "骨架占位：mygo 原生 UI 接入中").FontSize(14).TextColor(c.Theme().TextMuted)
-				})
-			}),
+		win := mygo.NewWindow(mygo.WindowOptions{
+			Title:   "White Sail",
+			Width:   960,
+			Height:  640,
+			Content: controller.View(),
 		})
-		slog.Info("占位窗口已创建", "cost_ms", time.Since(windowStart).Milliseconds())
+		controller.BindWindow(win)
+		win.OnClosed(func() {
+			slog.Info("主窗口已关闭")
+			controller.Close()
+		})
+		slog.Info("主窗口已创建", "cost_ms", time.Since(windowStart).Milliseconds())
 	})
-	slog.Info("mygo App 初始化完成", "cost_ms", time.Since(initStart).Milliseconds())
+	slog.Info("mygo App 初始化完成", "cost_ms", time.Since(initStart).Milliseconds(),
+		"app_init_ms", time.Since(appStart).Milliseconds())
 
 	if err := mygo.App.Run(); err != nil {
 		return fmt.Errorf("mygo App 运行失败: %w", err)
@@ -71,17 +105,34 @@ func run() error {
 
 // initLogger 初始化全局 slog，日志级别由环境变量调整，默认 Info。
 func initLogger() {
-	level := slog.LevelInfo
+	currentLevel = slog.LevelInfo
 	if raw := strings.TrimSpace(os.Getenv(logLevelEnv)); raw != "" {
 		var parsed slog.Level
 		if err := parsed.UnmarshalText([]byte(raw)); err != nil {
 			slog.Warn("日志级别环境变量无效，使用默认级别", "env", logLevelEnv, "value", raw,
-				"fallback", level.String(), "err", err)
+				"fallback", currentLevel.String(), "err", err)
 		} else {
-			level = parsed
+			currentLevel = parsed
 		}
 	}
-	opts := &slog.HandlerOptions{Level: level, AddSource: level <= slog.LevelDebug}
-	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, opts)))
-	slog.Debug("日志已初始化", "env", logLevelEnv, "level", level.String())
+	setDefaultLogger(os.Stderr)
+	slog.Debug("日志已初始化", "env", logLevelEnv, "level", currentLevel.String())
+}
+
+// initFileLogger 在数据目录内追加日志文件（005 §4），同时保留标准错误输出。
+func initFileLogger(dataDir string) {
+	path := filepath.Join(dataDir, "white-sail.log")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		slog.Warn("打开日志文件失败，仅输出到标准错误", "action", "app.log", "path", path, "err", err)
+		return
+	}
+	logFile = f
+	setDefaultLogger(io.MultiWriter(os.Stderr, f))
+	slog.Info("日志文件已启用", "action", "app.log", "path", path)
+}
+
+func setDefaultLogger(w io.Writer) {
+	opts := &slog.HandlerOptions{Level: currentLevel, AddSource: currentLevel <= slog.LevelDebug}
+	slog.SetDefault(slog.New(slog.NewTextHandler(w, opts)))
 }

@@ -1,0 +1,387 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/idealisan/white-sail/internal/domain"
+	"github.com/idealisan/white-sail/internal/store"
+	"github.com/idealisan/white-sail/internal/telegram"
+	"github.com/idealisan/white-sail/internal/ui"
+)
+
+// 以下假实现只用于测试，不依赖真实网络，也不在仓库外写临时文件。
+
+type fakeStore struct {
+	mu       sync.Mutex
+	settings domain.Settings
+	chats    []domain.Chat
+	messages map[int64][]domain.Message
+	closed   bool
+}
+
+func newFakeStore() *fakeStore {
+	return &fakeStore{messages: make(map[int64][]domain.Message)}
+}
+
+func (s *fakeStore) Settings() (domain.Settings, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settings, nil
+}
+
+func (s *fakeStore) SaveSettings(v domain.Settings) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings = v
+	return nil
+}
+
+func (s *fakeStore) Chats() ([]domain.Chat, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]domain.Chat(nil), s.chats...), nil
+}
+
+func (s *fakeStore) SaveChats(in []domain.Chat) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range in {
+		found := false
+		for i := range s.chats {
+			if s.chats[i].ID == c.ID {
+				s.chats[i] = c
+				found = true
+				break
+			}
+		}
+		if !found {
+			s.chats = append(s.chats, c)
+		}
+	}
+	return nil
+}
+
+func (s *fakeStore) Messages(chatID int64, before int64, limit int) ([]domain.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]domain.Message, 0)
+	for _, m := range s.messages[chatID] {
+		if before > 0 && m.Date >= before {
+			continue
+		}
+		out = append(out, m)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Date == out[j].Date {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].Date < out[j].Date
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[len(out)-limit:]
+	}
+	return out, nil
+}
+
+func (s *fakeStore) SaveMessages(in []domain.Message) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, m := range in {
+		items := s.messages[m.ChatID]
+		found := false
+		for i := range items {
+			if items[i].ID == m.ID {
+				items[i] = m
+				found = true
+				break
+			}
+		}
+		if !found {
+			items = append(items, m)
+		}
+		s.messages[m.ChatID] = items
+	}
+	return nil
+}
+
+func (s *fakeStore) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	return nil
+}
+
+type fakeAuth struct {
+	signInErr   error
+	passwordErr error
+}
+
+func (f *fakeAuth) SendCode(context.Context, string) (string, error) { return "code-hash", nil }
+func (f *fakeAuth) SignIn(context.Context, string, string, string) error {
+	return f.signInErr
+}
+func (f *fakeAuth) Password(context.Context, string) error { return f.passwordErr }
+
+type fakeClient struct {
+	mu       sync.Mutex
+	auth     *fakeAuth
+	dialogs  []domain.Chat
+	history  func(int64, int) ([]domain.Message, error)
+	send     func(int64, string) (domain.Message, error)
+	callback func(domain.Message)
+	closed   bool
+}
+
+func (f *fakeClient) Auth() telegram.AuthFlow {
+	if f.auth == nil {
+		f.auth = &fakeAuth{}
+	}
+	return f.auth
+}
+
+func (f *fakeClient) Start(context.Context) error { return nil }
+
+func (f *fakeClient) Dialogs(context.Context) ([]domain.Chat, error) {
+	return f.dialogs, nil
+}
+
+func (f *fakeClient) History(_ context.Context, chatID int64, limit int) ([]domain.Message, error) {
+	if f.history != nil {
+		return f.history(chatID, limit)
+	}
+	return nil, nil
+}
+
+func (f *fakeClient) SendText(_ context.Context, chatID int64, text string) (domain.Message, error) {
+	if f.send != nil {
+		return f.send(chatID, text)
+	}
+	return domain.Message{ID: 99, ChatID: chatID, Text: text, Date: time.Now().Unix(), Outgoing: true, Status: domain.MessageSent}, nil
+}
+
+func (f *fakeClient) OnUpdate(cb func(domain.Message)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.callback = cb
+}
+
+func (f *fakeClient) emit(msg domain.Message) {
+	f.mu.Lock()
+	cb := f.callback
+	f.mu.Unlock()
+	if cb != nil {
+		cb(msg)
+	}
+}
+
+func (f *fakeClient) Close() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closed = true
+	return nil
+}
+
+func clientFactory(c *fakeClient) ClientFactory {
+	return func(telegram.Options) (telegram.Client, error) { return c, nil }
+}
+
+func newTestApp(t *testing.T, st store.Store, c *fakeClient) *App {
+	t.Helper()
+	a, err := New(Deps{
+		Store:     st,
+		DataDir:   filepath.Join("..", "..", "TMP"),
+		NewClient: clientFactory(c),
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return a
+}
+
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("等待条件超时")
+}
+
+func hasMessage(rows []ui.MessageRow, id int64, status ui.MessageStatus) bool {
+	for _, row := range rows {
+		if row.ID == id && row.Status == status {
+			return true
+		}
+	}
+	return false
+}
+
+func TestInitialScreenFromSettings(t *testing.T) {
+	empty := newTestApp(t, newFakeStore(), &fakeClient{})
+	if got := empty.State().Screen; got != ui.ScreenCredentials {
+		t.Fatalf("无凭据首屏 = %s, want %s", got, ui.ScreenCredentials)
+	}
+
+	st := newFakeStore()
+	st.settings = domain.Settings{APIID: 42, APIHash: "0123456789abcdef", Theme: "dark", NotificationsEnabled: false}
+	a := newTestApp(t, st, &fakeClient{})
+	s := a.State()
+	if s.Screen != ui.ScreenLogin {
+		t.Fatalf("有凭据首屏 = %s, want %s", s.Screen, ui.ScreenLogin)
+	}
+	if s.Theme != ui.ThemeDark || s.NotificationsEnabled {
+		t.Fatalf("主题/通知映射错误: theme=%s notifications=%v", s.Theme, s.NotificationsEnabled)
+	}
+	if s.APIID != "42" || s.APIHash != "0123…cdef" {
+		t.Fatalf("凭据回显必须脱敏: api_id=%q api_hash=%q", s.APIID, s.APIHash)
+	}
+}
+
+func TestSubmitCredentialsPersistsAndMasksHash(t *testing.T) {
+	st := newFakeStore()
+	a := newTestApp(t, st, &fakeClient{})
+	a.OnSubmitCredentials("123", "abcdef1234567890")
+
+	got, err := st.Settings()
+	if err != nil {
+		t.Fatalf("Settings: %v", err)
+	}
+	if got.APIID != 123 || got.APIHash != "abcdef1234567890" {
+		t.Fatalf("凭据未正确落库: %+v", got)
+	}
+	s := a.State()
+	if s.Screen != ui.ScreenLogin || s.APIHash != "abcd…7890" {
+		t.Fatalf("提交后状态错误: screen=%s api_hash=%q", s.Screen, s.APIHash)
+	}
+	if strings.Contains(fmt.Sprint(s), "abcdef1234567890") {
+		t.Fatal("明文 api_hash 泄漏到 ui.State")
+	}
+}
+
+func TestSendTextOptimisticThenSent(t *testing.T) {
+	st := newFakeStore()
+	st.settings = domain.Settings{APIID: 1, APIHash: "0123456789abcdef"}
+	st.chats = []domain.Chat{{ID: 1, Title: "Alice", Type: domain.ChatPrivate}}
+	called := make(chan struct{})
+	release := make(chan struct{})
+	c := &fakeClient{}
+	c.send = func(chatID int64, text string) (domain.Message, error) {
+		close(called)
+		<-release
+		return domain.Message{ID: 99, ChatID: chatID, Text: text, Date: time.Now().Unix(),
+			Outgoing: true, Status: domain.MessageSent}, nil
+	}
+	a := newTestApp(t, st, c)
+	a.setState(func(s *ui.State) { s.Screen, s.SelectedChatID = ui.ScreenMain, 1 })
+	a.loadChats()
+
+	a.OnSendText(1, "hello")
+	if got := a.State().Messages; len(got) != 1 || got[0].Status != ui.MessageSending {
+		t.Fatalf("乐观消息未立即显示: %+v", got)
+	}
+	select {
+	case <-called:
+	case <-time.After(3 * time.Second):
+		t.Fatal("未调用 SendText")
+	}
+	close(release)
+	waitFor(t, func() bool { return hasMessage(a.State().Messages, 99, ui.MessageSent) })
+	if hasMessage(a.State().Messages, -1, ui.MessageSending) {
+		t.Fatal("乐观消息未在成功后移除")
+	}
+	if a.State().Error != "" {
+		t.Fatalf("发送不应报错: %s", a.State().Error)
+	}
+}
+
+func TestUpdatePersistsAndRefreshesCurrentChat(t *testing.T) {
+	st := newFakeStore()
+	st.settings = domain.Settings{APIID: 1, APIHash: "0123456789abcdef"}
+	c := &fakeClient{}
+	a := newTestApp(t, st, c)
+	a.setState(func(s *ui.State) { s.Screen, s.SelectedChatID = ui.ScreenMain, 7 })
+	if _, err := a.ensureClient(); err != nil {
+		t.Fatalf("ensureClient: %v", err)
+	}
+
+	c.emit(domain.Message{ID: 5, ChatID: 7, Text: "hi", Date: time.Now().Unix(), Status: domain.MessageSent})
+	waitFor(t, func() bool { return hasMessage(a.State().Messages, 5, ui.MessageSent) })
+	msgs, err := st.Messages(7, 0, 20)
+	if err != nil || len(msgs) != 1 || msgs[0].ID != 5 {
+		t.Fatalf("更新未落库: msgs=%+v err=%v", msgs, err)
+	}
+}
+
+func TestLoadEarlierPrependsCachedMessages(t *testing.T) {
+	st := newFakeStore()
+	base := time.Now().Unix() - 1000
+	for i := 1; i <= 40; i++ {
+		st.messages[3] = append(st.messages[3], domain.Message{
+			ID: int64(i), ChatID: 3, Text: fmt.Sprintf("m%d", i),
+			Date: base + int64(i), Status: domain.MessageSent,
+		})
+	}
+	a := newTestApp(t, st, &fakeClient{})
+	a.setState(func(s *ui.State) { s.Screen, s.SelectedChatID = ui.ScreenMain, 3 })
+	a.loadHistory(3)
+
+	s := a.State()
+	if len(s.Messages) != pageSize || s.Messages[0].ID != 21 {
+		t.Fatalf("初始分页错误: count=%d first=%d", len(s.Messages), s.Messages[0].ID)
+	}
+	a.OnLoadEarlier(3)
+	s = a.State()
+	if len(s.Messages) != 40 || s.Messages[0].ID != 1 || s.Messages[len(s.Messages)-1].ID != 40 {
+		t.Fatalf("向前翻页错误: count=%d first=%d last=%d", len(s.Messages),
+			s.Messages[0].ID, s.Messages[len(s.Messages)-1].ID)
+	}
+	if !s.HasMoreMessages {
+		t.Fatal("40 条消息后仍应提示有更早消息")
+	}
+}
+
+func TestRealStoreSettingsInitialization(t *testing.T) {
+	dir := filepath.Join("..", "..", "TMP")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	tmp, err := os.MkdirTemp(dir, "app-test-")
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	st, err := store.Open(filepath.Join(tmp, "white-sail.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	a, err := New(Deps{Store: st, DataDir: tmp, NewClient: clientFactory(&fakeClient{})})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if got := a.State().Screen; got != ui.ScreenCredentials {
+		t.Fatalf("全新数据库首屏 = %s, want %s", got, ui.ScreenCredentials)
+	}
+	a.OnSubmitCredentials("777", "0123456789abcdef")
+	settings, err := st.Settings()
+	if err != nil {
+		t.Fatalf("Settings: %v", err)
+	}
+	if settings.APIID != 777 || settings.APIHash != "0123456789abcdef" {
+		t.Fatalf("设置未持久化: %+v", settings)
+	}
+	if got := a.State().Screen; got != ui.ScreenLogin {
+		t.Fatalf("保存凭据后首屏 = %s, want %s", got, ui.ScreenLogin)
+	}
+}
