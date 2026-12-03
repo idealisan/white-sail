@@ -75,6 +75,18 @@ const (
 	FilterGroups
 )
 
+// SettingsSection 是设置页第二列菜单的选中项；第三列只显示对应内容。
+type SettingsSection string
+
+const (
+	SettingsAccount       SettingsSection = "account"
+	SettingsAppearance    SettingsSection = "appearance"
+	SettingsNotifications SettingsSection = "notifications"
+	SettingsCredentials   SettingsSection = "credentials"
+	SettingsProxy         SettingsSection = "proxy"
+	SettingsAbout         SettingsSection = "about"
+)
+
 // MessageStatus 是消息的发送状态，对应 ✓ / ✓✓。
 type MessageStatus string
 
@@ -169,14 +181,18 @@ type State struct {
 	CodeHint     string       // 009：按渠道生成的提示文案
 	CodeTimeout  int          // 009：服务端建议的等待秒数
 
-	// 主窗口
-	Chats           []ChatRow
-	Contacts        []ContactRow
-	Messages        []MessageRow
-	SelectedChatID  int64
-	HasMoreMessages bool
+	// 主窗口。第二列随 Screen 变化，第三列显示会话 / 联系人详情 /
+	// 设置项内容；ChatInfoPanel 是覆盖在第三列之上的详情层。
+	Chats             []ChatRow
+	Contacts          []ContactRow
+	Messages          []MessageRow
+	SelectedChatID    int64
+	SelectedContactID int64
+	HasMoreMessages   bool
+	ChatInfoPanel     bool
 
 	// 设置页
+	SettingsSection      SettingsSection
 	NotificationsEnabled bool
 	Version              string
 
@@ -197,6 +213,10 @@ type EventHandler interface {
 	OnSubmitPassword(password string)
 	OnLoginBack()
 	OnSelectChat(id int64)
+	OnSelectContact(id int64)
+	OnSettingsSection(section SettingsSection)
+	OnOpenChatInfo()
+	OnCloseChatInfo()
 	OnSendText(chatID int64, text string)
 	OnLoadEarlier(chatID int64)
 	OnSearch(query string)
@@ -228,6 +248,10 @@ type Callbacks struct {
 	OnSubmitPasswordFn       func(password string)
 	OnLoginBackFn            func()
 	OnSelectChatFn           func(id int64)
+	OnSelectContactFn        func(id int64)
+	OnSettingsSectionFn      func(section SettingsSection)
+	OnOpenChatInfoFn         func()
+	OnCloseChatInfoFn        func()
 	OnSendTextFn             func(chatID int64, text string)
 	OnLoadEarlierFn          func(chatID int64)
 	OnSearchFn               func(query string)
@@ -281,6 +305,26 @@ func (c Callbacks) OnLoginBack() {
 func (c Callbacks) OnSelectChat(id int64) {
 	if c.OnSelectChatFn != nil {
 		c.OnSelectChatFn(id)
+	}
+}
+func (c Callbacks) OnSelectContact(id int64) {
+	if c.OnSelectContactFn != nil {
+		c.OnSelectContactFn(id)
+	}
+}
+func (c Callbacks) OnSettingsSection(section SettingsSection) {
+	if c.OnSettingsSectionFn != nil {
+		c.OnSettingsSectionFn(section)
+	}
+}
+func (c Callbacks) OnOpenChatInfo() {
+	if c.OnOpenChatInfoFn != nil {
+		c.OnOpenChatInfoFn()
+	}
+}
+func (c Callbacks) OnCloseChatInfo() {
+	if c.OnCloseChatInfoFn != nil {
+		c.OnCloseChatInfoFn()
 	}
 }
 func (c Callbacks) OnSendText(chatID int64, text string) {

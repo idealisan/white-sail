@@ -131,6 +131,7 @@ func initialState(settings domain.Settings, version string, hasSession bool) vie
 		Connection:           view.ConnectionOffline,
 		LoginStep:            view.LoginPhone,
 		CodeDelivery:         view.CodeDeliveryUnknown,
+		SettingsSection:      view.SettingsAccount,
 		NotificationsEnabled: settings.NotificationsEnabled,
 		Version:              version,
 		APIID:                strconv.FormatInt(settings.APIID, 10),

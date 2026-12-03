@@ -14,6 +14,7 @@ type (
 	ThemeMode       = view.ThemeMode
 	ConnectionState = view.ConnectionState
 	ChatFilter      = view.ChatFilter
+	SettingsSection = view.SettingsSection
 	MessageStatus   = view.MessageStatus
 	Account         = view.Account
 	ChatRow         = view.ChatRow
@@ -48,6 +49,13 @@ const (
 	FilterAll    = view.FilterAll
 	FilterUnread = view.FilterUnread
 	FilterGroups = view.FilterGroups
+
+	SettingsAccount       = view.SettingsAccount
+	SettingsAppearance    = view.SettingsAppearance
+	SettingsNotifications = view.SettingsNotifications
+	SettingsCredentials   = view.SettingsCredentials
+	SettingsProxy         = view.SettingsProxy
+	SettingsAbout         = view.SettingsAbout
 
 	MessageSending = view.MessageSending
 	MessageSent    = view.MessageSent

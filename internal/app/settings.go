@@ -96,8 +96,50 @@ func (a *App) OnNavigate(screen view.Screen) {
 		})
 		return
 	}
-	a.setState(func(s *view.State) { s.Screen = screen; s.Error = "" })
+	a.setState(func(s *view.State) {
+		s.Screen = screen
+		s.Error = ""
+		// 第四列详情层属于当前内容区，切换导航时自动收起。
+		s.ChatInfoPanel = false
+	})
 	if screen == view.ScreenMain || screen == view.ScreenSettings || screen == view.ScreenContacts {
 		a.loadChats()
 	}
+}
+
+// OnSelectContact 只更新第三列的联系人详情，不自动进入会话（AC-31）。
+func (a *App) OnSelectContact(id int64) {
+	a.setState(func(s *view.State) {
+		s.SelectedContactID = id
+		s.Error = ""
+	})
+	slog.Info("app select contact", "action", "app.select_contact", "chat_id", id)
+}
+
+// OnSettingsSection 切换设置菜单项，只改变第三列内容（AC-32）。
+func (a *App) OnSettingsSection(section view.SettingsSection) {
+	a.setState(func(s *view.State) {
+		s.SettingsSection = section
+		s.Error = ""
+	})
+	slog.Info("app select settings section", "action", "app.settings_section",
+		"section", section)
+}
+
+// OnOpenChatInfo 打开覆盖第三列的会话详情层（AC-33）。
+func (a *App) OnOpenChatInfo() {
+	a.mu.RLock()
+	chatID := a.state.SelectedChatID
+	a.mu.RUnlock()
+	if chatID == 0 {
+		return
+	}
+	a.setState(func(s *view.State) { s.ChatInfoPanel = true })
+	slog.Info("app open chat info", "action", "app.chat_info_open", "chat_id", chatID)
+}
+
+// OnCloseChatInfo 收起会话详情层，回到原内容。
+func (a *App) OnCloseChatInfo() {
+	a.setState(func(s *view.State) { s.ChatInfoPanel = false })
+	slog.Info("app close chat info", "action", "app.chat_info_close")
 }

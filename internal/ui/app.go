@@ -152,6 +152,15 @@ func (a *App) logTransition(old, now State) {
 	if old.SelectedChatID != now.SelectedChatID {
 		logDebug("selected chat changed", "chat_id", now.SelectedChatID)
 	}
+	if old.SelectedContactID != now.SelectedContactID {
+		logDebug("selected contact changed", "chat_id", now.SelectedContactID)
+	}
+	if old.SettingsSection != now.SettingsSection {
+		logDebug("settings section changed", "section", now.SettingsSection)
+	}
+	if old.ChatInfoPanel != now.ChatInfoPanel {
+		logDebug("chat info panel changed", "open", now.ChatInfoPanel)
+	}
 }
 
 func (a *App) view(c *ui.Context) {

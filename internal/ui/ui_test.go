@@ -81,7 +81,8 @@ func TestScreensRender(t *testing.T) {
 		},
 		{
 			name: "settings empty proxy list",
-			st:   State{Screen: ScreenSettings, Theme: ThemeLight},
+			st: State{Screen: ScreenSettings, Theme: ThemeLight,
+				SettingsSection: SettingsProxy},
 			want: "暂无代理配置",
 		},
 		{
@@ -165,6 +166,173 @@ func TestChatRowMetaStacking(t *testing.T) {
 	}
 	if clock.X <= title.X {
 		t.Fatalf("时间应在标题右侧：time.x=%v title.x=%v", clock.X, title.X)
+	}
+}
+
+// 四区布局：窄导航在第一列，列表列固定宽度，内容区从列表列右侧开始。
+func TestFourColumnLayout(t *testing.T) {
+	state := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
+		Chats: []ChatRow{{ID: 1, Title: "Synthetic Layout", Initial: "S"}}}
+	app := New(state, Callbacks{})
+	tester := ui.NewTester(app.view, 1100, 720)
+	tester.Frame()
+
+	nav, ok := tester.Find("会话")
+	if !ok {
+		t.Fatalf("未找到导航项，实际文本: %v", tester.Texts())
+	}
+	search, ok := tester.Find("搜索会话")
+	if !ok {
+		t.Fatalf("未找到第二列搜索框，实际文本: %v", tester.Texts())
+	}
+	content, ok := tester.Find("从左侧选择一个会话开始聊天")
+	if !ok {
+		t.Fatalf("未找到第三列空状态，实际文本: %v", tester.Texts())
+	}
+	if nav.X >= 72 {
+		t.Fatalf("第一列导航应在 72 DIP 内：nav.x=%v", nav.X)
+	}
+	if search.X < 72 || search.X >= 412 {
+		t.Fatalf("第二列应从导航右侧开始、宽度大于第一列：search.x=%v", search.X)
+	}
+	if content.X <= search.X {
+		t.Fatalf("第三列内容区应在第二列右侧：content.x=%v search.x=%v", content.X, search.X)
+	}
+}
+
+// 点击联系人只更新详情，不自动打开会话；「发消息」才进入会话。
+func TestContactSelectionDoesNotOpenChat(t *testing.T) {
+	var selectedContact, selectedChat int64
+	navigated := Screen("")
+	state := State{Screen: ScreenContacts, Theme: ThemeLight,
+		Contacts: []ContactRow{{ID: 7, Title: "Synthetic Contact", Initial: "S"}}}
+	app := New(state, Callbacks{
+		OnSelectContactFn: func(id int64) { selectedContact = id },
+		OnSelectChatFn:    func(id int64) { selectedChat = id },
+		OnNavigateFn:      func(screen Screen) { navigated = screen },
+	})
+	tester := ui.NewTester(app.view, 1100, 720)
+	tester.Frame()
+	if err := tester.Click("Synthetic Contact"); err != nil {
+		t.Fatalf("点击联系人失败: %v", err)
+	}
+	if selectedContact != 7 {
+		t.Fatalf("应只选中联系人 7，实际 %d", selectedContact)
+	}
+	if selectedChat != 0 || navigated != "" {
+		t.Fatalf("点击联系人不应打开会话：chat=%d screen=%q", selectedChat, navigated)
+	}
+}
+
+func TestContactMessageButtonStartsChat(t *testing.T) {
+	var selectedChat int64
+	navigated := Screen("")
+	state := State{Screen: ScreenContacts, Theme: ThemeLight, SelectedContactID: 7,
+		Contacts: []ContactRow{{ID: 7, Title: "Synthetic Contact", Initial: "S"}}}
+	app := New(state, Callbacks{
+		OnSelectChatFn: func(id int64) { selectedChat = id },
+		OnNavigateFn:   func(screen Screen) { navigated = screen },
+	})
+	tester := ui.NewTester(app.view, 1100, 720)
+	tester.Frame()
+	if !tester.HasText("发消息") {
+		t.Fatalf("联系人详情缺少发消息按钮，实际文本: %v", tester.Texts())
+	}
+	if err := tester.Click("发消息"); err != nil {
+		t.Fatalf("点击发消息失败: %v", err)
+	}
+	if selectedChat != 7 || navigated != ScreenMain {
+		t.Fatalf("发消息应选中会话并回到主界面：chat=%d screen=%q", selectedChat, navigated)
+	}
+}
+
+// 设置第二列是菜单，点击只切换设置项（AC-32）。
+func TestSettingsMenuSwitchesSectionOnly(t *testing.T) {
+	var got SettingsSection
+	app := New(State{Screen: ScreenSettings, Theme: ThemeLight}, Callbacks{
+		OnSettingsSectionFn: func(section SettingsSection) { got = section },
+	})
+	tester := ui.NewTester(app.view, 1100, 720)
+	tester.Frame()
+	if err := tester.Click("外观"); err != nil {
+		t.Fatalf("点击设置菜单失败: %v", err)
+	}
+	if got != SettingsAppearance {
+		t.Fatalf("设置项 = %q, 期望 %q", got, SettingsAppearance)
+	}
+
+	proxy := New(State{Screen: ScreenSettings, Theme: ThemeLight,
+		SettingsSection: SettingsProxy}, Callbacks{})
+	proxyTester := ui.NewTester(proxy.view, 1100, 720)
+	proxyTester.Frame()
+	if !proxyTester.HasText("暂无代理配置") {
+		t.Fatalf("网络代理设置项应显示代理内容，实际文本: %v", proxyTester.Texts())
+	}
+	if proxyTester.HasText("退出登录") {
+		t.Fatal("网络代理设置项不应混入账号内容")
+	}
+}
+
+// 第四列详情层默认隐藏，打开后覆盖第三列右侧，不改变前三列位置。
+func TestChatInfoOverlayCoversContentOnly(t *testing.T) {
+	base := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
+		Chats:          []ChatRow{{ID: 1, Title: "Synthetic Chat", Initial: "S"}},
+		SelectedChatID: 1}
+
+	closed := New(base, Callbacks{})
+	closedTester := ui.NewTester(closed.view, 1100, 720)
+	closedTester.Frame()
+	if closedTester.HasText("会话信息") {
+		t.Fatal("详情层默认不应显示")
+	}
+
+	open := base
+	open.ChatInfoPanel = true
+	openApp := New(open, Callbacks{})
+	openTester := ui.NewTester(openApp.view, 1100, 720)
+	openTester.Frame()
+	info, ok := openTester.Find("会话信息")
+	if !ok {
+		t.Fatalf("详情层缺少标题，实际文本: %v", openTester.Texts())
+	}
+	if info.X < 700 || info.X+info.W > 1100 {
+		t.Fatalf("详情层应贴在内容区右侧：x=%v w=%v", info.X, info.W)
+	}
+}
+
+// 未读徽标宽度随数量文字自适应，长数量不贴边（AC-29）。
+func TestUnreadBadgeWidthFollowsCount(t *testing.T) {
+	render := func(count int, text string) (ui.Rect, ui.Rect) {
+		app := New(State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
+			Chats: []ChatRow{{ID: 1, Title: "Synthetic Badge", Initial: "S",
+				UnreadCount: count, TimeLabel: "23:59"}}}, Callbacks{})
+		tester := ui.NewTester(app.view, 1100, 720)
+		tester.Frame()
+		badge, ok := tester.Find("未读数量")
+		if !ok {
+			t.Fatalf("未找到未读徽标，实际文本: %v", tester.Texts())
+		}
+		label, ok := tester.Find(text)
+		if !ok {
+			t.Fatalf("未找到未读数量 %q，实际文本: %v", text, tester.Texts())
+		}
+		return badge, label
+	}
+
+	short, shortText := render(7, "7")
+	long, longText := render(123456789, "123M")
+	if long.W <= short.W {
+		t.Fatalf("长数量徽标应更宽：short=%v long=%v", short.W, long.W)
+	}
+	if shortText.W > short.W || longText.W > long.W {
+		t.Fatalf("数量文字超出徽标：shortText=%v short=%v longText=%v long=%v",
+			shortText, short, longText, long)
+	}
+	if longText.W > long.W {
+		t.Fatalf("数量文字超出徽标：text=%v badge=%v", longText, long)
+	}
+	if longText.X < long.X || longText.X+longText.W > long.X+long.W+0.5 {
+		t.Fatalf("数量文字应位于徽标内：text=%v badge=%v", longText, long)
 	}
 }
 

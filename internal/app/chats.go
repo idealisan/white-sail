@@ -118,6 +118,7 @@ func (a *App) OnSelectChat(id int64) {
 	slog.Info("app select chat", "action", "app.select_chat", "chat_id", id)
 	a.setState(func(s *view.State) {
 		s.SelectedChatID = id
+		s.ChatInfoPanel = false
 		s.Error = ""
 	})
 	a.loadHistory(id)

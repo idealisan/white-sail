@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>011 - 四区导航布局与覆盖式详情层</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa; --accent:#0969da; --warn:#9a6700; --warn-bg:#fff8c5; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 1rem 4rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:1000px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .3rem; font-size:1.9rem; }
+  h2 { margin-top:2.4rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.35rem; }
+  h3 { margin-top:1.6rem; font-size:1.1rem; }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code { font-size:.88em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.1em .35em; font-family:Consolas,"Courier New",monospace; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .note strong { color:var(--warn); }
+  figure { margin:1.2rem 0; border:1px solid var(--border); border-radius:8px; padding:1rem; background:#fbfcfd; }
+  figcaption { color:var(--muted); font-size:.86rem; margin-top:.5rem; }
+  svg.wire { width:100%; height:auto; display:block; }
+  .box { fill:#fff; stroke:#c8d1da; }
+  .soft { fill:#f4f6f8; }
+  .accent { fill:#dbeafe; stroke:#0969da; }
+  .svg-t { fill:#1f2328; }
+  .svg-m { fill:#656d76; }
+  .svg-blue { fill:#0969da; }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>011 — 四区导航布局与覆盖式详情层</h1>
+  <div class="sub">导航栏 · 可变第二列 · 内容区 · 覆盖在内容区之上的详情层</div>
+</header>
+
+<table class="meta">
+  <tr><th>文档编号</th><td>011</td></tr>
+  <tr><th>状态</th><td>已实现（2026-12-03）</td></tr>
+  <tr><th>日期</th><td>2026-12-03</td></tr>
+  <tr><th>相关</th><td>001 产品设计、002 线框图规范、010 免打扰会话列表展示</td></tr>
+</table>
+
+<h2>1. 背景</h2>
+<p>
+  原来的主窗口只有「导航栏 + 会话列表 + 消息区」三栏，联系人和设置直接替换消息区，
+  第二列始终是会话列表。实际使用中，联系人列表、设置菜单和聊天详情都需要各自的导航层级，
+  三栏结构会让内容区职责混乱，也让用户不清楚当前第二列代表什么。
+</p>
+<p>
+  本稿把主窗口明确为<strong>四个区域</strong>：左侧窄导航、可变的第二列、第三列内容区，
+  以及一个默认隐藏、覆盖在第三列之上的第四列详情层。第四列不参与布局，不挤压前三个区域。
+</p>
+
+<h2>2. 区域定义</h2>
+<table>
+  <thead><tr><th style="width:14%">区域</th><th style="width:22%">宽度</th><th>内容</th></tr></thead>
+  <tbody>
+    <tr><td>第一列</td><td>固定 72 DIP</td><td>导航：会话 / 联系人 / 设置；底部显示连接状态。选中项高亮。</td></tr>
+    <tr><td>第二列</td><td>固定 340 DIP，宽于第一列</td><td>随导航变化：会话列表、联系人列表或设置菜单。</td></tr>
+    <tr><td>第三列</td><td>自适应剩余宽度</td><td>会话消息、联系人详情或当前设置项内容。</td></tr>
+    <tr><td>第四列</td><td>固定 340 DIP，贴右侧</td><td>覆盖层：会话信息等详情；默认隐藏，不占布局空间。</td></tr>
+  </tbody>
+</table>
+
+<h2>3. 各导航状态</h2>
+<h3>3.1 会话</h3>
+<ul>
+  <li>第一列「会话」高亮。</li>
+  <li>第二列为会话列表：搜索框、全部 / 未读 / 群组过滤、虚拟列表。</li>
+  <li>第三列为当前会话的消息区与输入区；未选中会话时显示空状态。</li>
+  <li>点击第三列顶部的「···」菜单可打开第四列会话信息。</li>
+</ul>
+
+<h3>3.2 联系人</h3>
+<ul>
+  <li>第一列「联系人」高亮。</li>
+  <li>第二列为联系人列表，只使用已缓存会话的元数据，不读取消息内容。</li>
+  <li>点击联系人<strong>只更新第三列的联系人详情</strong>，不会自动打开会话。</li>
+  <li>第三列详情包含头像、名称、类型与「发消息」按钮。</li>
+  <li>点击「发消息」后才进入该联系人的会话；若会话已存在则直接打开，不存在则由 app 层创建后再打开。</li>
+</ul>
+
+<h3>3.3 设置</h3>
+<ul>
+  <li>第一列「设置」高亮。</li>
+  <li>第二列固定为设置菜单：账号 / 外观 / 通知 / Telegram API 凭据 / 网络代理 / 关于。</li>
+  <li>第三列只显示当前选中设置项的详细内容，切换菜单项不改变第一列的选中态。</li>
+  <li>退出登录、修改凭据、代理编辑等操作仍通过事件回调交给 app 层写入 SQLite。</li>
+</ul>
+
+<h2>4. 第四列：覆盖式详情层</h2>
+<ul>
+  <li>默认隐藏；只有第三列中的交互（例如会话头部的「···」菜单）可以打开它。</li>
+  <li>打开时从右侧覆盖第三列的一部分，宽度固定 340 DIP，高度与窗口一致。</li>
+  <li>它不改变第一、二、三列的宽度，也不推动内容区重排。</li>
+  <li>支持「关闭」按钮与 <code>Esc</code> 收起；切换左侧导航或选择其他会话时自动收起。</li>
+  <li>详情层只展示本地缓存的会话元数据，不读取或展示真实消息内容。</li>
+</ul>
+
+<figure>
+<svg class="wire" viewBox="0 0 1160 520" role="img" aria-label="四区布局线框图">
+  <rect class="box" x="8" y="8" width="1144" height="504" rx="10"/>
+  <rect class="soft" x="8" y="8" width="1144" height="36" rx="10"/>
+  <line x1="8" y1="44" x2="1152" y2="44" stroke="#c8d1da"/>
+  <text class="svg-t" x="26" y="31" font-size="13" font-weight="600">White Sail — 四区布局</text>
+
+  <rect x="8" y="44" width="72" height="468" fill="#f4f6f8"/>
+  <line x1="80" y1="44" x2="80" y2="512" stroke="#c8d1da"/>
+  <rect class="accent" x="14" y="62" width="60" height="34" rx="6"/>
+  <text class="svg-blue" x="44" y="84" font-size="12" text-anchor="middle" font-weight="600">会话</text>
+  <text class="svg-m" x="44" y="126" font-size="12" text-anchor="middle">联系人</text>
+  <text class="svg-m" x="44" y="170" font-size="12" text-anchor="middle">设置</text>
+  <circle cx="24" cy="492" r="4" fill="#1a7f37"/>
+  <text class="svg-m" x="34" y="496" font-size="10">在线</text>
+
+  <rect x="80" y="44" width="340" height="468" fill="#fff"/>
+  <line x1="420" y1="44" x2="420" y2="512" stroke="#c8d1da"/>
+  <rect class="box" x="94" y="58" width="312" height="30" rx="15"/>
+  <text class="svg-m" x="110" y="78" font-size="11">搜索会话...</text>
+  <text class="svg-blue" x="104" y="116" font-size="11" font-weight="600">全部</text>
+  <text class="svg-m" x="154" y="116" font-size="11">未读</text>
+  <text class="svg-m" x="204" y="116" font-size="11">群组</text>
+  <rect class="accent" x="80" y="134" width="340" height="62"/>
+  <circle cx="108" cy="165" r="16" fill="#7ba7e8"/>
+  <text class="svg-t" x="132" y="160" font-size="12" font-weight="600">会话标题</text>
+  <text class="svg-m" x="132" y="180" font-size="11">最后一条消息摘要</text>
+  <text class="svg-m" x="396" y="158" font-size="10" text-anchor="end">12:30</text>
+  <circle cx="388" cy="176" r="9" fill="#f04438"/>
+  <text x="388" y="180" font-size="9" fill="#fff" text-anchor="middle">2</text>
+  <rect x="80" y="196" width="340" height="62" fill="#fff"/>
+  <circle cx="108" cy="227" r="16" fill="#7ac6a0"/>
+  <text class="svg-t" x="132" y="222" font-size="12">另一个会话</text>
+  <text class="svg-m" x="132" y="242" font-size="11">摘要文本</text>
+  <text class="svg-m" x="396" y="240" font-size="10" text-anchor="end">昨天</text>
+
+  <rect x="420" y="44" width="400" height="468" fill="#fbfcfd"/>
+  <text class="svg-t" x="440" y="78" font-size="14" font-weight="600">会话内容</text>
+  <text class="svg-m" x="792" y="78" font-size="16" text-anchor="end">···</text>
+  <line x1="420" y1="94" x2="820" y2="94" stroke="#e6e9ec"/>
+  <rect x="440" y="120" width="220" height="42" rx="8" fill="#fff" stroke="#e6e9ec"/>
+  <text class="svg-m" x="454" y="146" font-size="11">消息气泡</text>
+  <rect x="560" y="190" width="220" height="42" rx="8" fill="#e8f2ff" stroke="#cfe2fa"/>
+  <text class="svg-m" x="574" y="216" font-size="11">自己的消息</text>
+  <rect x="440" y="452" width="340" height="34" rx="6" fill="#fff" stroke="#d0d7de"/>
+  <text class="svg-m" x="454" y="474" font-size="11">输入消息...</text>
+
+  <rect x="820" y="44" width="332" height="468" fill="#ffffff" fill-opacity="0.96" stroke="#0969da" stroke-dasharray="6 4"/>
+  <text class="svg-blue" x="840" y="78" font-size="13" font-weight="600">第四列：详情层（默认隐藏）</text>
+  <line x1="840" y1="92" x2="1130" y2="92" stroke="#e6e9ec"/>
+  <circle cx="876" cy="132" r="28" fill="#7ba7e8"/>
+  <text x="876" y="138" font-size="14" fill="#fff" text-anchor="middle">详</text>
+  <text class="svg-t" x="916" y="128" font-size="13" font-weight="600">会话标题</text>
+  <text class="svg-m" x="916" y="146" font-size="11">群组 · 元数据</text>
+  <line x1="840" y1="184" x2="1130" y2="184" stroke="#e6e9ec"/>
+  <text class="svg-m" x="840" y="214" font-size="11">类型</text>
+  <text class="svg-t" x="960" y="214" font-size="11">群组</text>
+  <text class="svg-m" x="840" y="244" font-size="11">未读</text>
+  <text class="svg-t" x="960" y="244" font-size="11">2</text>
+  <text class="svg-m" x="840" y="274" font-size="11">免打扰</text>
+  <text class="svg-t" x="960" y="274" font-size="11">否</text>
+  <text class="svg-m" x="840" y="320" font-size="10">覆盖第三列，不挤压前两列</text>
+  <rect x="840" y="464" width="56" height="28" rx="6" fill="#fff" stroke="#c8d1da"/>
+  <text class="svg-t" x="868" y="483" font-size="11" text-anchor="middle">关闭</text>
+</svg>
+<figcaption>图 1 — 四区布局；第四列用虚线框表示，实际默认隐藏，打开时覆盖第三列右侧。</figcaption>
+</figure>
+
+<h2>5. 实现约定</h2>
+<ol>
+  <li><code>internal/ui/mainwindow.go</code> 的 <code>main</code> 负责四区骨架：<code>navBar</code>、<code>sidePane</code>、内容区、<code>chatInfoOverlay</code>。</li>
+  <li><code>Screen</code> 决定第一列高亮与第二列内容；设置项由 <code>view.SettingsSection</code> 决定第三列内容。</li>
+  <li>联系人选中态由 <code>view.State.SelectedContactID</code> 保存；点击联系人只触发 <code>OnSelectContact</code>。</li>
+  <li>「发消息」触发 <code>OnSelectChat</code> 与 <code>OnNavigate(ScreenMain)</code>，由 app 层负责加载或创建会话。</li>
+  <li>第四列由 <code>ChatInfoPanel</code> 控制，使用 <code>ui.Overlay</code> + <code>Absolute().Top(0).Bottom(0).Right(0)</code>，宽度固定 340。</li>
+  <li>第四列只展示元数据；任何调试、截图、日志都不得包含真实消息内容。</li>
+</ol>
+
+<h2>6. 验收标准</h2>
+<table>
+  <thead><tr><th style="width:10%">AC</th><th style="width:56%">验收内容</th><th>验证方式</th></tr></thead>
+  <tbody>
+    <tr><td>AC-30</td><td>第一列固定为窄导航（会话 / 联系人 / 设置）；第二列随导航切换为会话列表、联系人列表或设置菜单；第三列为对应内容区。</td><td>UI 测试检查三列位置与切换后的文本；合成数据渲染。</td></tr>
+    <tr><td>AC-31</td><td>点击联系人只在第三列显示联系人详情，不自动打开会话；只有点击详情中的「发消息」才进入或创建会话。</td><td>回调测试：点击联系人只触发 <code>OnSelectContact</code>；点击「发消息」触发 <code>OnSelectChat</code> 与 <code>OnNavigate(ScreenMain)</code>。</td></tr>
+    <tr><td>AC-32</td><td>设置第二列是菜单，第三列只显示当前菜单项的内容；切换设置项不改变左侧导航选中态。</td><td>状态测试：<code>SettingsSection</code> 切换后只渲染对应内容。</td></tr>
+    <tr><td>AC-33</td><td>第四列是覆盖在第三列右侧的详情层，默认隐藏；打开时不挤压前两列和内容区，关闭后回到原内容。</td><td>UI 测试检查默认不显示、打开后位置贴右侧；切换导航自动收起。</td></tr>
+    <tr><td>AC-34</td><td>第二列宽度大于第一列且保持固定，第三列自适应；第四列宽度固定并贴窗口右侧。</td><td>UI 测试检查第一列 ≤72、第二列 340、详情层右边缘与窗口右侧对齐。</td></tr>
+  </tbody>
+</table>
+
+<h2>7. 待决问题</h2>
+<ol>
+  <li>「发消息」时若本地缓存尚无该会话，app 层应创建本地会话占位还是等待 Telegram 返回？当前实现按已有会话 ID 打开，后续补齐创建流程。</li>
+  <li>第四列是否需要加入背景遮罩或滑入动画？当前为无遮罩的即时覆盖，避免误挡前两列操作。</li>
+  <li>设置菜单是否记忆上次选中项？当前默认「账号」，切换导航后保留本次会话中的选择。</li>
+</ol>
+
+<footer>White Sail · 011 四区导航布局与覆盖式详情层 · 2026-12-03</footer>
+</div>
+</body>
+</html>
