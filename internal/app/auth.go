@@ -263,30 +263,33 @@ func (a *App) afterAuthorized() {
 		a.fail("app.after_authorized", err, "连接 Telegram 失败，请检查代理设置后重启应用")
 		return
 	}
-	a.setState(func(s *view.State) {
-		s.Connection = view.ConnectionOnline
-		s.Error = ""
-	})
-
-	chats, dialogErr := c.Dialogs(a.ctx)
-	if dialogErr != nil {
-		slog.Warn("fetch dialogs failed, showing cache", "action", "app.after_authorized", "err", dialogErr)
-	} else if err := a.st.SaveChats(chats); err != nil {
-		slog.Error("save dialogs failed", "action", "app.after_authorized", "err", err, "count", len(chats))
-	}
-	a.loadChats()
-
 	a.mu.RLock()
 	phone := a.phone
 	a.mu.RUnlock()
+	// 会话一旦可用就立刻切到主界面，避免 Dialogs 慢或失败时卡在手机号页。
 	a.setState(func(s *view.State) {
 		s.Screen = view.ScreenMain
 		s.LoginStep = view.LoginPhone
 		s.Account.Phone = maskPhone(phone)
 		s.Connection = view.ConnectionOnline
-		if dialogErr != nil {
-			s.Error = "会话列表拉取失败，当前显示本地缓存"
-		}
+		s.Busy = false
+		s.Error = ""
 	})
+	a.loadChats()
 	slog.Info("login flow completed", "action", "app.after_authorized", "screen", view.ScreenMain)
+
+	// 会话列表刷新在后台进行，不阻塞进入主界面。
+	go func() {
+		chats, dialogErr := c.Dialogs(a.ctx)
+		if dialogErr != nil {
+			slog.Warn("fetch dialogs failed, showing cache", "action", "app.after_authorized", "err", dialogErr)
+			a.setState(func(s *view.State) { s.Error = "会话列表拉取失败，当前显示本地缓存" })
+			return
+		}
+		if err := a.st.SaveChats(chats); err != nil {
+			slog.Error("save dialogs failed", "action", "app.after_authorized", "err", err, "count", len(chats))
+			return
+		}
+		a.loadChats()
+	}()
 }

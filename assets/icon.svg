@@ -14,11 +14,10 @@
       <stop offset="1" stop-color="#e8f4ff"/>
     </linearGradient>
   </defs>
-  <rect x="0" y="0" width="1024" height="1024" rx="192" fill="#ffffff"/>
-  <rect x="24" y="24" width="976" height="976" rx="170" fill="url(#sky)"/>
+  <rect x="0" y="0" width="1024" height="1024" fill="url(#sky)"/>
   <circle cx="790" cy="220" r="78" fill="#fff3b0" opacity="0.92"/>
-  <path d="M24 660 C 250 620, 460 700, 1000 640 L1000 1000 L24 1000 Z" fill="url(#sea)"/>
-  <path d="M24 760 C 280 720, 560 790, 1000 740 L1000 1000 L24 1000 Z" fill="#0a7f9c" opacity="0.6"/>
+  <path d="M0 660 C 250 620, 460 700, 1024 640 L1024 1024 L0 1024 Z" fill="url(#sea)"/>
+  <path d="M0 760 C 280 720, 560 790, 1024 740 L1024 1024 L0 1024 Z" fill="#0a7f9c" opacity="0.6"/>
   <path d="M512 210 L512 690" stroke="#6b4a2f" stroke-width="18" stroke-linecap="round"/>
   <path d="M500 230 L280 640 L500 640 Z" fill="url(#sail)" stroke="#d9e9f7" stroke-width="6"/>
   <path d="M540 250 L760 640 L540 640 Z" fill="url(#sail)" stroke="#d9e9f7" stroke-width="6"/>
