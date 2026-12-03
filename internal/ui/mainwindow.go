@@ -173,13 +173,30 @@ func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 }
 
 func formatCount(n int) string {
-	if n > 99 {
-		return "99+"
-	}
 	if n < 0 {
 		return ""
 	}
+	switch {
+	case n >= 1_000_000_000:
+		return formatCompact(n, 1_000_000_000, "B")
+	case n >= 1_000_000:
+		return formatCompact(n, 1_000_000, "M")
+	case n >= 10_000:
+		return formatCompact(n, 1_000, "K")
+	}
 	return itoa(n)
+}
+
+func formatCompact(n, unit int, suffix string) string {
+	whole := n / unit
+	remainder := n % unit
+	if remainder > 0 && whole < 10 {
+		decimal := remainder * 10 / unit
+		if decimal > 0 {
+			return itoa(whole) + "." + itoa(decimal) + suffix
+		}
+	}
+	return itoa(whole) + suffix
 }
 
 func itoa(n int) string {
