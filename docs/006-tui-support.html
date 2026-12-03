@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>006 - TUI 版本支持需求</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa; --accent:#0969da; --warn:#9a6700; --warn-bg:#fff8c5; --green:#1a7f37; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:0 1rem 4rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:960px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .3rem; font-size:1.9rem; }
+  h2 { margin-top:2.4rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.35rem; }
+  h3 { margin-top:1.6rem; font-size:1.1rem; }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code,pre { font-family:Consolas,"Courier New","Sarasa Mono SC","Noto Sans Mono CJK SC","SimSun",monospace; font-variant-ligatures:none; }
+  code { font-size:.88em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.1em .35em; }
+  pre { background:var(--code-bg); border:1px solid var(--border); border-radius:6px; padding:1rem; overflow-x:auto; line-height:1.5; }
+  pre code { background:none; border:none; padding:0; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .note strong { color:var(--warn); }
+  .small { font-size:.85rem; color:var(--muted); }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>006 — TUI 版本支持需求</h1>
+  <div class="sub">在 GUI 之外提供终端界面，便于快速测试并支持无桌面环境</div>
+</header>
+
+<table class="meta">
+  <tr><th>文档编号</th><td>006</td></tr>
+  <tr><th>状态</th><td>需求（待评审）</td></tr>
+  <tr><th>日期</th><td>2026-12-03</td></tr>
+  <tr><th>相关文档</th><td>001（MVP 设计）、005（日志规范）</td></tr>
+</table>
+
+<h2>1. 背景与动机</h2>
+
+<p>当前客户端基于 mygo 原生 GUI。用户提出再支持一个 <strong>TUI（终端界面）版本</strong>，动机有两点：</p>
+<ol>
+  <li><strong>快速测试</strong>：终端启动快、依赖少，便于在开发阶段快速验证登录、会话、消息收发等逻辑，不必启动图形界面。</li>
+  <li><strong>无桌面环境</strong>：服务器、SSH 会话、CI 等没有图形桌面的场景仍可使用客户端。</li>
+</ol>
+
+<div class="note">
+  <strong>关键约束：</strong>TUI 不是另一个独立客户端，而是<strong>同一套业务逻辑的另一种视图</strong>。
+  两个版本必须共用领域模型、仓储、Telegram 客户端与应用层状态，避免功能分叉和重复维护。
+</div>
+
+<h2>2. 需求范围</h2>
+
+<h3>2.1 必须共用（单一实现）</h3>
+<ul>
+  <li><code>internal/domain</code>：实体与枚举。</li>
+  <li><code>internal/store</code>：SQLite 仓储、设置持久化。</li>
+  <li><code>internal/telegram</code>：gotd/td 封装、登录、消息收发、Updates。</li>
+  <li><code>internal/app</code>：应用状态、事件处理、领域状态到视图状态的转换、所有用户意图的业务逻辑。</li>
+  <li>数据目录规则（AC-12）、GC 参数（AC-13）、日志规范（005）。</li>
+</ul>
+
+<h3>2.2 可替换（两套实现）</h3>
+<ul>
+  <li><strong>视图渲染</strong>：GUI 用 mygo 原生 UI；TUI 用终端组件库（候选：<code>tview</code> / <code>bubbletea</code>，见 §5）。</li>
+  <li><strong>输入采集</strong>：凭据、手机号、验证码、消息文本的输入方式随视图不同而不同。</li>
+</ul>
+
+<h3>2.3 TUI 版本 MVP 功能</h3>
+<ul>
+  <li>首次启动填写自备 api_id / api_hash（与 GUI 共用 SQLite 设置，互不冲突）。</li>
+  <li>手机号 → 验证码 → 2FA 登录流程。</li>
+  <li>会话列表、搜索与过滤；消息历史、发送文本、实时接收新消息。</li>
+  <li>设置：主题（终端配色）、通知开关（终端可关闭提示音）、修改凭据、退出登录。</li>
+  <li>系统通知与托盘在终端环境下不做（无对应能力），记为 GUI 专属。</li>
+</ul>
+
+<h2>3. 架构要求：先解耦，再加 TUI</h2>
+
+<p>
+  当前 <code>internal/app</code> 直接依赖 <code>internal/ui</code> 与 mygo：
+  <code>app.App</code> 持有 <code>*ui.App</code>，<code>View()</code> 返回 <code>*mui.Content</code>，
+  <code>BindWindow(*mygo.Window)</code>，并且 <code>ui.State</code> / <code>ui.EventHandler</code>
+  定义在 import 了 mygo 的包里。这样的结构<strong>无法直接复用给 TUI</strong>。
+</p>
+
+<h3>3.1 目标结构</h3>
+<pre><code>internal/
+  domain/      实体（不变）
+  store/       仓储（不变）
+  telegram/    协议（不变）
+  view/        【新增】中立 UI 契约：State / EventHandler / ChatRow / MessageRow / 枚举 / Renderer
+                —— 纯数据 + 接口，零 GUI / TUI 框架依赖
+  app/         应用层：实现 view.EventHandler，持有 view.Renderer 接口（而非 *ui.App）
+  ui/mygo/     mygo 实现：实现 view.Renderer（原 internal/ui 平移）
+  ui/tui/      TUI 实现：实现 view.Renderer
+cmd/
+  whitesail/       GUI 入口：app + ui/mygo
+  whitesail-tui/   TUI 入口：app + ui/tui</code></pre>
+
+<h3>3.2 关键接口约定</h3>
+<pre><code>// internal/view —— 所有视图共用，零框架依赖
+type Renderer interface {
+    SetState(State) // 任意 goroutine 安全，触发重绘
+    Close()
+}
+
+// EventHandler 由 app 实现，视图只负责把用户意图回调给它
+type EventHandler interface {
+    OnSubmitCredentials(apiID, apiHash string)
+    OnRequestCode(phone string)
+    OnVerifyCode(code string)
+    OnSubmitPassword(password string)
+    OnSelectChat(id int64)
+    OnSendText(chatID int64, text string)
+    // ...与现有 ui.EventHandler 保持一致
+}</code></pre>
+
+<p>
+  迁移方式：把 <code>internal/ui/state.go</code> 里的纯数据类型移到 <code>internal/view</code>，
+  原包用类型别名（<code>type State = view.State</code> 等）保持兼容， minimizes 改动量；
+  再把 <code>*ui.App</code> 抽象为 <code>view.Renderer</code> 注入 <code>app.App</code>。
+</p>
+
+<h2>4. 验收标准（新增）</h2>
+
+<table>
+  <thead><tr><th style="width:10%">编号</th><th style="width:38%">验收标准</th><th>验证方式</th></tr></thead>
+  <tbody>
+    <tr><td>AC-14</td><td>app 层不 import 任何 GUI / TUI 框架包，只依赖 <code>view</code> 契约与领域层</td><td>go list -deps 检查 internal/app 依赖树</td></tr>
+    <tr><td>AC-15</td><td>GUI 与 TUI 共用同一份 app / store / telegram 代码，无功能复制</td><td>代码审查 + 两者跑同一套 app 层测试</td></tr>
+    <tr><td>AC-16</td><td>TUI 版本可完成自备凭据、登录、会话列表、收发文本消息</td><td>在无 DISPLAY 的终端启动 whitesail-tui 实测（可配测试账号）</td></tr>
+    <tr><td>AC-17</td><td>两个版本读写同一个 SQLite 数据目录，设置与缓存互通</td><td>GUI 登录后在 TUI 中直接看到会话列表，反之亦然</td></tr>
+    <tr><td>AC-18</td><td>视图切换不影响 app 层测试；核心逻辑可在无界面环境下用假 Renderer 测试</td><td>go test ./internal/app 不依赖 mygo 或终端库运行</td></tr>
+  </tbody>
+</table>
+
+<h2>5. 待决问题</h2>
+
+<ul>
+  <li><strong>TUI 库选型</strong>：<code>tview</code>（组件全、上手快、适合列表布局）与 <code>bubbletea</code>（ELM 架构、样式灵活）二选一。建议优先 tview 以快速验证。</li>
+  <li><strong>实现时机</strong>：先把 view 抽象落地（解耦当前 app 层），TUI 实现可随后进行；解耦本身对可测试性就有价值。</li>
+  <li><strong>终端通知</strong>：终端下用什么方式提示新消息（蜂鸣 / ANSI 转义 / 不做），MVP 可先不做。</li>
+  <li><strong>二进制产物</strong>：是单个二进制通过参数切换（<code>--tui</code>），还是两个独立入口。倾向两个入口共用 internal 包。</li>
+</ul>
+
+<footer>
+  White Sail · 006 TUI 版本支持需求 · 2026-12-03 · 评审通过后再进入实现。
+</footer>
+
+</div>
+</body>
+</html>
