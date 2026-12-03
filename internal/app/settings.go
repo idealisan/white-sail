@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/idealisan/white-sail/internal/ui"
+	"github.com/idealisan/white-sail/internal/view"
 )
 
 // OnThemeChanged 把主题写入 SQLite（AC-09）。
-func (a *App) OnThemeChanged(theme ui.ThemeMode) {
+func (a *App) OnThemeChanged(theme view.ThemeMode) {
 	settings := a.settings
 	settings.Theme = string(theme)
 	if err := a.st.SaveSettings(settings); err != nil {
@@ -23,7 +23,7 @@ func (a *App) OnThemeChanged(theme ui.ThemeMode) {
 	a.mu.Lock()
 	a.settings = settings
 	a.mu.Unlock()
-	a.setState(func(s *ui.State) { s.Theme = theme; s.Error = "" })
+	a.setState(func(s *view.State) { s.Theme = theme; s.Error = "" })
 	slog.Info("app theme changed", "action", "app.theme_changed", "theme", theme)
 }
 
@@ -38,7 +38,7 @@ func (a *App) OnNotificationsChanged(enabled bool) {
 	a.mu.Lock()
 	a.settings = settings
 	a.mu.Unlock()
-	a.setState(func(s *ui.State) { s.NotificationsEnabled = enabled; s.Error = "" })
+	a.setState(func(s *view.State) { s.NotificationsEnabled = enabled; s.Error = "" })
 	slog.Info("app notifications changed", "action", "app.notifications_changed", "enabled", enabled)
 }
 
@@ -47,8 +47,8 @@ func (a *App) OnEditCredentials() {
 	a.mu.RLock()
 	id, hash := a.settings.APIID, a.settings.APIHash
 	a.mu.RUnlock()
-	a.setState(func(s *ui.State) {
-		s.Screen = ui.ScreenCredentials
+	a.setState(func(s *view.State) {
+		s.Screen = view.ScreenCredentials
 		s.APIID = strconv.FormatInt(id, 10)
 		s.APIHash = maskSecret(hash)
 		s.Error = ""
@@ -56,7 +56,7 @@ func (a *App) OnEditCredentials() {
 }
 
 // OnProxyChanged 保存用户自备的代理配置（AC-19~AC-22）。
-// 代理密码只在内存与 SQLite 中流转，绝不写入 ui.State，也不写入日志。
+// 代理密码只在内存与 SQLite 中流转，绝不写入 view.State，也不写入日志。
 func (a *App) OnProxyChanged(proxyType, addr, user, pass string) {
 	start := time.Now()
 	proxyType = strings.ToLower(strings.TrimSpace(proxyType))
@@ -91,7 +91,7 @@ func (a *App) OnProxyChanged(proxyType, addr, user, pass string) {
 	a.settings = settings
 	a.mu.Unlock()
 
-	a.setState(func(s *ui.State) {
+	a.setState(func(s *view.State) {
 		s.ProxyType = settings.ProxyType
 		s.ProxyAddr = settings.ProxyAddr
 		s.ProxyUser = maskSecret(settings.ProxyUser)
@@ -116,12 +116,12 @@ func (a *App) OnLogout() {
 	a.mu.Lock()
 	a.phone, a.codeHash = "", ""
 	a.mu.Unlock()
-	a.setState(func(s *ui.State) {
-		s.Screen = ui.ScreenLogin
-		s.LoginStep = ui.LoginPhone
-		s.Connection = ui.ConnectionOffline
+	a.setState(func(s *view.State) {
+		s.Screen = view.ScreenLogin
+		s.LoginStep = view.LoginPhone
+		s.Connection = view.ConnectionOffline
 		s.CodeSentTo = ""
-		s.Account = ui.Account{}
+		s.Account = view.Account{}
 		s.Error = ""
 	})
 	slog.Info("app logged out", "action", "app.logout",
@@ -129,8 +129,8 @@ func (a *App) OnLogout() {
 }
 
 // OnNavigate 切换顶层页面，凭据未配置时回到引导页。
-func (a *App) OnNavigate(screen ui.Screen) {
-	if screen == ui.ScreenCredentials {
+func (a *App) OnNavigate(screen view.Screen) {
+	if screen == view.ScreenCredentials {
 		a.OnEditCredentials()
 		return
 	}
@@ -138,14 +138,14 @@ func (a *App) OnNavigate(screen ui.Screen) {
 	hasCredentials := a.settings.APIID > 0 && a.settings.APIHash != ""
 	a.mu.RUnlock()
 	if !hasCredentials {
-		a.setState(func(s *ui.State) {
-			s.Screen = ui.ScreenCredentials
+		a.setState(func(s *view.State) {
+			s.Screen = view.ScreenCredentials
 			s.Error = "请先填写 Telegram API 凭据"
 		})
 		return
 	}
-	a.setState(func(s *ui.State) { s.Screen = screen; s.Error = "" })
-	if screen == ui.ScreenMain || screen == ui.ScreenSettings {
+	a.setState(func(s *view.State) { s.Screen = screen; s.Error = "" })
+	if screen == view.ScreenMain || screen == view.ScreenSettings {
 		a.loadChats()
 	}
 }

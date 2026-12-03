@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/idealisan/white-sail/internal/domain"
-	"github.com/idealisan/white-sail/internal/ui"
+	"github.com/idealisan/white-sail/internal/view"
 )
 
 // loadChats 读取本地会话与每个会话的最后一条消息，供列表展示。
@@ -49,20 +49,20 @@ func (a *App) applyChatFilter() {
 	a.mu.RUnlock()
 
 	now := time.Now()
-	rows := make([]ui.ChatRow, 0, len(chats))
+	rows := make([]view.ChatRow, 0, len(chats))
 	for _, c := range chats {
 		if query != "" && !strings.Contains(strings.ToLower(c.Title), query) {
 			continue
 		}
-		if filter == ui.FilterUnread && c.UnreadCount <= 0 {
+		if filter == view.FilterUnread && c.UnreadCount <= 0 {
 			continue
 		}
-		if filter == ui.FilterGroups && c.Type == domain.ChatPrivate {
+		if filter == view.FilterGroups && c.Type == domain.ChatPrivate {
 			continue
 		}
 		rows = append(rows, chatRowFromDomain(c, last[c.ID], now))
 	}
-	a.setState(func(s *ui.State) { s.Chats = rows })
+	a.setState(func(s *view.State) { s.Chats = rows })
 }
 
 // loadHistory 从本地缓存载入最新一页；离线也能先看到历史（AC-10）。
@@ -79,7 +79,7 @@ func (a *App) loadHistory(chatID int64) {
 	a.refreshMessages(chatID)
 }
 
-// refreshMessages 合并缓存分页与内存中的乐观消息，转成 ui.MessageRow。
+// refreshMessages 合并缓存分页与内存中的乐观消息，转成 view.MessageRow。
 func (a *App) refreshMessages(chatID int64) {
 	a.mu.RLock()
 	if a.state.SelectedChatID != chatID {
@@ -100,7 +100,7 @@ func (a *App) refreshMessages(chatID int64) {
 		return all[i].Date < all[j].Date
 	})
 	rows := a.messageRows(all)
-	a.setState(func(s *ui.State) {
+	a.setState(func(s *view.State) {
 		s.Messages = rows
 		s.HasMoreMessages = hasMore
 	})
@@ -109,7 +109,7 @@ func (a *App) refreshMessages(chatID int64) {
 // OnSelectChat 先渲染缓存，再异步拉取服务端历史并刷新（AC-04）。
 func (a *App) OnSelectChat(id int64) {
 	slog.Info("app select chat", "action", "app.select_chat", "chat_id", id)
-	a.setState(func(s *ui.State) {
+	a.setState(func(s *view.State) {
 		s.SelectedChatID = id
 		s.Error = ""
 	})
@@ -309,7 +309,7 @@ func (a *App) OnSearch(query string) {
 	a.applyChatFilter()
 }
 
-func (a *App) OnFilter(filter ui.ChatFilter) {
+func (a *App) OnFilter(filter view.ChatFilter) {
 	a.mu.Lock()
 	a.filter = filter
 	a.mu.Unlock()

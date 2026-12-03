@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/idealisan/white-sail/internal/domain"
-	"github.com/idealisan/white-sail/internal/ui"
+	"github.com/idealisan/white-sail/internal/view"
 )
 
 // maskSecret 只保留前 4 后 4 位，用于 UI 回显 api_hash；短值全部遮蔽。
@@ -88,16 +88,16 @@ func avatarColor(title string, id int64) uint32 {
 	return uint32(r)<<16 | uint32(g)<<8 | uint32(b)
 }
 
-func statusFromDomain(s domain.MessageStatus) ui.MessageStatus {
+func statusFromDomain(s domain.MessageStatus) view.MessageStatus {
 	switch s {
 	case domain.MessageSending:
-		return ui.MessageSending
+		return view.MessageSending
 	case domain.MessageRead:
-		return ui.MessageRead
+		return view.MessageRead
 	case domain.MessageFailed:
-		return ui.MessageFailed
+		return view.MessageFailed
 	default:
-		return ui.MessageSent
+		return view.MessageSent
 	}
 }
 
@@ -140,7 +140,7 @@ func sameDay(a, b int64) bool {
 	return ta.Year() == tb.Year() && ta.YearDay() == tb.YearDay()
 }
 
-func chatRowFromDomain(c domain.Chat, last domain.Message, now time.Time) ui.ChatRow {
+func chatRowFromDomain(c domain.Chat, last domain.Message, now time.Time) view.ChatRow {
 	title := strings.TrimSpace(c.Title)
 	if title == "" {
 		title = fmt.Sprintf("会话 %d", c.ID)
@@ -153,7 +153,7 @@ func chatRowFromDomain(c domain.Chat, last domain.Message, now time.Time) ui.Cha
 			stamp = last.Date
 		}
 	}
-	return ui.ChatRow{
+	return view.ChatRow{
 		ID:          c.ID,
 		Title:       title,
 		Initial:     initial(title),
@@ -181,15 +181,15 @@ func (a *App) chatTitle(chatID int64) string {
 	return "对方"
 }
 
-func (a *App) messageRows(msgs []domain.Message) []ui.MessageRow {
-	rows := make([]ui.MessageRow, 0, len(msgs))
+func (a *App) messageRows(msgs []domain.Message) []view.MessageRow {
+	rows := make([]view.MessageRow, 0, len(msgs))
 	var previous int64
 	for _, m := range msgs {
 		name := "我"
 		if !m.Outgoing {
 			name = a.chatTitle(m.ChatID)
 		}
-		rows = append(rows, ui.MessageRow{
+		rows = append(rows, view.MessageRow{
 			ID:         m.ID,
 			ChatID:     m.ChatID,
 			SenderID:   m.SenderID,

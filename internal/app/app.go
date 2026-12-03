@@ -1,7 +1,8 @@
-// Package app 把 config / store / telegram / ui 串成应用控制器。
+// Package app 把 config / store / telegram / view 串成应用控制器。
 //
-// app.App 实现 ui.EventHandler：UI 只抛用户意图，app 负责读写仓储、
-// 调用 Telegram 客户端，并把领域状态转换成 ui.State 快照推给视图。
+// app.App 实现 view.EventHandler：视图只抛用户意图，app 负责读写仓储、
+// 调用 Telegram 客户端，并把领域状态转换成 view.State 快照推给 view.Renderer。
+// 本包不依赖任何 GUI / TUI 框架（AC-14）。
 package app
 
 import (
@@ -15,13 +16,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/egoist/mygo"
-	mui "github.com/egoist/mygo/ui"
-
 	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/telegram"
-	"github.com/idealisan/white-sail/internal/ui"
+	"github.com/idealisan/white-sail/internal/view"
 )
 
 const (
@@ -40,11 +38,12 @@ type Deps struct {
 	Version   string
 }
 
-// App 持有可变状态与所有客户端引用；对 ui 暴露事件处理器。
+// App 持有可变状态与所有客户端引用；对视图暴露事件处理器，
+// 并通过中立的 view.Renderer 推送状态，不持有任何具体视图实现。
 type App struct {
-	mu    sync.RWMutex
-	state ui.State
-	view  *ui.App
+	mu       sync.RWMutex
+	state    view.State
+	renderer view.Renderer
 
 	st        store.Store
 	dataDir   string
@@ -66,14 +65,15 @@ type App struct {
 	hasMore      map[int64]bool
 	pending      map[int64][]domain.Message
 	search       string
-	filter       ui.ChatFilter
+	filter       view.ChatFilter
 
 	localID   atomic.Int64
 	closeOnce sync.Once
 	closed    bool
 }
 
-// New 读取设置并决定首屏，然后创建 UI 控制器（此时还没有网络活动）。
+// New 读取设置并决定首屏（此时还没有网络活动，也不创建任何视图）。
+// 视图由入口创建后通过 BindRenderer 注入，避免 app 依赖具体 GUI / TUI。
 func New(deps Deps) (*App, error) {
 	start := time.Now()
 	if deps.Store == nil {
@@ -110,7 +110,6 @@ func New(deps Deps) (*App, error) {
 		pending:      make(map[int64][]domain.Message),
 	}
 	a.state = initialState(settings, version)
-	a.view = ui.New(a.state, a)
 	slog.Info("app initialized", "action", "app.New", "screen", a.state.Screen,
 		"duration_ms", time.Since(start).Milliseconds())
 	proxyAttrs := append([]any{"action", "app.New", "resolver", proxyResolverLabel(settings)},
@@ -119,48 +118,53 @@ func New(deps Deps) (*App, error) {
 	return a, nil
 }
 
-func initialState(settings domain.Settings, version string) ui.State {
-	s := ui.State{
-		Screen:               ui.ScreenCredentials,
-		Theme:                ui.ThemeLight,
-		Connection:           ui.ConnectionOffline,
-		LoginStep:            ui.LoginPhone,
+func initialState(settings domain.Settings, version string) view.State {
+	s := view.State{
+		Screen:               view.ScreenCredentials,
+		Theme:                view.ThemeLight,
+		Connection:           view.ConnectionOffline,
+		LoginStep:            view.LoginPhone,
 		NotificationsEnabled: settings.NotificationsEnabled,
 		Version:              version,
 		APIID:                strconv.FormatInt(settings.APIID, 10),
 		APIHash:              maskSecret(settings.APIHash),
 		ProxyType:            settings.ProxyType,
 		ProxyAddr:            settings.ProxyAddr,
-		// 代理用户名也是敏感信息，只把脱敏值放进 UI 快照；密码绝不进入 State。
+		// 代理用户名也是敏感信息，只把脱敏值放进视图快照；密码绝不进入 State。
 		ProxyUser: maskSecret(settings.ProxyUser),
 	}
-	if settings.Theme == string(ui.ThemeDark) {
-		s.Theme = ui.ThemeDark
+	if settings.Theme == string(view.ThemeDark) {
+		s.Theme = view.ThemeDark
 	}
 	if settings.APIID > 0 && settings.APIHash != "" {
-		s.Screen = ui.ScreenLogin
+		s.Screen = view.ScreenLogin
 	}
 	return s
 }
 
-// View 返回交给 mygo 窗口的 Content。
-func (a *App) View() *mui.Content { return a.view.View() }
-
-// BindWindow 绑定窗口，使 SetState 能跨 goroutine 触发重绘。
-func (a *App) BindWindow(w *mygo.Window) { a.view.BindWindow(w) }
-
-// UI 返回 UI 控制器，便于测试直接读取状态。
-func (a *App) UI() *ui.App { return a.view }
+// BindRenderer 注入视图实现（GUI 或 TUI），并把当前状态推给它。
+func (a *App) BindRenderer(r view.Renderer) {
+	if r == nil {
+		slog.Warn("nil renderer ignored", "action", "app.BindRenderer")
+		return
+	}
+	a.mu.Lock()
+	a.renderer = r
+	snapshot := a.state
+	a.mu.Unlock()
+	r.SetState(snapshot)
+	slog.Info("app renderer bound", "action", "app.BindRenderer", "screen", snapshot.Screen)
+}
 
 // State 返回当前状态快照的拷贝。
-func (a *App) State() ui.State {
+func (a *App) State() view.State {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	return a.state
 }
 
 // setState 在锁内改状态，锁外推给视图，避免回调重入造成死锁。
-func (a *App) setState(fn func(*ui.State)) {
+func (a *App) setState(fn func(*view.State)) {
 	if fn == nil {
 		return
 	}
@@ -171,25 +175,28 @@ func (a *App) setState(fn func(*ui.State)) {
 	}
 	fn(&a.state)
 	snapshot := a.state
+	renderer := a.renderer
 	a.mu.Unlock()
-	a.view.SetState(snapshot)
+	if renderer != nil {
+		renderer.SetState(snapshot)
+	}
 }
 
 // runAsync 把可能阻塞的 I/O 放到后台，并在结束时复位 Busy。
 func (a *App) runAsync(action string, fn func()) {
-	a.setState(func(s *ui.State) { s.Busy = true })
+	a.setState(func(s *view.State) { s.Busy = true })
 	go func() {
 		start := time.Now()
 		defer func() {
 			if r := recover(); r != nil {
 				slog.Error("app async panic", "action", action, "panic_type", fmt.Sprintf("%T", r))
-				a.setState(func(s *ui.State) {
+				a.setState(func(s *view.State) {
 					s.Busy = false
 					s.Error = "操作异常，请重试"
 				})
 				return
 			}
-			a.setState(func(s *ui.State) { s.Busy = false })
+			a.setState(func(s *view.State) { s.Busy = false })
 			slog.Info("app async finished", "action", action,
 				"duration_ms", time.Since(start).Milliseconds())
 		}()
@@ -198,7 +205,7 @@ func (a *App) runAsync(action string, fn func()) {
 }
 
 func (a *App) setError(msg string) {
-	a.setState(func(s *ui.State) { s.Error = msg })
+	a.setState(func(s *view.State) { s.Error = msg })
 }
 
 func (a *App) fail(action string, err error, friendly string) {
@@ -282,7 +289,12 @@ func (a *App) Close() {
 		if err := a.st.Close(); err != nil {
 			slog.Error("app close store failed", "action", "app.Close", "err", err)
 		}
-		a.view.Close()
+		a.mu.RLock()
+		renderer := a.renderer
+		a.mu.RUnlock()
+		if renderer != nil {
+			renderer.Close()
+		}
 		slog.Info("app closed", "action", "app.Close", "duration_ms", time.Since(start).Milliseconds())
 	})
 }

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/idealisan/white-sail/internal/telegram"
-	"github.com/idealisan/white-sail/internal/ui"
+	"github.com/idealisan/white-sail/internal/view"
 )
 
 // OnSubmitCredentials 校验并保存用户自备的凭据（AC-11）。
@@ -44,10 +44,10 @@ func (a *App) OnSubmitCredentials(apiID, apiHash string) {
 	a.phone, a.codeHash = "", ""
 	a.mu.Unlock()
 
-	a.setState(func(s *ui.State) {
-		s.Screen = ui.ScreenLogin
-		s.LoginStep = ui.LoginPhone
-		s.Connection = ui.ConnectionOffline
+	a.setState(func(s *view.State) {
+		s.Screen = view.ScreenLogin
+		s.LoginStep = view.LoginPhone
+		s.Connection = view.ConnectionOffline
 		s.Error = ""
 		s.APIID = strconv.FormatInt(id, 10)
 		s.APIHash = maskSecret(hash)
@@ -64,8 +64,8 @@ func (a *App) OnCancelCredentials() {
 	hasCredentials := a.settings.APIID > 0 && a.settings.APIHash != ""
 	a.mu.RUnlock()
 	if hasCredentials {
-		a.setState(func(s *ui.State) {
-			s.Screen = ui.ScreenLogin
+		a.setState(func(s *view.State) {
+			s.Screen = view.ScreenLogin
 			s.Error = ""
 		})
 		return
@@ -102,8 +102,8 @@ func (a *App) OnRequestCode(phone string) {
 		a.mu.Lock()
 		a.codeHash = codeHash
 		a.mu.Unlock()
-		a.setState(func(s *ui.State) {
-			s.LoginStep = ui.LoginCode
+		a.setState(func(s *view.State) {
+			s.LoginStep = view.LoginCode
 			s.CodeSentTo = masked
 			s.Error = ""
 		})
@@ -133,8 +133,8 @@ func (a *App) OnVerifyCode(code string) {
 		}
 		if err := c.Auth().SignIn(a.ctx, phone, codeHash, code); err != nil {
 			if errors.Is(err, telegram.ErrPasswordRequired) {
-				a.setState(func(s *ui.State) {
-					s.LoginStep = ui.LoginTwoFactor
+				a.setState(func(s *view.State) {
+					s.LoginStep = view.LoginTwoFactor
 					s.Error = ""
 				})
 				return
@@ -173,22 +173,22 @@ func (a *App) OnSubmitPassword(password string) {
 func (a *App) OnLoginBack() {
 	step := a.State().LoginStep
 	switch step {
-	case ui.LoginCode:
+	case view.LoginCode:
 		a.mu.Lock()
 		a.codeHash = ""
 		a.mu.Unlock()
-		a.setState(func(s *ui.State) {
-			s.LoginStep = ui.LoginPhone
+		a.setState(func(s *view.State) {
+			s.LoginStep = view.LoginPhone
 			s.CodeSentTo = ""
 			s.Error = ""
 		})
-	case ui.LoginTwoFactor:
-		a.setState(func(s *ui.State) {
-			s.LoginStep = ui.LoginCode
+	case view.LoginTwoFactor:
+		a.setState(func(s *view.State) {
+			s.LoginStep = view.LoginCode
 			s.Error = ""
 		})
 	default:
-		a.setState(func(s *ui.State) { s.Error = "" })
+		a.setState(func(s *view.State) { s.Error = "" })
 	}
 }
 
@@ -203,8 +203,8 @@ func (a *App) afterAuthorized() {
 		a.fail("app.after_authorized", err, "连接 Telegram 失败，请检查代理设置后重启应用")
 		return
 	}
-	a.setState(func(s *ui.State) {
-		s.Connection = ui.ConnectionOnline
+	a.setState(func(s *view.State) {
+		s.Connection = view.ConnectionOnline
 		s.Error = ""
 	})
 
@@ -219,14 +219,14 @@ func (a *App) afterAuthorized() {
 	a.mu.RLock()
 	phone := a.phone
 	a.mu.RUnlock()
-	a.setState(func(s *ui.State) {
-		s.Screen = ui.ScreenMain
-		s.LoginStep = ui.LoginPhone
+	a.setState(func(s *view.State) {
+		s.Screen = view.ScreenMain
+		s.LoginStep = view.LoginPhone
 		s.Account.Phone = maskPhone(phone)
-		s.Connection = ui.ConnectionOnline
+		s.Connection = view.ConnectionOnline
 		if dialogErr != nil {
 			s.Error = "会话列表拉取失败，当前显示本地缓存"
 		}
 	})
-	slog.Info("login flow completed", "action", "app.after_authorized", "screen", ui.ScreenMain)
+	slog.Info("login flow completed", "action", "app.after_authorized", "screen", view.ScreenMain)
 }

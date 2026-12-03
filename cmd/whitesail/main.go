@@ -16,6 +16,7 @@ import (
 	"github.com/idealisan/white-sail/internal/app"
 	"github.com/idealisan/white-sail/internal/config"
 	"github.com/idealisan/white-sail/internal/store"
+	"github.com/idealisan/white-sail/internal/ui"
 )
 
 const logLevelEnv = "WHITE_SAIL_LOG_LEVEL"
@@ -81,13 +82,16 @@ func run() error {
 	mygo.App.WhenReady(func() {
 		slog.Info("mygo 已就绪，创建主窗口")
 		windowStart := time.Now()
+		// GUI 视图只在入口构造并注入 app；app 层只依赖 view.Renderer。
+		renderer := ui.New(controller.State(), controller)
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:   "White Sail",
 			Width:   960,
 			Height:  640,
-			Content: controller.View(),
+			Content: renderer.View(),
 		})
-		controller.BindWindow(win)
+		renderer.BindWindow(win)
+		controller.BindRenderer(renderer)
 		win.OnClosed(func() {
 			slog.Info("主窗口已关闭")
 			controller.Close()

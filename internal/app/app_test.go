@@ -14,10 +14,34 @@ import (
 	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/telegram"
-	"github.com/idealisan/white-sail/internal/ui"
+	"github.com/idealisan/white-sail/internal/view"
 )
 
-// 以下假实现只用于测试，不依赖真实网络，也不在仓库外写临时文件。
+// 以下假实现只用于测试，不依赖真实网络、GUI 框架，也不在仓库外写临时文件。
+
+type fakeRenderer struct {
+	mu     sync.Mutex
+	states []view.State
+	closed bool
+}
+
+func (r *fakeRenderer) SetState(s view.State) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.states = append(r.states, s)
+}
+
+func (r *fakeRenderer) Close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closed = true
+}
+
+func (r *fakeRenderer) snapshot() ([]view.State, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]view.State(nil), r.states...), r.closed
+}
 
 type fakeStore struct {
 	mu       sync.Mutex
@@ -215,6 +239,7 @@ func newTestApp(t *testing.T, st store.Store, c *fakeClient) *App {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	a.BindRenderer(&fakeRenderer{})
 	return a
 }
 
@@ -230,7 +255,7 @@ func waitFor(t *testing.T, cond func() bool) {
 	t.Fatal("等待条件超时")
 }
 
-func hasMessage(rows []ui.MessageRow, id int64, status ui.MessageStatus) bool {
+func hasMessage(rows []view.MessageRow, id int64, status view.MessageStatus) bool {
 	for _, row := range rows {
 		if row.ID == id && row.Status == status {
 			return true
@@ -241,18 +266,18 @@ func hasMessage(rows []ui.MessageRow, id int64, status ui.MessageStatus) bool {
 
 func TestInitialScreenFromSettings(t *testing.T) {
 	empty := newTestApp(t, newFakeStore(), &fakeClient{})
-	if got := empty.State().Screen; got != ui.ScreenCredentials {
-		t.Fatalf("无凭据首屏 = %s, want %s", got, ui.ScreenCredentials)
+	if got := empty.State().Screen; got != view.ScreenCredentials {
+		t.Fatalf("无凭据首屏 = %s, want %s", got, view.ScreenCredentials)
 	}
 
 	st := newFakeStore()
 	st.settings = domain.Settings{APIID: 42, APIHash: "0123456789abcdef", Theme: "dark", NotificationsEnabled: false}
 	a := newTestApp(t, st, &fakeClient{})
 	s := a.State()
-	if s.Screen != ui.ScreenLogin {
-		t.Fatalf("有凭据首屏 = %s, want %s", s.Screen, ui.ScreenLogin)
+	if s.Screen != view.ScreenLogin {
+		t.Fatalf("有凭据首屏 = %s, want %s", s.Screen, view.ScreenLogin)
 	}
-	if s.Theme != ui.ThemeDark || s.NotificationsEnabled {
+	if s.Theme != view.ThemeDark || s.NotificationsEnabled {
 		t.Fatalf("主题/通知映射错误: theme=%s notifications=%v", s.Theme, s.NotificationsEnabled)
 	}
 	if s.APIID != "42" || s.APIHash != "0123…cdef" {
@@ -273,11 +298,11 @@ func TestSubmitCredentialsPersistsAndMasksHash(t *testing.T) {
 		t.Fatalf("凭据未正确落库: %+v", got)
 	}
 	s := a.State()
-	if s.Screen != ui.ScreenLogin || s.APIHash != "abcd…7890" {
+	if s.Screen != view.ScreenLogin || s.APIHash != "abcd…7890" {
 		t.Fatalf("提交后状态错误: screen=%s api_hash=%q", s.Screen, s.APIHash)
 	}
 	if strings.Contains(fmt.Sprint(s), "abcdef1234567890") {
-		t.Fatal("明文 api_hash 泄漏到 ui.State")
+		t.Fatal("明文 api_hash 泄漏到 view.State")
 	}
 }
 
@@ -295,11 +320,11 @@ func TestSendTextOptimisticThenSent(t *testing.T) {
 			Outgoing: true, Status: domain.MessageSent}, nil
 	}
 	a := newTestApp(t, st, c)
-	a.setState(func(s *ui.State) { s.Screen, s.SelectedChatID = ui.ScreenMain, 1 })
+	a.setState(func(s *view.State) { s.Screen, s.SelectedChatID = view.ScreenMain, 1 })
 	a.loadChats()
 
 	a.OnSendText(1, "hello")
-	if got := a.State().Messages; len(got) != 1 || got[0].Status != ui.MessageSending {
+	if got := a.State().Messages; len(got) != 1 || got[0].Status != view.MessageSending {
 		t.Fatalf("乐观消息未立即显示: %+v", got)
 	}
 	select {
@@ -308,8 +333,8 @@ func TestSendTextOptimisticThenSent(t *testing.T) {
 		t.Fatal("未调用 SendText")
 	}
 	close(release)
-	waitFor(t, func() bool { return hasMessage(a.State().Messages, 99, ui.MessageSent) })
-	if hasMessage(a.State().Messages, -1, ui.MessageSending) {
+	waitFor(t, func() bool { return hasMessage(a.State().Messages, 99, view.MessageSent) })
+	if hasMessage(a.State().Messages, -1, view.MessageSending) {
 		t.Fatal("乐观消息未在成功后移除")
 	}
 	if a.State().Error != "" {
@@ -322,13 +347,13 @@ func TestUpdatePersistsAndRefreshesCurrentChat(t *testing.T) {
 	st.settings = domain.Settings{APIID: 1, APIHash: "0123456789abcdef"}
 	c := &fakeClient{}
 	a := newTestApp(t, st, c)
-	a.setState(func(s *ui.State) { s.Screen, s.SelectedChatID = ui.ScreenMain, 7 })
+	a.setState(func(s *view.State) { s.Screen, s.SelectedChatID = view.ScreenMain, 7 })
 	if _, err := a.ensureClient(); err != nil {
 		t.Fatalf("ensureClient: %v", err)
 	}
 
 	c.emit(domain.Message{ID: 5, ChatID: 7, Text: "hi", Date: time.Now().Unix(), Status: domain.MessageSent})
-	waitFor(t, func() bool { return hasMessage(a.State().Messages, 5, ui.MessageSent) })
+	waitFor(t, func() bool { return hasMessage(a.State().Messages, 5, view.MessageSent) })
 	msgs, err := st.Messages(7, 0, 20)
 	if err != nil || len(msgs) != 1 || msgs[0].ID != 5 {
 		t.Fatalf("更新未落库: msgs=%+v err=%v", msgs, err)
@@ -345,7 +370,7 @@ func TestLoadEarlierPrependsCachedMessages(t *testing.T) {
 		})
 	}
 	a := newTestApp(t, st, &fakeClient{})
-	a.setState(func(s *ui.State) { s.Screen, s.SelectedChatID = ui.ScreenMain, 3 })
+	a.setState(func(s *view.State) { s.Screen, s.SelectedChatID = view.ScreenMain, 3 })
 	a.loadHistory(3)
 
 	s := a.State()
@@ -382,8 +407,8 @@ func TestRealStoreSettingsInitialization(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if got := a.State().Screen; got != ui.ScreenCredentials {
-		t.Fatalf("全新数据库首屏 = %s, want %s", got, ui.ScreenCredentials)
+	if got := a.State().Screen; got != view.ScreenCredentials {
+		t.Fatalf("全新数据库首屏 = %s, want %s", got, view.ScreenCredentials)
 	}
 	a.OnSubmitCredentials("777", "0123456789abcdef")
 	settings, err := st.Settings()
@@ -393,8 +418,8 @@ func TestRealStoreSettingsInitialization(t *testing.T) {
 	if settings.APIID != 777 || settings.APIHash != "0123456789abcdef" {
 		t.Fatalf("设置未持久化: %+v", settings)
 	}
-	if got := a.State().Screen; got != ui.ScreenLogin {
-		t.Fatalf("保存凭据后首屏 = %s, want %s", got, ui.ScreenLogin)
+	if got := a.State().Screen; got != view.ScreenLogin {
+		t.Fatalf("保存凭据后首屏 = %s, want %s", got, view.ScreenLogin)
 	}
 }
 
@@ -416,7 +441,7 @@ func TestProxySettingsFromStoreToStateAndOptions(t *testing.T) {
 		t.Fatalf("代理用户名必须脱敏: %q", s.ProxyUser)
 	}
 	if strings.Contains(fmt.Sprint(s), "secretpass") {
-		t.Fatal("代理密码泄漏到 ui.State")
+		t.Fatal("代理密码泄漏到 view.State")
 	}
 
 	if _, err := a.ensureClient(); err != nil {
@@ -450,7 +475,7 @@ func TestProxyChangedPersistsAndMasks(t *testing.T) {
 			s.ProxyType, s.ProxyAddr, s.ProxyUser)
 	}
 	if strings.Contains(fmt.Sprint(s), "s3cr3t") {
-		t.Fatal("代理密码泄漏到 ui.State")
+		t.Fatal("代理密码泄漏到 view.State")
 	}
 	if !strings.Contains(s.Error, "重启") {
 		t.Fatalf("应提示重启生效: %q", s.Error)
@@ -476,5 +501,37 @@ func TestProxyChangedRejectsMissingAddr(t *testing.T) {
 	}
 	if !strings.Contains(a.State().Error, "代理地址") {
 		t.Fatalf("应提示代理地址缺失: %q", a.State().Error)
+	}
+}
+
+func TestRendererReceivesStateAndClose(t *testing.T) {
+	r := &fakeRenderer{}
+	a, err := New(Deps{
+		Store:     newFakeStore(),
+		DataDir:   filepath.Join("..", "..", "TMP"),
+		NewClient: clientFactory(&fakeClient{}),
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	a.BindRenderer(r)
+	states, closed := r.snapshot()
+	if len(states) != 1 || states[0].Screen != view.ScreenCredentials {
+		t.Fatalf("BindRenderer 应推送初始状态: states=%+v", states)
+	}
+	if closed {
+		t.Fatal("Close 前 renderer 不应被关闭")
+	}
+
+	a.setState(func(s *view.State) { s.Error = "renderer-check" })
+	states, _ = r.snapshot()
+	if len(states) < 2 || states[len(states)-1].Error != "renderer-check" {
+		t.Fatalf("状态变更未推送给 renderer: states=%+v", states)
+	}
+
+	a.Close()
+	_, closed = r.snapshot()
+	if !closed {
+		t.Fatal("app.Close 应关闭 renderer")
 	}
 }
