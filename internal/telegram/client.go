@@ -15,6 +15,7 @@ import (
 	"github.com/gotd/td/session"
 	td "github.com/gotd/td/telegram"
 	"github.com/gotd/td/telegram/auth"
+	"github.com/gotd/td/telegram/dcs"
 	"github.com/gotd/td/tg"
 
 	"github.com/idealisan/white-sail/internal/domain"
@@ -50,6 +51,8 @@ type Options struct {
 	AppHash string
 	// DataDir 用于存放 gotd/td 的文件 session。
 	DataDir string
+	// Proxy 代理配置（AC-19~AC-22）。零值表示按环境变量或直连处理。
+	Proxy ProxyOptions
 }
 
 // New 创建客户端。会话文件写到 DataDir/telegram.session。
@@ -67,8 +70,17 @@ func New(opts Options) (Client, error) {
 	sessionPath := filepath.Join(opts.DataDir, "telegram.session")
 	slog.Info("telegram session file", "path", sessionPath)
 
+	dialer, err := buildProxyDialer(opts.Proxy)
+	if err != nil {
+		slog.Error("telegram proxy setup failed", "err", err)
+		return nil, fmt.Errorf("配置代理: %w", err)
+	}
+	slog.Info("telegram resolver selected", "mode", dialer.mode,
+		"proxy_addr", sanitizeAddr(dialer.addr), "reason", dialer.reason)
+
 	updates := newUpdateHandler()
 	raw := td.NewClient(opts.AppID, opts.AppHash, td.Options{
+		Resolver: dcs.Plain(dcs.PlainOptions{Dial: dialer.Dial}),
 		SessionStorage: &loggingSessionStorage{
 			Storage: &session.FileStorage{Path: sessionPath},
 			path:    sessionPath,
