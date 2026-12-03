@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>012 - macOS 应用图标与 Liquid Glass</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa; --warn:#9a6700; --warn-bg:#fff8c5; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 1rem 4rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:960px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .3rem; font-size:1.9rem; }
+  h2 { margin-top:2.4rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.35rem; }
+  h3 { margin-top:1.6rem; font-size:1.1rem; }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code,pre { font-family:Consolas,"Courier New",monospace; }
+  code { font-size:.88em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.1em .35em; }
+  pre { background:var(--code-bg); border:1px solid var(--border); border-radius:6px; padding:.8rem 1rem; overflow:auto; font-size:.86rem; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .note strong { color:var(--warn); }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>012 — macOS 应用图标与 Liquid Glass</h1>
+  <div class="sub">用 Icon Composer 的 .icon 与 Assets.car 消除 macOS 26+ 的白边 / 玻璃底</div>
+</header>
+
+<table class="meta">
+  <tr><th>文档编号</th><td>012</td></tr>
+  <tr><th>状态</th><td>已实现（2026-12-03）</td></tr>
+  <tr><th>日期</th><td>2026-12-03</td></tr>
+  <tr><th>相关</th><td>001 产品设计、011 四区导航布局</td></tr>
+</table>
+
+<h2>1. 问题</h2>
+<p>
+  旧版 macOS 允许应用图标自带圆角与透明边距，系统原样显示。macOS 26 起统一使用
+  Liquid Glass 的 squircle 容器：传统 <code>.icns</code> 图标会被放进玻璃底或自动套上系统圆角，
+  如果源图本身是满幅方形或自带透明留白，就会出现四周白边、图标偏小或圆角不匹配。
+</p>
+<p>
+  期望的结果是：图标内容由系统 squircle 承载，边缘没有白边；Dock、Finder、启动台与
+  Cmd+Tab 中保持一致。
+</p>
+
+<h2>2. 方案</h2>
+<table>
+  <thead><tr><th style="width:22%">文件</th><th>作用</th></tr></thead>
+  <tbody>
+    <tr><td><code>assets/icon.svg</code></td><td>图标源文件：满幅天空、海面与帆船；不预置圆角。</td></tr>
+    <tr><td><code>assets/AppIcon.icon</code></td><td>Icon Composer 文档：一个前景层 + 纯色填充；由 Xcode / actool 负责 squircle 与安全边距。</td></tr>
+    <tr><td><code>assets/Assets.car</code></td><td>由 <code>actool</code> 预编译的图标资源，现代 macOS 从其中读取 Liquid Glass 图标。</td></tr>
+    <tr><td><code>assets/icon.icns</code></td><td>旧版 macOS（12–25）的 ICNS 回退，不参与 macOS 26+ 的图标选择。</td></tr>
+  </tbody>
+</table>
+
+<h2>3. 打包要求</h2>
+<p><code>Info.plist</code> 同时声明两种图标来源：</p>
+<pre>&lt;key&gt;CFBundleIconFile&lt;/key&gt;
+&lt;string&gt;icon.icns&lt;/string&gt;
+&lt;key&gt;CFBundleIconName&lt;/key&gt;
+&lt;string&gt;AppIcon&lt;/string&gt;</pre>
+<p>
+  <code>Contents/Resources/</code> 同时放入 <code>Assets.car</code> 与 <code>icon.icns</code>。
+  macOS 26+ 优先使用 <code>Assets.car</code> 中的 <code>AppIcon</code>；旧系统回退到 ICNS。
+</p>
+
+<h2>4. 重新生成 Assets.car</h2>
+<p>需要 macOS 26+ 与 Xcode 26+（本机为 Xcode 27）。在仓库根目录执行：</p>
+<pre>rm -rf TMP/icon-build
+mkdir -p TMP/icon-build
+xcrun actool "$(pwd)/assets/AppIcon.icon" \
+  --compile "$(pwd)/TMP/icon-build" \
+  --notices --warnings --errors \
+  --output-partial-info-plist "$(pwd)/TMP/icon-build/temp.plist" \
+  --app-icon AppIcon \
+  --enable-on-demand-resources NO \
+  --development-region en \
+  --target-device mac \
+  --minimum-deployment-target 26.0 \
+  --platform macosx
+cp TMP/icon-build/Assets.car assets/Assets.car</pre>
+<p>
+  <code>actool</code> 还会生成 <code>AppIcon.icns</code>，但本仓库保留原 <code>icon.icns</code>
+  作为旧系统回退，不自动覆盖。
+</p>
+
+<div class="note">
+  <strong>注意：</strong>不要给 <code>assets/icon.svg</code> / <code>assets/icon-1024.png</code>
+  手工加圆角或透明边距。squircle、安全区与玻璃效果由 Icon Composer / actool 生成，
+  手工预留会再次产生白边。
+</div>
+
+<h2>5. 验收标准</h2>
+<table>
+  <thead><tr><th style="width:10%">AC</th><th style="width:56%">验收内容</th><th>验证方式</th></tr></thead>
+  <tbody>
+    <tr><td>AC-35</td><td>macOS 26+ 的 Dock / Finder / 启动台显示无白边的 Liquid Glass 图标；旧版 macOS 使用 ICNS 回退</td><td>查看 <code>Assets.car</code> 含 <code>AppIcon</code> 图标栈；安装 APP 后在 Dock 与 Finder 检查边缘</td></tr>
+    <tr><td>AC-36</td><td>打包流程同时包含 <code>Assets.car</code>、<code>icon.icns</code> 与 <code>CFBundleIconName</code></td><td>检查 APP 包内容与 Info.plist</td></tr>
+  </tbody>
+</table>
+
+<footer>White Sail · 012 macOS 应用图标与 Liquid Glass · 2026-12-03</footer>
+</div>
+</body>
+</html>

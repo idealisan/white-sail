@@ -126,6 +126,7 @@ jobs:
           app="dist/White Sail.app"
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           cp assets/icon.icns "$app/Contents/Resources/icon.icns"
+          cp assets/Assets.car "$app/Contents/Resources/Assets.car"
           go build -o "$app/Contents/MacOS/whitesail" ./cmd/whitesail
           cat > "$app/Contents/Info.plist" <<'EOF'
           <?xml version="1.0" encoding="UTF-8"?>
@@ -148,6 +149,8 @@ jobs:
             <string>APPL</string>
             <key>CFBundleIconFile</key>
             <string>icon.icns</string>
+            <key>CFBundleIconName</key>
+            <string>AppIcon</string>
             <key>NSHighResolutionCapable</key>
             <true/>
             <key>LSMinimumSystemVersion</key>
