@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/idealisan/white-sail/internal/ui"
@@ -52,6 +53,53 @@ func (a *App) OnEditCredentials() {
 		s.APIHash = maskSecret(hash)
 		s.Error = ""
 	})
+}
+
+// OnProxyChanged 保存用户自备的代理配置（AC-19~AC-22）。
+// 代理密码只在内存与 SQLite 中流转，绝不写入 ui.State，也不写入日志。
+func (a *App) OnProxyChanged(proxyType, addr, user, pass string) {
+	start := time.Now()
+	proxyType = strings.ToLower(strings.TrimSpace(proxyType))
+	addr = strings.TrimSpace(addr)
+	user = strings.TrimSpace(user)
+	pass = strings.TrimSpace(pass)
+
+	switch proxyType {
+	case "", "none":
+		proxyType, addr, user, pass = "none", "", "", ""
+	case "socks5", "http":
+		if addr == "" {
+			slog.Warn("proxy address required", "action", "app.proxy_changed",
+				"proxy_type", proxyType)
+			a.setError("请填写代理地址（host:port）")
+			return
+		}
+	default:
+		slog.Warn("unsupported proxy type", "action", "app.proxy_changed", "proxy_type", proxyType)
+		a.setError("不支持的代理类型，请选择 socks5、http 或无代理")
+		return
+	}
+
+	settings := a.settings
+	settings.ProxyType, settings.ProxyAddr = proxyType, addr
+	settings.ProxyUser, settings.ProxyPass = user, pass
+	if err := a.st.SaveSettings(settings); err != nil {
+		a.fail("app.proxy_changed", err, "保存代理设置失败")
+		return
+	}
+	a.mu.Lock()
+	a.settings = settings
+	a.mu.Unlock()
+
+	a.setState(func(s *ui.State) {
+		s.ProxyType = settings.ProxyType
+		s.ProxyAddr = settings.ProxyAddr
+		s.ProxyUser = maskSecret(settings.ProxyUser)
+		s.Error = "代理设置已保存，重启应用后生效"
+	})
+	attrs := append([]any{"action", "app.proxy_changed", "resolver", proxyResolverLabel(settings),
+		"duration_ms", time.Since(start).Milliseconds()}, proxyLogAttrs(settings)...)
+	slog.Info("proxy settings saved", attrs...)
 }
 
 // OnLogout 关闭客户端并清理本应用的登录 session，不删除 SQLite 缓存（AC-01 / AC-10）。

@@ -200,7 +200,7 @@ func (a *App) afterAuthorized() {
 		return
 	}
 	if err := c.Start(a.ctx); err != nil {
-		a.fail("app.after_authorized", err, "连接 Telegram 失败，请重试")
+		a.fail("app.after_authorized", err, "连接 Telegram 失败，请检查代理设置后重启应用")
 		return
 	}
 	a.setState(func(s *ui.State) {

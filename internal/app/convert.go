@@ -23,6 +23,31 @@ func maskSecret(s string) string {
 }
 
 // maskPhone 保留国家码样式的前 3 个字符与末尾 4 位数字。
+// proxyResolverLabel 描述交给 telegram 包的 resolver 选择意图；
+// 实际拨号器由 telegram 包按 Proxy.Type 与环境变量决定。
+func proxyResolverLabel(s domain.Settings) string {
+	switch strings.ToLower(strings.TrimSpace(s.ProxyType)) {
+	case "socks5":
+		return "explicit_socks5"
+	case "http":
+		return "explicit_http"
+	case "", "none":
+		return "env_or_direct"
+	default:
+		return "invalid"
+	}
+}
+
+// proxyLogAttrs 返回可安全写日志的代理上下文：地址可记录，
+// 用户名只记录是否设置，密码绝不出现。
+func proxyLogAttrs(s domain.Settings) []any {
+	attrs := []any{"proxy_type", s.ProxyType}
+	if s.ProxyAddr != "" {
+		attrs = append(attrs, "proxy_addr", s.ProxyAddr)
+	}
+	return append(attrs, "proxy_user_set", s.ProxyUser != "", "proxy_pass_set", s.ProxyPass != "")
+}
+
 func maskPhone(phone string) string {
 	s := strings.TrimSpace(phone)
 	if len(s) < 8 {

@@ -137,7 +137,14 @@ type fakeClient struct {
 	history  func(int64, int) ([]domain.Message, error)
 	send     func(int64, string) (domain.Message, error)
 	callback func(domain.Message)
+	captured telegram.Options
 	closed   bool
+}
+
+func (f *fakeClient) options() telegram.Options {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.captured
 }
 
 func (f *fakeClient) Auth() telegram.AuthFlow {
@@ -190,7 +197,12 @@ func (f *fakeClient) Close() error {
 }
 
 func clientFactory(c *fakeClient) ClientFactory {
-	return func(telegram.Options) (telegram.Client, error) { return c, nil }
+	return func(opts telegram.Options) (telegram.Client, error) {
+		c.mu.Lock()
+		c.captured = opts
+		c.mu.Unlock()
+		return c, nil
+	}
 }
 
 func newTestApp(t *testing.T, st store.Store, c *fakeClient) *App {
@@ -383,5 +395,86 @@ func TestRealStoreSettingsInitialization(t *testing.T) {
 	}
 	if got := a.State().Screen; got != ui.ScreenLogin {
 		t.Fatalf("保存凭据后首屏 = %s, want %s", got, ui.ScreenLogin)
+	}
+}
+
+func TestProxySettingsFromStoreToStateAndOptions(t *testing.T) {
+	st := newFakeStore()
+	st.settings = domain.Settings{
+		APIID: 1, APIHash: "0123456789abcdef",
+		ProxyType: "socks5", ProxyAddr: "127.0.0.1:10808",
+		ProxyUser: "proxyuser", ProxyPass: "secretpass",
+	}
+	c := &fakeClient{}
+	a := newTestApp(t, st, c)
+
+	s := a.State()
+	if s.ProxyType != "socks5" || s.ProxyAddr != "127.0.0.1:10808" {
+		t.Fatalf("初始 State 代理字段错误: type=%q addr=%q", s.ProxyType, s.ProxyAddr)
+	}
+	if s.ProxyUser != maskSecret("proxyuser") {
+		t.Fatalf("代理用户名必须脱敏: %q", s.ProxyUser)
+	}
+	if strings.Contains(fmt.Sprint(s), "secretpass") {
+		t.Fatal("代理密码泄漏到 ui.State")
+	}
+
+	if _, err := a.ensureClient(); err != nil {
+		t.Fatalf("ensureClient: %v", err)
+	}
+	proxy := c.options().Proxy
+	if proxy.Type != "socks5" || proxy.Addr != "127.0.0.1:10808" ||
+		proxy.User != "proxyuser" || proxy.Pass != "secretpass" {
+		t.Fatalf("代理未传给 telegram.Options: %+v", proxy)
+	}
+}
+
+func TestProxyChangedPersistsAndMasks(t *testing.T) {
+	st := newFakeStore()
+	st.settings = domain.Settings{APIID: 1, APIHash: "0123456789abcdef"}
+	a := newTestApp(t, st, &fakeClient{})
+
+	a.OnProxyChanged("http", "127.0.0.1:7890", "alice", "s3cr3t")
+	got, err := st.Settings()
+	if err != nil {
+		t.Fatalf("Settings: %v", err)
+	}
+	if got.ProxyType != "http" || got.ProxyAddr != "127.0.0.1:7890" ||
+		got.ProxyUser != "alice" || got.ProxyPass != "s3cr3t" {
+		t.Fatalf("代理设置未持久化: %+v", got)
+	}
+	s := a.State()
+	if s.ProxyType != "http" || s.ProxyAddr != "127.0.0.1:7890" ||
+		s.ProxyUser != maskSecret("alice") {
+		t.Fatalf("代理 State 未刷新或未脱敏: type=%q addr=%q user=%q",
+			s.ProxyType, s.ProxyAddr, s.ProxyUser)
+	}
+	if strings.Contains(fmt.Sprint(s), "s3cr3t") {
+		t.Fatal("代理密码泄漏到 ui.State")
+	}
+	if !strings.Contains(s.Error, "重启") {
+		t.Fatalf("应提示重启生效: %q", s.Error)
+	}
+
+	a.OnProxyChanged("none", "127.0.0.1:7890", "alice", "s3cr3t")
+	got, _ = st.Settings()
+	if got.ProxyType != "none" || got.ProxyAddr != "" || got.ProxyUser != "" || got.ProxyPass != "" {
+		t.Fatalf("关闭代理时应清除代理字段: %+v", got)
+	}
+}
+
+func TestProxyChangedRejectsMissingAddr(t *testing.T) {
+	st := newFakeStore()
+	a := newTestApp(t, st, &fakeClient{})
+	a.OnProxyChanged("socks5", "", "user", "pass")
+	got, err := st.Settings()
+	if err != nil {
+		t.Fatalf("Settings: %v", err)
+	}
+	if got.ProxyType != "" || got.ProxyAddr != "" {
+		t.Fatalf("无效代理不应落库: %+v", got)
+	}
+	if !strings.Contains(a.State().Error, "代理地址") {
+		t.Fatalf("应提示代理地址缺失: %q", a.State().Error)
 	}
 }

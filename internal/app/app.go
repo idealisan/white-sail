@@ -113,6 +113,9 @@ func New(deps Deps) (*App, error) {
 	a.view = ui.New(a.state, a)
 	slog.Info("app initialized", "action", "app.New", "screen", a.state.Screen,
 		"duration_ms", time.Since(start).Milliseconds())
+	proxyAttrs := append([]any{"action", "app.New", "resolver", proxyResolverLabel(settings)},
+		proxyLogAttrs(settings)...)
+	slog.Info("proxy settings loaded", proxyAttrs...)
 	return a, nil
 }
 
@@ -126,6 +129,10 @@ func initialState(settings domain.Settings, version string) ui.State {
 		Version:              version,
 		APIID:                strconv.FormatInt(settings.APIID, 10),
 		APIHash:              maskSecret(settings.APIHash),
+		ProxyType:            settings.ProxyType,
+		ProxyAddr:            settings.ProxyAddr,
+		// 代理用户名也是敏感信息，只把脱敏值放进 UI 快照；密码绝不进入 State。
+		ProxyUser: maskSecret(settings.ProxyUser),
 	}
 	if settings.Theme == string(ui.ThemeDark) {
 		s.Theme = ui.ThemeDark
@@ -208,14 +215,29 @@ func (a *App) ensureClient() (telegram.Client, error) {
 		return a.client, nil
 	}
 	a.mu.RLock()
-	id, hash := a.settings.APIID, a.settings.APIHash
+	settings := a.settings
 	a.mu.RUnlock()
-	if id <= 0 || hash == "" {
+	if settings.APIID <= 0 || settings.APIHash == "" {
 		err := errors.New("尚未配置 Telegram 凭据")
 		slog.Error("app ensure_client failed", "action", "app.ensureClient", "err", err)
 		return nil, err
 	}
-	c, err := a.newClient(telegram.Options{AppID: int(id), AppHash: hash, DataDir: a.dataDir})
+	// 显式代理 > 环境变量 > 直连，由 telegram 包按 Proxy.Type 选择 resolver。
+	opts := telegram.Options{
+		AppID:   int(settings.APIID),
+		AppHash: settings.APIHash,
+		DataDir: a.dataDir,
+		Proxy: telegram.ProxyOptions{
+			Type: settings.ProxyType,
+			Addr: settings.ProxyAddr,
+			User: settings.ProxyUser,
+			Pass: settings.ProxyPass,
+		},
+	}
+	attrs := append([]any{"action", "app.ensureClient", "resolver", proxyResolverLabel(settings)},
+		proxyLogAttrs(settings)...)
+	slog.Info("proxy config forwarded to telegram client", attrs...)
+	c, err := a.newClient(opts)
 	if err != nil {
 		slog.Error("app create client failed", "action", "app.ensureClient", "err", err,
 			"duration_ms", time.Since(start).Milliseconds())
