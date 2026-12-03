@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>003 - SVG 线框图对照 Demo</title>
+<style>
+  :root {
+    --fg: #1f2328; --muted: #656d76; --border: #d0d7de;
+    --bg: #ffffff; --code-bg: #f6f8fa; --accent: #0969da;
+    --green: #1a7f37; --warn-bg: #fff8c5;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 0 1rem 4rem;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    font-size: 15px; line-height: 1.7; color: var(--fg); background: var(--bg);
+  }
+  .wrap { max-width: 1220px; margin: 0 auto; }
+  header.doc-head { border-bottom: 2px solid var(--border); padding: 2rem 0 1rem; margin-bottom: 1.5rem; }
+  header.doc-head h1 { margin: 0 0 .3rem; font-size: 1.9rem; }
+  h2 { margin-top: 2.4rem; padding-bottom: .35rem; border-bottom: 1px solid var(--border); font-size: 1.35rem; }
+  p, ul, ol { margin: .7rem 0; }
+  ul, ol { padding-left: 1.6rem; }
+  li { margin: .35rem 0; }
+  code { font-family: Consolas, "Courier New", monospace; font-size: .9em; background: var(--code-bg); border: 1px solid var(--border); border-radius: 4px; padding: .05em .3em; }
+  .note { border-left: 4px solid #9a6700; background: var(--warn-bg); padding: .7rem 1rem; margin: 1rem 0; border-radius: 0 6px 6px 0; }
+  .figure { margin: 1.2rem 0 2rem; }
+  .figure figcaption { color: var(--muted); font-size: .9rem; margin-bottom: .5rem; }
+  svg.wire {
+    display: block; max-width: 100%; height: auto;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Hiragino Sans GB", sans-serif;
+  }
+  .svg-t { fill: #24292f; }
+  .svg-m { fill: #6e7781; }
+  .svg-blue { fill: #0969da; }
+  .svg-green { fill: #1a7f37; }
+  .box { fill: #fff; stroke: #c8d1da; stroke-width: 1.2; }
+  .soft { fill: #f6f8fa; }
+  .accent { fill: #e8f1fd; }
+  .bubble-in { fill: #fff; stroke: #d8dee4; stroke-width: 1; }
+  .bubble-out { fill: #dcf0ff; stroke: #b9d9f5; stroke-width: 1; }
+  table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .92rem; }
+  th, td { border: 1px solid var(--border); padding: .5rem .7rem; text-align: left; vertical-align: top; }
+  th { background: var(--code-bg); font-weight: 600; }
+  footer { margin-top: 3rem; border-top: 1px solid var(--border); padding-top: 1rem; color: var(--muted); font-size: .85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>003 — SVG 线框图对照 Demo</h1>
+  <div class="sub">用 SVG 画带中文的线框图：不依赖字符步进，字号与坐标精确可控</div>
+</header>
+
+<p>
+  这是与纯 ASCII 方案（见 001 / 002）的<strong>对照稿</strong>。SVG 用矩形和文字元素按坐标绘制，
+  中文由字体直接渲染，完全没有「等宽步进比例」问题；同时可以做圆角、选中态、徽标等更接近成品的视觉。
+  下面三张图分别是：首次启动凭据引导、主窗口三栏、设置页。
+</p>
+
+<div class="note">
+  <strong>权衡：</strong>SVG 更美观且支持中文，但文件体积更大、需要维护坐标；
+  若确定采用，建议用脚本生成 SVG 再嵌入 HTML，而不是手写坐标。本 demo 先用于对照效果。
+</div>
+
+<h2>1. 首次启动：自备凭据引导</h2>
+
+<figure class="figure">
+  <figcaption>图 1 — 凭据填写。错误态可原位追加一行红色提示，无需重画整张图。</figcaption>
+  <svg class="wire" viewBox="0 0 900 540" role="img" aria-label="首次启动凭据引导线框图">
+    <rect class="box" x="8" y="8" width="884" height="524" rx="10"/>
+    <rect class="soft" x="8" y="8" width="884" height="38" rx="10"/>
+    <line x1="8" y1="46" x2="892" y2="46" stroke="#c8d1da"/>
+    <text class="svg-t" x="28" y="33" font-size="14" font-weight="600">White Sail</text>
+    <circle cx="850" cy="27" r="5" fill="#d0d7de"/><circle cx="872" cy="27" r="5" fill="#d0d7de"/><circle cx="894" cy="27" r="5" fill="#f04438"/>
+
+    <rect class="box" x="120" y="76" width="660" height="404" rx="10"/>
+    <text class="svg-t" x="450" y="132" font-size="22" font-weight="600" text-anchor="middle">欢迎使用 White Sail</text>
+    <text class="svg-m" x="450" y="168" font-size="14" text-anchor="middle">开始之前，需要填写你自己的 Telegram API 凭据</text>
+    <text class="svg-m" x="450" y="192" font-size="12" text-anchor="middle">可在 my.telegram.org → API Development Tools 申请</text>
+
+    <text class="svg-t" x="176" y="238" font-size="13" font-weight="600">api_id</text>
+    <rect class="box" x="176" y="250" width="548" height="40" rx="6"/>
+    <text class="svg-t" x="192" y="276" font-size="14">1234567</text>
+
+    <text class="svg-t" x="176" y="320" font-size="13" font-weight="600">api_hash</text>
+    <rect class="box" x="176" y="332" width="548" height="40" rx="6"/>
+    <text class="svg-t" x="192" y="358" font-size="14">0123456789abcdef0123456789abcdef</text>
+
+    <text class="svg-m" x="176" y="408" font-size="12">ⓘ 凭据仅保存在本机 SQLite，不会上传到任何服务器</text>
+
+    <rect x="556" y="428" width="80" height="36" rx="6" fill="#fff" stroke="#c8d1da"/>
+    <text class="svg-t" x="596" y="451" font-size="13" text-anchor="middle">取消</text>
+    <rect x="652" y="428" width="80" height="36" rx="6" fill="#0969da"/>
+    <text x="692" y="451" font-size="13" fill="#fff" text-anchor="middle">下一步</text>
+  </svg>
+</figure>
+
+<h2>2. 主窗口：三栏布局</h2>
+
+<figure class="figure">
+  <figcaption>图 2 — 导航栏 / 会话列表 / 消息区。选中态、未读徽标、消息气泡与状态图标均可直接表现。</figcaption>
+  <svg class="wire" viewBox="0 0 1160 720" role="img" aria-label="主窗口三栏布局线框图">
+    <rect class="box" x="8" y="8" width="1144" height="704" rx="10"/>
+    <rect class="soft" x="8" y="8" width="1144" height="38" rx="10"/>
+    <line x1="8" y1="46" x2="1152" y2="46" stroke="#c8d1da"/>
+    <text class="svg-t" x="28" y="33" font-size="14" font-weight="600">White Sail — 张三</text>
+    <circle cx="1090" cy="27" r="5" fill="#d0d7de"/><circle cx="1112" cy="27" r="5" fill="#d0d7de"/><circle cx="1134" cy="27" r="5" fill="#f04438"/>
+
+    <!-- 导航栏 -->
+    <rect x="8" y="46" width="80" height="666" fill="#f4f6f8"/>
+    <line x1="88" y1="46" x2="88" y2="712" stroke="#c8d1da"/>
+    <rect class="accent" x="14" y="70" width="60" height="44" rx="6"/>
+    <circle cx="30" cy="92" r="7" fill="#0969da"/>
+    <text class="svg-blue" x="46" y="97" font-size="13" font-weight="600">会话</text>
+    <circle cx="30" cy="156" r="7" fill="#8c959f"/>
+    <text class="svg-m" x="46" y="161" font-size="13">联系人</text>
+    <circle cx="30" cy="220" r="7" fill="#8c959f"/>
+    <text class="svg-m" x="46" y="225" font-size="13">设置</text>
+    <circle cx="26" cy="684" r="5" fill="#1a7f37"/>
+    <text class="svg-green" x="40" y="689" font-size="12">在线</text>
+
+    <!-- 会话列表 -->
+    <line x1="408" y1="46" x2="408" y2="712" stroke="#c8d1da"/>
+    <rect class="box" x="104" y="60" width="288" height="34" rx="17"/>
+    <circle cx="124" cy="77" r="6" fill="none" stroke="#8c959f" stroke-width="1.5"/>
+    <line x1="128" y1="81" x2="133" y2="86" stroke="#8c959f" stroke-width="1.5"/>
+    <text class="svg-m" x="142" y="82" font-size="12">搜索会话...</text>
+    <rect x="104" y="106" width="48" height="24" rx="12" fill="#0969da"/>
+    <text x="128" y="122" font-size="12" fill="#fff" text-anchor="middle">全部</text>
+    <text class="svg-m" x="182" y="122" font-size="12">未读</text>
+    <text class="svg-m" x="236" y="122" font-size="12">群组</text>
+    <line x1="88" y1="142" x2="408" y2="142" stroke="#e6e9ec"/>
+
+    <rect class="accent" x="88" y="142" width="320" height="70"/>
+    <circle cx="120" cy="177" r="18" fill="#7ba7e8"/>
+    <text x="120" y="183" font-size="14" fill="#fff" text-anchor="middle">张</text>
+    <text class="svg-t" x="146" y="171" font-size="14" font-weight="600">张三</text>
+    <text class="svg-m" x="396" y="171" font-size="11" text-anchor="end">10:24</text>
+    <text class="svg-m" x="146" y="194" font-size="12">好的，收到</text>
+    <circle cx="382" cy="190" r="11" fill="#f04438"/>
+    <text x="382" y="195" font-size="11" fill="#fff" text-anchor="middle">2</text>
+    <line x1="88" y1="212" x2="408" y2="212" stroke="#e6e9ec"/>
+
+    <circle cx="120" cy="247" r="18" fill="#7ac6a0"/>
+    <text x="120" y="253" font-size="14" fill="#fff" text-anchor="middle">产</text>
+    <text class="svg-t" x="146" y="241" font-size="14">产品群</text>
+    <rect x="196" y="228" width="32" height="17" rx="4" fill="#eef1f4"/>
+    <text class="svg-m" x="212" y="240" font-size="10" text-anchor="middle">群</text>
+    <text class="svg-m" x="396" y="241" font-size="11" text-anchor="end">09:12</text>
+    <text class="svg-m" x="146" y="264" font-size="12">新版本已发布</text>
+    <circle cx="382" cy="260" r="11" fill="#f04438"/>
+    <text x="382" y="265" font-size="11" fill="#fff" text-anchor="middle">5</text>
+    <line x1="88" y1="282" x2="408" y2="282" stroke="#e6e9ec"/>
+
+    <circle cx="120" cy="317" r="18" fill="#e0a86b"/>
+    <text x="120" y="323" font-size="14" fill="#fff" text-anchor="middle">李</text>
+    <text class="svg-t" x="146" y="311" font-size="14">李四</text>
+    <text class="svg-m" x="396" y="311" font-size="11" text-anchor="end">昨天</text>
+    <text class="svg-m" x="146" y="334" font-size="12">明天见</text>
+    <line x1="88" y1="352" x2="408" y2="352" stroke="#e6e9ec"/>
+
+    <circle cx="120" cy="387" r="18" fill="#9aa5b1"/>
+    <text x="120" y="393" font-size="14" fill="#fff" text-anchor="middle">通</text>
+    <text class="svg-t" x="146" y="381" font-size="14">通知</text>
+    <rect x="196" y="368" width="32" height="17" rx="4" fill="#eef1f4"/>
+    <text class="svg-m" x="212" y="380" font-size="10" text-anchor="middle">群</text>
+    <text class="svg-m" x="396" y="381" font-size="11" text-anchor="end">周一</text>
+    <text class="svg-m" x="146" y="404" font-size="12">系统维护通知</text>
+    <line x1="88" y1="422" x2="408" y2="422" stroke="#e6e9ec"/>
+    <text class="svg-m" x="104" y="448" font-size="11">… （虚拟列表，向下滚动加载）</text>
+
+    <!-- 消息区 -->
+    <rect x="408" y="46" width="744" height="56" fill="#fff"/>
+    <line x1="408" y1="102" x2="1152" y2="102" stroke="#c8d1da"/>
+    <circle cx="440" cy="74" r="17" fill="#7ba7e8"/>
+    <text x="440" y="80" font-size="13" fill="#fff" text-anchor="middle">张</text>
+    <text class="svg-t" x="468" y="72" font-size="15" font-weight="600">张三</text>
+    <text class="svg-green" x="468" y="90" font-size="11">在线</text>
+    <text class="svg-m" x="1128" y="80" font-size="18" text-anchor="end">···</text>
+
+    <rect x="408" y="102" width="744" height="548" fill="#f8f9fb"/>
+    <text class="svg-m" x="780" y="128" font-size="11" text-anchor="middle">↑ 加载更早消息</text>
+    <line x1="700" y1="156" x2="860" y2="156" stroke="#e6e9ec"/>
+    <text class="svg-m" x="780" y="161" font-size="11" text-anchor="middle">今天</text>
+    <line x1="900" y1="156" x2="1060" y2="156" stroke="#e6e9ec"/>
+
+    <rect class="bubble-in" x="436" y="178" width="300" height="60" rx="8"/>
+    <text class="svg-t" x="456" y="204" font-size="13">早上好，今天能 review 一下</text>
+    <text class="svg-t" x="456" y="225" font-size="13">PR 吗？</text>
+
+    <rect class="bubble-out" x="800" y="256" width="300" height="46" rx="8"/>
+    <text class="svg-t" x="820" y="285" font-size="13">可以，上午发你</text>
+    <text class="svg-blue" x="1090" y="318" font-size="11" text-anchor="end">✓✓ 10:01</text>
+
+    <rect class="bubble-in" x="436" y="336" width="180" height="46" rx="8"/>
+    <text class="svg-t" x="456" y="365" font-size="13">收到，谢谢！</text>
+
+    <rect x="700" y="404" width="160" height="28" rx="14" fill="#0969da"/>
+    <text x="780" y="423" font-size="11" fill="#fff" text-anchor="middle">▼ 3 条新消息</text>
+
+    <!-- 输入区 -->
+    <line x1="408" y1="650" x2="1152" y2="650" stroke="#c8d1da"/>
+    <rect x="408" y="650" width="744" height="62" fill="#fff"/>
+    <circle cx="438" cy="681" r="11" fill="none" stroke="#8c959f" stroke-width="1.5"/>
+    <line x1="438" y1="674" x2="438" y2="688" stroke="#8c959f" stroke-width="1.5"/>
+    <line x1="431" y1="681" x2="445" y2="681" stroke="#8c959f" stroke-width="1.5"/>
+    <rect class="box" x="462" y="662" width="616" height="38" rx="6"/>
+    <text class="svg-m" x="476" y="687" font-size="13">输入消息...</text>
+    <rect x="1092" y="662" width="48" height="38" rx="6" fill="#0969da"/>
+    <text x="1116" y="687" font-size="13" fill="#fff" text-anchor="middle">发送</text>
+  </svg>
+</figure>
+
+<h2>3. 设置页</h2>
+
+<figure class="figure">
+  <figcaption>图 3 — 设置替换右侧消息区显示；所有改动即时写入 SQLite。</figcaption>
+  <svg class="wire" viewBox="0 0 1160 720" role="img" aria-label="设置页线框图">
+    <rect class="box" x="8" y="8" width="1144" height="704" rx="10"/>
+    <rect class="soft" x="8" y="8" width="1144" height="38" rx="10"/>
+    <line x1="8" y1="46" x2="1152" y2="46" stroke="#c8d1da"/>
+    <text class="svg-t" x="28" y="33" font-size="14" font-weight="600">White Sail — 设置</text>
+    <circle cx="1090" cy="27" r="5" fill="#d0d7de"/><circle cx="1112" cy="27" r="5" fill="#d0d7de"/><circle cx="1134" cy="27" r="5" fill="#f04438"/>
+
+    <rect x="8" y="46" width="80" height="666" fill="#f4f6f8"/>
+    <line x1="88" y1="46" x2="88" y2="712" stroke="#c8d1da"/>
+    <circle cx="30" cy="92" r="7" fill="#8c959f"/>
+    <text class="svg-m" x="46" y="97" font-size="13">会话</text>
+    <circle cx="30" cy="156" r="7" fill="#8c959f"/>
+    <text class="svg-m" x="46" y="161" font-size="13">联系人</text>
+    <rect class="accent" x="14" y="194" width="60" height="44" rx="6"/>
+    <circle cx="30" cy="216" r="7" fill="#0969da"/>
+    <text class="svg-blue" x="46" y="221" font-size="13" font-weight="600">设置</text>
+
+    <rect x="88" y="46" width="320" height="666" fill="#fff"/>
+    <line x1="408" y1="46" x2="408" y2="712" stroke="#c8d1da"/>
+    <text class="svg-m" x="112" y="86" font-size="12">（会话列表）</text>
+
+    <rect x="408" y="46" width="744" height="666" fill="#fff"/>
+    <text class="svg-t" x="448" y="96" font-size="20" font-weight="600">设置</text>
+
+    <line x1="448" y1="126" x2="1112" y2="126" stroke="#e6e9ec"/>
+    <text class="svg-t" x="448" y="158" font-size="15" font-weight="600">账号</text>
+    <text class="svg-m" x="448" y="188" font-size="13">手机号</text>
+    <text class="svg-t" x="640" y="188" font-size="13">+86 **** **** 1234</text>
+    <text class="svg-m" x="448" y="218" font-size="13">用户名</text>
+    <text class="svg-t" x="640" y="218" font-size="13">@whitesail_demo</text>
+    <rect x="448" y="238" width="88" height="32" rx="6" fill="#fff" stroke="#c8d1da"/>
+    <text class="svg-t" x="492" y="259" font-size="12" text-anchor="middle">退出登录</text>
+
+    <line x1="448" y1="292" x2="1112" y2="292" stroke="#e6e9ec"/>
+    <text class="svg-t" x="448" y="324" font-size="15" font-weight="600">外观</text>
+    <text class="svg-m" x="448" y="354" font-size="13">主题</text>
+    <circle cx="650" cy="350" r="6" fill="none" stroke="#0969da" stroke-width="2"/>
+    <circle cx="650" cy="350" r="3" fill="#0969da"/>
+    <text class="svg-t" x="664" y="355" font-size="13">浅色</text>
+    <circle cx="750" cy="350" r="6" fill="none" stroke="#8c959f" stroke-width="2"/>
+    <text class="svg-t" x="764" y="355" font-size="13">深色</text>
+
+    <line x1="448" y1="388" x2="1112" y2="388" stroke="#e6e9ec"/>
+    <text class="svg-t" x="448" y="420" font-size="15" font-weight="600">通知</text>
+    <rect x="448" y="438" width="18" height="18" rx="4" fill="#0969da"/>
+    <path d="M452 447 l3 3 l6 -7" fill="none" stroke="#fff" stroke-width="2"/>
+    <text class="svg-t" x="478" y="452" font-size="13">允许新消息系统通知</text>
+
+    <line x1="448" y1="484" x2="1112" y2="484" stroke="#e6e9ec"/>
+    <text class="svg-t" x="448" y="516" font-size="15" font-weight="600">Telegram API 凭据</text>
+    <text class="svg-m" x="448" y="546" font-size="13">api_id</text>
+    <text class="svg-t" x="640" y="546" font-size="13">1234567</text>
+    <rect x="800" y="528" width="64" height="28" rx="6" fill="#fff" stroke="#c8d1da"/>
+    <text class="svg-t" x="832" y="547" font-size="12" text-anchor="middle">修改</text>
+    <text class="svg-m" x="448" y="586" font-size="13">api_hash</text>
+    <text class="svg-t" x="640" y="586" font-size="13">0123456789ab...</text>
+    <rect x="800" y="568" width="64" height="28" rx="6" fill="#fff" stroke="#c8d1da"/>
+    <text class="svg-t" x="832" y="587" font-size="12" text-anchor="middle">修改</text>
+
+    <line x1="448" y1="620" x2="1112" y2="620" stroke="#e6e9ec"/>
+    <text class="svg-t" x="448" y="652" font-size="15" font-weight="600">关于</text>
+    <text class="svg-m" x="448" y="680" font-size="12">White Sail v0.1.0 · 基于 mygo 原生 UI</text>
+  </svg>
+</figure>
+
+<h2>4. 对照结论</h2>
+
+<table>
+  <thead><tr><th style="width:20%">维度</th><th>纯 ASCII（001/002）</th><th>SVG（本稿）</th></tr></thead>
+  <tbody>
+    <tr><td>中文</td><td>框内不可用，只能放正文</td><td>直接支持，字体渲染</td></tr>
+    <tr><td>对齐</td><td>依赖等宽字体，跨平台有风险</td><td>坐标定位，绝对准确</td></tr>
+    <tr><td>表现力</td><td>有限（字符模拟）</td><td>圆角、配色、选中态、徽标都自然</td></tr>
+    <tr><td>维护成本</td><td>低，纯文本 diff 友好</td><td>较高，需生成脚本维护坐标</td></tr>
+    <tr><td>文件体积</td><td>小</td><td>较大（每个 viewBox + 元素）</td></tr>
+  </tbody>
+</table>
+
+<p>如果认可 SVG 效果，建议下一步：把生成脚本扩展为输出 SVG，替换 001 中的 ASCII 线框图，并同步更新 002 规范。</p>
+
+<footer>
+  White Sail · 003 SVG 线框图对照 Demo · 2026-12-03 · 仅作对照，不作为最终规范。
+</footer>
+
+</div>
+</body>
+</html>
