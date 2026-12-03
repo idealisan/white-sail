@@ -1,0 +1,133 @@
+package ui
+
+import (
+	"log/slog"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+// drafts 是视图本地的临时输入状态，不属于应用状态。把它们放在 App 而不是
+// State 里，可以让上层替换 State 快照时不丢失用户正在输入的内容。
+type drafts struct {
+	apiID, apiHash string
+	phone, code    string
+	password       string
+	search         string
+	filter         int // ui.Segmented 需要 *int，回调时再转 ChatFilter
+	message        string
+}
+
+// App 持有一个 State 快照与事件处理器，并把 view 暴露给 mygo 窗口。
+type App struct {
+	state   State
+	handler EventHandler
+	d       drafts
+	win     *mygo.Window
+
+	chatList    ui.ListState
+	messageList ui.ListState
+}
+
+// New 创建 UI 控制器。handler 通常为上层 app 的实现，也可传 Callbacks。
+func New(state State, handler EventHandler) *App {
+	if handler == nil {
+		handler = Callbacks{}
+	}
+	a := &App{state: state, handler: handler}
+	slog.Info("ui app created", "screen", state.Screen, "theme", state.Theme)
+	return a
+}
+
+// View 返回 mygo 窗口 Content。view 只读取 state 与本地草稿，
+// 不访问 Telegram 或数据库。
+func (a *App) View() *ui.Content {
+	slog.Info("ui content created", "screen", a.state.Screen)
+	return ui.View(a.view)
+}
+
+// BindWindow 绑定持有此 View 的窗口，使 SetState/Update 能触发重绘。
+func (a *App) BindWindow(w *mygo.Window) {
+	a.win = w
+	slog.Info("ui window bound", "screen", a.state.Screen, "hasWindow", w != nil)
+}
+
+// State 返回当前状态快照的拷贝。
+func (a *App) State() State { return a.state }
+
+// SetState 用新快照替换当前状态并请求重绘。可从任意 goroutine 调用。
+func (a *App) SetState(s State) {
+	apply := func() {
+		a.logTransition(a.state, s)
+		a.state = s
+	}
+	if a.win != nil {
+		a.win.Update(apply)
+		return
+	}
+	apply()
+}
+
+// Update 在主线程修改状态并请求重绘。fn 不应做阻塞 I/O。
+func (a *App) Update(fn func(*State)) {
+	if fn == nil {
+		return
+	}
+	apply := func() {
+		old := a.state
+		fn(&a.state)
+		a.logTransition(old, a.state)
+	}
+	if a.win != nil {
+		a.win.Update(apply)
+		return
+	}
+	apply()
+}
+
+// Close 在窗口关闭时由上层调用，仅用于记录生命周期。
+func (a *App) Close() {
+	slog.Info("ui window closed", "screen", a.state.Screen)
+}
+
+func (a *App) logTransition(old, now State) {
+	if old.Screen != now.Screen || old.LoginStep != now.LoginStep {
+		logState(string(old.Screen)+"/"+string(old.LoginStep),
+			string(now.Screen)+"/"+string(now.LoginStep))
+	}
+	if old.Theme != now.Theme {
+		logState(string(old.Theme), string(now.Theme), "field", "theme")
+	}
+	if old.Connection != now.Connection {
+		logState(string(old.Connection), string(now.Connection), "field", "connection")
+	}
+	if old.SelectedChatID != now.SelectedChatID {
+		logDebug("selected chat changed", "chat_id", now.SelectedChatID)
+	}
+}
+
+func (a *App) view(c *ui.Context) {
+	// 主题由 SQLite 中的设置决定，不跟随系统外观（MVP 约定）。
+	if a.state.Theme == ThemeDark {
+		c.SetTheme(ui.DarkTheme())
+	} else {
+		c.SetTheme(ui.LightTheme())
+	}
+	t := c.Theme()
+	ui.Column(c).Fill().Background(t.Background).Children(func() {
+		switch a.state.Screen {
+		case ScreenCredentials:
+			a.credentials(c)
+		case ScreenLogin:
+			a.login(c)
+		case ScreenSettings:
+			a.main(c)
+		case ScreenMain:
+			a.main(c)
+		default:
+			a.main(c)
+		}
+	})
+	slog.Debug("ui frame built", "screen", a.state.Screen, "step", a.state.LoginStep,
+		"chats", len(a.state.Chats), "messages", len(a.state.Messages))
+}

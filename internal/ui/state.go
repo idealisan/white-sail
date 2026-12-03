@@ -1,0 +1,249 @@
+// Package ui 用 mygo 原生 ui 包渲染 White Sail 的界面。
+//
+// 本包只依赖 State 快照：view 是 State 的纯函数，不访问 Telegram、SQLite
+// 或任何网络 / 存储客户端。用户操作通过 EventHandler 回调上抛给 app 层，
+// app 层更新状态后调用 App.SetState 触发重绘。
+package ui
+
+// Screen 是顶层界面，覆盖首次引导、登录、主窗口与设置页。
+type Screen string
+
+const (
+	ScreenCredentials Screen = "credentials" // 首次启动自备凭据引导
+	ScreenLogin       Screen = "login"       // 登录流程（手机号 / 验证码 / 2FA）
+	ScreenMain        Screen = "main"        // 三栏主窗口
+	ScreenSettings    Screen = "settings"    // 设置页，替换右侧消息区
+)
+
+// LoginStep 是登录流程的子状态，四步都在同一窗口内切换。
+type LoginStep string
+
+const (
+	LoginPhone    LoginStep = "phone"
+	LoginCode     LoginStep = "code"
+	LoginTwoFactor LoginStep = "2fa"
+)
+
+// ThemeMode 对应 SQLite 中保存的主题设置。
+type ThemeMode string
+
+const (
+	ThemeLight ThemeMode = "light"
+	ThemeDark  ThemeMode = "dark"
+)
+
+// ConnectionState 是导航栏底部的连接状态指示。
+type ConnectionState string
+
+const (
+	ConnectionConnecting ConnectionState = "connecting"
+	ConnectionOnline     ConnectionState = "online"
+	ConnectionOffline    ConnectionState = "offline"
+)
+
+// ChatFilter 是会话列表的过滤标签。
+type ChatFilter int
+
+const (
+	FilterAll ChatFilter = iota
+	FilterUnread
+	FilterGroups
+)
+
+// MessageStatus 是消息的发送状态，对应线框图中的 ✓ / ✓✓。
+type MessageStatus string
+
+const (
+	MessageSending MessageStatus = "sending"
+	MessageSent    MessageStatus = "sent"
+	MessageRead    MessageStatus = "read"
+	MessageFailed  MessageStatus = "failed"
+)
+
+// Account 是当前登录账号在设置页与标题栏展示的信息。
+type Account struct {
+	Phone    string // 已脱敏，如 +86 **** **** 1234
+	Username string
+}
+
+// ChatRow 是会话列表的一行。
+type ChatRow struct {
+	ID          int64
+	Title       string
+	Initial     string // 头像占位字符（首字）
+	AvatarColor uint32 // 0xRRGGBB，确定性配色，由 app 层计算
+	LastMessage string
+	TimeLabel   string
+	UnreadCount int
+	IsGroup     bool
+	Muted       bool
+	Pinned      bool
+}
+
+// MessageRow 是消息区的一条消息。
+type MessageRow struct {
+	ID         int64
+	ChatID     int64
+	SenderID   int64
+	SenderName string
+	Text       string
+	TimeLabel  string
+	Outgoing   bool
+	Status     MessageStatus
+	// DateLabel 非空时在该消息前插入日期分隔（如「今天」）。
+	DateLabel string
+}
+
+// State 是 UI 渲染所需的全部应用状态快照。此类型不含任何客户端引用，
+// 由 app 层从领域状态与 SQLite 缓存组装后传给 App.SetState。
+type State struct {
+	Screen     Screen
+	Theme      ThemeMode
+	Connection ConnectionState
+	Busy       bool
+	// Error 是原位显示的错误提示（凭据校验失败、登录失败等），可为空。
+	Error string
+
+	Account Account
+
+	// 凭据引导页展示的已保存值（api_hash 由 app 层脱敏后再传入）。
+	APIID   string
+	APIHash string
+
+	// 登录页的静态提示；输入中的手机号 / 验证码 / 密码属于 UI 本地草稿。
+	LoginStep  LoginStep
+	CodeSentTo string // 已脱敏的手机号
+
+	// 主窗口
+	Chats           []ChatRow
+	Messages        []MessageRow
+	SelectedChatID  int64
+	HasMoreMessages bool
+
+	// 设置页
+	NotificationsEnabled bool
+	Version              string
+}
+
+// EventHandler 接收 UI 抛出的用户意图。上层 app 实现此接口，
+// 在回调里操作 Telegram / SQLite，然后调用 App.SetState 刷新界面。
+type EventHandler interface {
+	OnSubmitCredentials(apiID, apiHash string)
+	OnCancelCredentials()
+	OnRequestCode(phone string)
+	OnVerifyCode(code string)
+	OnSubmitPassword(password string)
+	OnLoginBack()
+	OnSelectChat(id int64)
+	OnSendText(chatID int64, text string)
+	OnLoadEarlier(chatID int64)
+	OnSearch(query string)
+	OnFilter(filter ChatFilter)
+	OnThemeChanged(theme ThemeMode)
+	OnNotificationsChanged(enabled bool)
+	OnEditCredentials()
+	OnLogout()
+	OnNavigate(screen Screen)
+}
+
+// Callbacks 是 EventHandler 的函数字段适配器：未设置的字段被忽略，
+// 上层只需实现自己关心的事件。
+type Callbacks struct {
+	OnSubmitCredentialsFn    func(apiID, apiHash string)
+	OnCancelCredentialsFn    func()
+	OnRequestCodeFn          func(phone string)
+	OnVerifyCodeFn           func(code string)
+	OnSubmitPasswordFn       func(password string)
+	OnLoginBackFn            func()
+	OnSelectChatFn           func(id int64)
+	OnSendTextFn             func(chatID int64, text string)
+	OnLoadEarlierFn          func(chatID int64)
+	OnSearchFn               func(query string)
+	OnFilterFn               func(filter ChatFilter)
+	OnThemeChangedFn         func(theme ThemeMode)
+	OnNotificationsChangedFn func(enabled bool)
+	OnEditCredentialsFn      func()
+	OnLogoutFn               func()
+	OnNavigateFn             func(screen Screen)
+}
+
+func (c Callbacks) OnSubmitCredentials(apiID, apiHash string) {
+	if c.OnSubmitCredentialsFn != nil {
+		c.OnSubmitCredentialsFn(apiID, apiHash)
+	}
+}
+func (c Callbacks) OnCancelCredentials() {
+	if c.OnCancelCredentialsFn != nil {
+		c.OnCancelCredentialsFn()
+	}
+}
+func (c Callbacks) OnRequestCode(phone string) {
+	if c.OnRequestCodeFn != nil {
+		c.OnRequestCodeFn(phone)
+	}
+}
+func (c Callbacks) OnVerifyCode(code string) {
+	if c.OnVerifyCodeFn != nil {
+		c.OnVerifyCodeFn(code)
+	}
+}
+func (c Callbacks) OnSubmitPassword(password string) {
+	if c.OnSubmitPasswordFn != nil {
+		c.OnSubmitPasswordFn(password)
+	}
+}
+func (c Callbacks) OnLoginBack() {
+	if c.OnLoginBackFn != nil {
+		c.OnLoginBackFn()
+	}
+}
+func (c Callbacks) OnSelectChat(id int64) {
+	if c.OnSelectChatFn != nil {
+		c.OnSelectChatFn(id)
+	}
+}
+func (c Callbacks) OnSendText(chatID int64, text string) {
+	if c.OnSendTextFn != nil {
+		c.OnSendTextFn(chatID, text)
+	}
+}
+func (c Callbacks) OnLoadEarlier(chatID int64) {
+	if c.OnLoadEarlierFn != nil {
+		c.OnLoadEarlierFn(chatID)
+	}
+}
+func (c Callbacks) OnSearch(query string) {
+	if c.OnSearchFn != nil {
+		c.OnSearchFn(query)
+	}
+}
+func (c Callbacks) OnFilter(filter ChatFilter) {
+	if c.OnFilterFn != nil {
+		c.OnFilterFn(filter)
+	}
+}
+func (c Callbacks) OnThemeChanged(theme ThemeMode) {
+	if c.OnThemeChangedFn != nil {
+		c.OnThemeChangedFn(theme)
+	}
+}
+func (c Callbacks) OnNotificationsChanged(enabled bool) {
+	if c.OnNotificationsChangedFn != nil {
+		c.OnNotificationsChangedFn(enabled)
+	}
+}
+func (c Callbacks) OnEditCredentials() {
+	if c.OnEditCredentialsFn != nil {
+		c.OnEditCredentialsFn()
+	}
+}
+func (c Callbacks) OnLogout() {
+	if c.OnLogoutFn != nil {
+		c.OnLogoutFn()
+	}
+}
+func (c Callbacks) OnNavigate(screen Screen) {
+	if c.OnNavigateFn != nil {
+		c.OnNavigateFn(screen)
+	}
+}

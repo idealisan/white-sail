@@ -1,0 +1,350 @@
+package ui
+
+import (
+	"log/slog"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// main 渲染三栏主窗口：导航栏 + 会话列表 + 消息区（设置页替换消息区）。
+func (a *App) main(c *ui.Context) {
+	ui.Row(c).Fill().Children(func() {
+		a.navBar(c)
+		a.chatPane(c)
+		ui.Column(c).Grow(1).Children(func() {
+			if a.state.Screen == ScreenSettings {
+				a.settings(c)
+			} else {
+				a.conversation(c)
+			}
+		})
+	})
+}
+
+// navBar 是左侧固定宽度导航栏。
+func (a *App) navBar(c *ui.Context) {
+	t := c.Theme()
+	ui.Column(c).Width(92).Background(t.Surface).Padding(10, 6).Gap(6).Children(func() {
+		navItem(c, "会话", a.state.Screen == ScreenMain, func() {
+			logAction("navigate", "screen", ScreenMain)
+			a.handler.OnNavigate(ScreenMain)
+		})
+		navItem(c, "联系人", false, func() {
+			// MVP 中联系人仅用于展示姓名，暂无独立页面。
+			slog.Debug("ui contacts placeholder")
+		})
+		navItem(c, "设置", a.state.Screen == ScreenSettings, func() {
+			logAction("navigate", "screen", ScreenSettings)
+			a.handler.OnNavigate(ScreenSettings)
+		})
+
+		ui.Spacer(c).Grow(1)
+		ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(6, 4, 0, 4).Children(func() {
+			dot := t.TextMuted
+			label := "离线"
+			switch a.state.Connection {
+			case ConnectionConnecting:
+				dot, label = t.Warning, "连接中"
+			case ConnectionOnline:
+				dot, label = t.Success, "在线"
+			case ConnectionOffline:
+				dot, label = t.Danger, "离线"
+			}
+			ui.Box(c).Size(9, 9).Radius(5).Background(dot)
+			ui.Text(c, label).FontSize(12).TextColor(dot)
+		})
+	})
+}
+
+func navItem(c *ui.Context, label string, active bool, onClick func()) {
+	t := c.Theme()
+	box := ui.Box(c).Padding(10, 8).Radius(8).Cursor(ui.CursorPointer)
+	if active {
+		box.Background(t.Accent)
+	}
+	box.Children(func() {
+		textColor := t.Text
+		if active {
+			textColor = t.AccentText
+		}
+		ui.Text(c, label).FontSize(13).TextColor(textColor)
+	})
+	if box.Clicked() {
+		onClick()
+	}
+}
+
+// chatPane 是中栏：搜索、过滤标签与会话虚拟列表。
+func (a *App) chatPane(c *ui.Context) {
+	t := c.Theme()
+	ui.Column(c).Width(320).Background(t.Background).Children(func() {
+		ui.Row(c).Padding(10, 10, 6, 10).Children(func() {
+			search := ui.TextInput(c, &a.d.search).Placeholder("搜索会话...").Grow(1).Label("搜索会话")
+			if search.Changed() {
+				logAction("chat_search", "query_len", len(a.d.search))
+				a.handler.OnSearch(a.d.search)
+			}
+		})
+		ui.Row(c).Padding(0, 10, 10, 10).Children(func() {
+			filter := ui.Segmented(c, &a.d.filter, "全部", "未读", "群组").Label("会话过滤")
+			if filter.Changed() {
+				logAction("chat_filter", "filter", a.d.filter)
+				a.handler.OnFilter(ChatFilter(a.d.filter))
+			}
+		})
+
+		a.chatList.Key = func(i int) any {
+			if i < len(a.state.Chats) {
+				return a.state.Chats[i].ID
+			}
+			return i
+		}
+		ui.List(c, &a.chatList, len(a.state.Chats), func(i int) {
+			if i >= len(a.state.Chats) {
+				return
+			}
+			a.chatRow(c, a.state.Chats[i])
+		}).Grow(1)
+	})
+}
+
+// chatRow 是一行会话：头像占位 + 标题 + 摘要 + 时间 + 未读徽标。
+func (a *App) chatRow(c *ui.Context, chat ChatRow) {
+	t := c.Theme()
+	selected := chat.ID == a.state.SelectedChatID
+	row := ui.Box(c).Padding(9, 12).Cursor(ui.CursorPointer).Label(chat.Title)
+	if selected {
+		row.Background(t.Accent)
+	} else if row.Hovered() {
+		row.Background(t.SurfaceHover)
+	}
+	row.Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+			avatarColor := colorFromRGB(chat.AvatarColor)
+			avatar := ui.Box(c).Size(38, 38).Radius(19).Background(avatarColor).
+				AlignItems(ui.Center).Justify(ui.Center)
+			avatar.Children(func() {
+				ui.Text(c, chat.Initial).FontSize(15).FontWeight(600).TextColor(white)
+			})
+
+			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
+					titleColor := t.Text
+					if selected {
+						titleColor = t.AccentText
+					}
+					ui.Text(c, chat.Title).FontSize(14).FontWeight(600).TextColor(titleColor).TruncateMiddle()
+					if chat.IsGroup {
+						ui.Box(c).Padding(1, 5).Radius(4).Background(t.SurfaceHover).Children(func() {
+							ui.Text(c, "群").FontSize(10).TextColor(t.TextMuted)
+						})
+					}
+					if chat.Muted {
+						ui.Text(c, "免打扰").FontSize(10).TextColor(t.TextMuted)
+					}
+				})
+				ui.Text(c, chat.LastMessage).FontSize(12).TextColor(t.TextMuted).TruncateMiddle()
+			})
+
+			ui.Column(c).AlignItems(ui.End).Gap(6).Children(func() {
+				timeColor := t.TextMuted
+				if selected {
+					timeColor = t.AccentText
+				}
+				ui.Text(c, chat.TimeLabel).FontSize(11).TextColor(timeColor)
+				if chat.UnreadCount > 0 {
+					ui.Box(c).MinWidth(20).Padding(2, 5).Radius(10).Background(t.Danger).
+						AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+						ui.Text(c, formatCount(chat.UnreadCount)).FontSize(11).TextColor(white)
+					})
+				}
+			})
+		})
+	})
+	if row.Clicked() {
+		logAction("chat_select", "chat_id", chat.ID)
+		a.handler.OnSelectChat(chat.ID)
+	}
+}
+
+func formatCount(n int) string {
+	if n > 99 {
+		return "99+"
+	}
+	if n < 0 {
+		return ""
+	}
+	return itoa(n)
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(buf[i:])
+}
+
+// conversation 渲染右栏：会话头部、消息虚拟列表与输入区。
+func (a *App) conversation(c *ui.Context) {
+	t := c.Theme()
+	if a.state.SelectedChatID == 0 || len(a.state.Chats) == 0 {
+		ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Text(c, "从左侧选择一个会话开始聊天").FontSize(15).TextColor(t.TextMuted)
+		})
+		return
+	}
+
+	chat := a.findChat(a.state.SelectedChatID)
+	ui.Column(c).Fill().Children(func() {
+		ui.Row(c).Height(56).AlignItems(ui.Center).Gap(10).Padding(0, 18).Children(func() {
+			avatarColor := uint32(0)
+			initial := "?"
+			if chat != nil {
+				avatarColor, initial = chat.AvatarColor, chat.Initial
+			}
+			ui.Box(c).Size(34, 34).Radius(17).Background(colorFromRGB(avatarColor)).
+				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Text(c, initial).FontSize(13).TextColor(white)
+			})
+			ui.Column(c).Gap(2).Children(func() {
+				title := "会话"
+				if chat != nil {
+					title = chat.Title
+				}
+				ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(t.Text)
+				ui.Text(c, connectionLabel(a.state.Connection)).FontSize(11).TextColor(t.Success)
+			})
+			ui.Spacer(c).Grow(1)
+			ui.Text(c, "···").FontSize(18).TextColor(t.TextMuted)
+		})
+
+		if len(a.state.Messages) == 0 {
+			ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Text(c, "还没有消息").FontSize(16).TextColor(t.TextMuted)
+				ui.Text(c, "发送第一条消息吧").FontSize(13).TextColor(t.TextMuted)
+			})
+		} else {
+			a.messages(c)
+		}
+		a.composer(c)
+	})
+}
+
+func (a *App) findChat(id int64) *ChatRow {
+	for i := range a.state.Chats {
+		if a.state.Chats[i].ID == id {
+			return &a.state.Chats[i]
+		}
+	}
+	return nil
+}
+
+func connectionLabel(s ConnectionState) string {
+	switch s {
+	case ConnectionConnecting:
+		return "连接中"
+	case ConnectionOnline:
+		return "在线"
+	default:
+		return "离线"
+	}
+}
+
+// messages 渲染消息虚拟列表，向上滚动可加载更早消息（AC-04）。
+func (a *App) messages(c *ui.Context) {
+	t := c.Theme()
+	a.messageList.Key = func(i int) any {
+		if i < len(a.state.Messages) {
+			return a.state.Messages[i].ID
+		}
+		return i
+	}
+	a.messageList.FollowEnd = true
+	ui.Column(c).Grow(1).Background(ui.RGBA(248, 249, 251, 1)).Children(func() {
+		if a.state.HasMoreMessages {
+			if ui.Button(c, "↑ 加载更早消息").Clicked() {
+				logAction("messages_load_earlier", "chat_id", a.state.SelectedChatID)
+				a.handler.OnLoadEarlier(a.state.SelectedChatID)
+			}
+		}
+		ui.List(c, &a.messageList, len(a.state.Messages), func(i int) {
+			if i >= len(a.state.Messages) {
+				return
+			}
+			msg := a.state.Messages[i]
+			if msg.DateLabel != "" {
+				ui.Row(c).Justify(ui.Center).Padding(8, 0, 4, 0).Children(func() {
+					ui.Text(c, msg.DateLabel).FontSize(11).TextColor(t.TextMuted)
+				})
+			}
+			a.messageBubble(c, msg)
+		}).Grow(1).Padding(10, 24).Gap(10)
+	})
+}
+
+func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
+	t := c.Theme()
+	ui.Row(c).Children(func() {
+		if msg.Outgoing {
+			ui.Spacer(c).Grow(1)
+		}
+		bubble := ui.Column(c).MaxWidth(460).Padding(9, 14).Radius(10)
+		if msg.Outgoing {
+			bubble.Background(ui.RGBA(220, 240, 255, 1)).Border(1, ui.RGB(185, 217, 245))
+		} else {
+			bubble.Background(t.Surface).Border(1, t.Border)
+		}
+		bubble.Children(func() {
+			ui.Text(c, msg.Text).FontSize(13).Selectable().TextColor(t.Text)
+			ui.Row(c).Justify(ui.End).Gap(4).Padding(4, 0, 0, 0).Children(func() {
+				ui.Text(c, msg.TimeLabel+" "+statusIcon(msg.Status)).FontSize(11).TextColor(t.TextMuted)
+			})
+		})
+		if !msg.Outgoing {
+			ui.Spacer(c).Grow(1)
+		}
+	})
+}
+
+func statusIcon(s MessageStatus) string {
+	switch s {
+	case MessageSending:
+		return "…"
+	case MessageSent:
+		return "✓"
+	case MessageRead:
+		return "✓✓"
+	case MessageFailed:
+		return "!"
+	default:
+		return ""
+	}
+}
+
+// composer 是底部输入区：附件占位、多行输入与发送按钮。
+func (a *App) composer(c *ui.Context) {
+	t := c.Theme()
+	ui.Row(c).Height(64).AlignItems(ui.Center).Gap(10).Padding(10, 16).Background(t.Background).Children(func() {
+		if ui.Button(c, "+").Clicked() {
+			logAction("composer_attach_placeholder", "chat_id", a.state.SelectedChatID)
+		}
+		in := ui.TextInput(c, &a.d.message).Placeholder("输入消息...").Grow(1).Label("消息")
+		send := ui.PrimaryButton(c, "发送").Disabled(strings.TrimSpace(a.d.message) == "")
+		if send.Clicked() || in.Submitted() {
+			text := strings.TrimSpace(a.d.message)
+			if text != "" {
+				logAction("message_send", "chat_id", a.state.SelectedChatID, "text_len", len(text))
+				a.handler.OnSendText(a.state.SelectedChatID, text)
+				a.d.message = ""
+			}
+		}
+	})
+}
