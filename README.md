@@ -115,3 +115,5 @@ CI 配置见 `.github/workflows/ci.yml`：在 `main` 分支的 push / PR 上执�
 - [005 - 日志规范](docs/005-logging-guidelines.html)
 - [006 - TUI 版本支持需求](docs/006-tui-support.html)
 - [007 - 网络代理支持需求](docs/007-network-proxy.html)
+- [008 - 代理配置 UI 设计](docs/008-proxy-ui-design.html)
+- [009 - 登录验证码下发渠道与文案需求](docs/009-login-code-delivery.html)

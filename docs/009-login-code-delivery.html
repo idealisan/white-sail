@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>009 - 登录验证码下发渠道与文案需求</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa; --accent:#0969da; --warn:#9a6700; --warn-bg:#fff8c5; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 1rem 4rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:960px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .3rem; font-size:1.9rem; }
+  h2 { margin-top:2.4rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.35rem; }
+  h3 { margin-top:1.6rem; font-size:1.1rem; }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code { font-size:.88em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.1em .35em; font-family:Consolas,"Courier New",monospace; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .note strong { color:var(--warn); }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>009 — 登录验证码下发渠道与文案需求</h1>
+  <div class="sub">验证码不一定发到手机号：需要按服务端返回的实际渠道显示正确提示，并规划下一阶段工作</div>
+</header>
+
+<table class="meta">
+  <tr><th>文档编号</th><td>009</td></tr>
+  <tr><th>状态</th><td>需求（待评审，本阶段只记录，不实现）</td></tr>
+  <tr><th>日期</th><td>2026-12-03</td></tr>
+  <tr><th>相关</th><td>001 MVP 设计、006 TUI 需求、007 网络代理支持需求、008 代理配置 UI 设计</td></tr>
+  <tr><th>参考</th><td><a href="https://core.telegram.org/api/auth">Telegram User Authorization</a>、<a href="https://core.telegram.org/type/auth.SentCodeType">auth.SentCodeType</a>、<a href="https://core.telegram.org/method/auth.sendCode">auth.sendCode</a></td></tr>
+</table>
+
+<h2>1. 背景与问题</h2>
+<p>
+  当前登录页在调用 <code>auth.sendCode</code> 后固定显示「验证码已发送至 +86 **** **** 1234。」
+  这个文案隐含假设验证码一定通过短信发到手机号。实际上 Telegram 会根据账号状态与可用通道，
+  把验证码发到<strong>其他已登录的 Telegram 客户端</strong>、短信、电话语音、邮箱、Fragment 或 Firebase SMS 等渠道。
+  文案与实际渠道不一致会让用户去错误的地方找验证码，是登录流程中的可用性缺陷。
+</p>
+<div class="note">
+  <strong>本次目标：</strong>先把调研结论、文案规范、下一阶段工作拆解写成需求文档，暂不修改代码。
+  后续按阶段实施，而不是一个个零散补丁。
+</div>
+
+<h2>2. 调研结论</h2>
+<h3>2.1 服务端返回什么</h3>
+<p>
+  <code>auth.sendCode</code> 返回 <code>auth.SentCode</code>。其中关键字段：
+</p>
+<ul>
+  <li><code>type</code>：<code>auth.SentCodeType</code>，表示本验证码实际通过什么渠道下发。</li>
+  <li><code>phone_code_hash</code>：后续 <code>auth.signIn</code> / <code>auth.resendCode</code> 必须复用。</li>
+  <li><code>next_type</code>：若在 <code>timeout</code> 秒内未收到，下一次可改用的渠道。</li>
+  <li><code>timeout</code>：等待接收的秒数。</li>
+</ul>
+<p>
+  官方文档明确说明：<code>auth.sentCodeTypeApp</code> 表示验证码以 Telegram 服务消息形式发送到<strong>其他已登录会话</strong>，
+  而不是短信。<code>auth.sentCodeTypeSms</code> 才是短信；<code>auth.sentCodeTypeCall</code> 是语音电话；
+  <code>auth.sentCodeTypeFlashCall</code> / <code>missedCall</code> 用来电号码规则；
+  <code>emailCode</code> / <code>fragmentSms</code> / <code>firebaseSms</code> / <code>smsWord</code> / <code>smsPhrase</code> 是其他变体。
+</p>
+<h3>2.2 当前代码缺口</h3>
+<ul>
+  <li><code>internal/telegram/auth.go</code> 的 <code>SendCode</code> 只返回 <code>codeHash</code>，丢掉了 <code>Type / NextType / Timeout</code>。</li>
+  <li><code>view.State</code> 只有 <code>CodeSentTo</code>（脱敏手机号），没有下发渠道字段。</li>
+  <li>GUI 文案在 <code>internal/ui/screens.go</code>，TUI 文案在 <code>internal/tui/render.go</code>，都写死为短信口径。</li>
+  <li>没有重发（<code>auth.resendCode</code>）与超时后的渠道切换提示。</li>
+</ul>
+
+<h2>3. 范围</h2>
+<h3>3.1 包含</h3>
+<ul>
+  <li>让协议层返回可语义化判断的下发渠道信息。</li>
+  <li>让 view.State 携带下发渠道与必要提示信息。</li>
+  <li>根据渠道显示正确文案，避免引导用户去错误位置找验证码。</li>
+  <li>为下一阶段的重发 / 超时切换预留字段与交互入口。</li>
+</ul>
+<h3>3.2 不包含（本阶段）</h3>
+<ul>
+  <li>不实现 Firebase Attestation / Google Play Integrity 流程。</li>
+  <li>不实现 Fragment 登录平台跳转。</li>
+  <li>不实现邮箱验证地址设置流程（<code>sentCodeTypeSetUpEmailRequired</code>）。</li>
+  <li>不实现付费短信验证（<code>sentCodePaymentRequired</code>）。</li>
+  <li>本阶段不改代码，只记录需求。</li>
+</ul>
+
+<h2>4. 文案规范</h2>
+<p>以下为建议文案，框内不引入 emoji；手机号仍使用脱敏形式。未知类型统一使用保守兜底文案。</p>
+<table>
+  <tr><th>SentCodeType</th><th>用户看到的文案</th><th>说明</th></tr>
+  <tr><td>sentCodeTypeApp</td><td>验证码已发送到你已登录的 Telegram 客户端，请查看并输入。</td><td>不是短信；这是本次要明确修正的核心场景。</td></tr>
+  <tr><td>sentCodeTypeSms</td><td>验证码已通过短信发送至 +86 **** **** 1234。</td><td>可保留手机号脱敏展示。</td></tr>
+  <tr><td>sentCodeTypeCall</td><td>正在通过电话语音告知验证码，请注意接听。</td><td>语音外呼。</td></tr>
+  <tr><td>sentCodeTypeFlashCall</td><td>我们会通过一通自动挂断的来电发送验证码，请查看来电号码。</td><td>号码模式由 pattern 决定，本期只提示。</td></tr>
+  <tr><td>sentCodeTypeMissedCall</td><td>请查看未接来电，来电号码末尾几位即为验证码。</td><td>需要位数信息时由 length 字段补充。</td></tr>
+  <tr><td>sentCodeTypeEmailCode</td><td>验证码已发送至你的登录邮箱，请查收。</td><td>不展示完整邮箱，除非服务端给出安全的掩码。</td></tr>
+  <tr><td>sentCodeTypeFragmentSms</td><td>验证码已通过 Fragment 发送，请到 Fragment 平台查看。</td><td>本期不实现跳转。</td></tr>
+  <tr><td>sentCodeTypeFirebaseSms</td><td>验证码将通过短信发送，请稍候。</td><td>第三方桌面客户端通常无法完成 Firebase 验证，应给出兜底提示。</td></tr>
+  <tr><td>sentCodeTypeSmsWord</td><td>验证码已通过短信发送，形式为一个单词，请按提示输入。</td><td>按服务端给出的开头字符提示。</td></tr>
+  <tr><td>sentCodeTypeSmsPhrase</td><td>验证码已通过短信发送，形式为一个短语，请按提示输入。</td><td>按服务端给出的开头单词提示。</td></tr>
+  <tr><td>未知 / 缺省</td><td>验证码已发送，请查看你的 Telegram 客户端或短信。</td><td>保守兜底，避免误导。</td></tr>
+</table>
+
+<h2>5. 交互与状态要求</h2>
+<ol>
+  <li>请求验证码成功后，进入「验证码」步骤，同时显示与 <code>type</code> 匹配的提示文案。</li>
+  <li>返回 / 上一步回到手机号页时，清空当前验证码草稿与 <code>codeHash</code>。</li>
+  <li>若服务端返回 <code>timeout</code>，可在提示下方显示「未收到验证码？」入口；是否启用重发见下一阶段工作拆解。</li>
+  <li>两步验证步骤文案不受影响，仍为密码输入框。</li>
+  <li>GUI 与 TUI 必须使用同一份渠道枚举与文案生成逻辑，不允许各自硬编码。</li>
+</ol>
+
+<h2>6. 建议的数据与接口变化</h2>
+<ul>
+  <li><code>telegram.AuthFlow.SendCode</code> 返回值从 <code>string</code> 改为语义化结构，例如 <code>SentCodeInfo{Hash, Delivery, NextDelivery, Timeout, Hint}</code>。</li>
+  <li><code>view.State</code> 增加 <code>CodeDelivery</code>、<code>CodeHint</code>、<code>CodeTimeout</code>、<code>CanResend</code>。</li>
+  <li>文案生成放在中立层（建议 <code>internal/app</code> 或 <code>internal/view</code> 的纯函数），GUI / TUI 只渲染。</li>
+  <li>密码、验证码、<code>phone_code_hash</code> 仍不进入日志与持久化状态；只保留内存。</li>
+</ul>
+
+<h2>7. 验收标准（建议编号）</h2>
+<table>
+  <tr><th>AC</th><th>验收内容</th><th>验证方式</th></tr>
+  <tr><td>AC-24</td><td>当服务端返回 sentCodeTypeApp 时，界面明确提示去其他已登录 Telegram 客户端查看验证码，不再说短信已发送</td><td>用返回 app 类型的测试账号登录，检查 GUI / TUI 文案</td></tr>
+  <tr><td>AC-25</td><td>SMS / Call / Email 等渠道都有对应文案；未知类型使用保守兜底文案</td><td>单元测试覆盖每种渠道到文案的映射</td></tr>
+  <tr><td>AC-26</td><td>GUI 与 TUI 共用同一份渠道枚举与文案，不存在两套硬编码</td><td>代码审查 + 同一份映射测试</td></tr>
+</table>
+
+<h2>8. 下一阶段工作拆解</h2>
+<ol>
+  <li><strong>协议层</strong>：扩展 <code>telegram.AuthFlow.SendCode</code> 返回值，解析 <code>tg.AuthSentCodeTypeClass</code> 到中立枚举，保留 <code>NextType / Timeout / Length</code> 等可用信息。</li>
+  <li><strong>契约层</strong>：在 <code>internal/view</code> 增加验证码下发渠道枚举与 State 字段。</li>
+  <li><strong>应用层</strong>：app 层把协议层结果映射为视图文案与状态，保证不泄漏敏感字段。</li>
+  <li><strong>GUI / TUI</strong>：替换写死的「验证码已发送至手机号」文案，分别渲染新提示。</li>
+  <li><strong>测试</strong>：为渠道到文案的映射、未知类型兜底、State 不含敏感信息补单测。</li>
+  <li><strong>可选第二步</strong>：接入 <code>auth.resendCode</code>，支持超时后的重发与渠道切换；需再单独评审。</li>
+</ol>
+
+<h2>9. 待决问题</h2>
+<ol>
+  <li>是否需要把 <code>next_type</code> 直接显示成「可改用语音通话」等可点击动作？本稿默认只显示提示，不做切换。</li>
+  <li>Firebase SMS 在第三方桌面客户端可能无法完成，是否需要专门提示用户改用其他登录方式？</li>
+  <li>是否对 <code>sentCodePaymentRequired</code> 做专门提示？本稿默认按未知类型兜底。</li>
+  <li>文案中是否保留脱敏手机号？本稿建议仅 SMS / Call 场景保留。</li>
+</ol>
+
+<footer>White Sail · 009 登录验证码下发渠道与文案需求 · 2026-12-03 · 评审通过后再分阶段实现</footer>
+</div>
+</body>
+</html>
