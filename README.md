@@ -100,15 +100,15 @@ go build -o whitesail-tui ./cmd/whitesail-tui
 
 CI 配置见 `.github/workflows/ci.yml`：在 `main` 分支的 push / PR 上执行格式检查、vet、测试，并交叉编译 Windows / macOS / Linux 的 amd64、arm64 与 Linux armv7 产物，上传构建二进制与 SHA256 校验和。
 
-## MVP 范围
+## 第一阶段范围
 
 首次启动引导填写自备的 `api_id` / `api_hash`；手机号 + 验证码（含 2FA）登录；会话列表排序、搜索与未读 / 群组过滤；消息历史、实时接收与文本发送；主题切换、设置持久化与离线浏览；终端版同等功能。
 
-明确不做的部分（媒体收发、群管理、机器人、多账号、通话等）及验收标准见 [001 - MVP 设计](docs/001-mvp-design.html#s2)。
+明确不做的部分（媒体收发、群管理、机器人、多账号、通话等）及验收标准见 [001 - 产品设计](docs/001-product-design.html#s2)。
 
 ## 文档
 
-- [001 - White Sail MVP 设计](docs/001-mvp-design.html)
+- [001 - White Sail 产品设计](docs/001-product-design.html)
 - [002 - 线框图绘制规范](docs/002-wireframe-guidelines.html)
 - [003 - SVG 线框图对照 Demo](docs/003-svg-wireframe-demo.html)
 - [004 - 全角渲染线框图对照 Demo](docs/004-fullwidth-wireframe-demo.html)

@@ -59,7 +59,7 @@
 
 项目相关的规范统一记录在 `docs/` 下，AGENTS.md 只做引用，不重复正文。修改代码或文档前按需阅读：
 
-- [001 - MVP 设计](docs/001-mvp-design.html)：功能范围、架构、数据模型、AC 验收标准。
+- [001 - 产品设计](docs/001-product-design.html)：功能范围、架构、数据模型、AC 验收标准。
 - [002 - 线框图绘制规范](docs/002-wireframe-guidelines.html)：当前主方案 SVG，纯文本为回退。
 - [005 - 日志规范](docs/005-logging-guidelines.html)：统一使用 `log/slog`，关键路径与错误路径的日志要求。
 - `README.md`：纯 Go 无 cgo / purego、设置存 SQLite 无配置文件、数据目录、GOGC=25 等约束。

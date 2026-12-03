@@ -324,7 +324,7 @@ func idFromPeer(p tg.PeerClass) int64 {
 func messageFromTG(m tg.MessageClass) (domain.Message, bool) {
 	msg, ok := m.(*tg.Message)
 	if !ok {
-		// service message 等没有文本内容，MVP 不展示。
+		// service message 等没有文本内容，正式版 不展示。
 		return domain.Message{}, false
 	}
 	return domain.Message{

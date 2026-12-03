@@ -118,7 +118,7 @@ func splitUpdates(u tg.UpdatesClass) ([]tg.MessageClass, []tg.UserClass, []tg.Ch
 	case *tg.UpdateShort:
 		return collectUpdateMessages([]tg.UpdateClass{v.Update}), nil, nil
 	case *tg.UpdatesTooLong:
-		slog.Warn("telegram updates too long, MVP 暂不做 getDifference 补偿")
+		slog.Warn("telegram updates too long, 首版暂不做 getDifference 补偿")
 	}
 	return nil, nil, nil
 }

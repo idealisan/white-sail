@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>001 - White Sail MVP 设计（初稿）</title>
+<title>001 - White Sail 产品设计（初稿）</title>
 <style>
   :root {
     --fg: #1f2328;
@@ -145,7 +145,7 @@
 <div class="wrap">
 
 <header class="doc-head">
-  <h1>001 — White Sail MVP 设计（初稿）</h1>
+  <h1>001 — White Sail 产品设计（初稿）</h1>
   <div class="sub">基于 Go + mygo 的 Telegram 桌面客户端 · 最小可用版本设计</div>
 </header>
 
@@ -155,14 +155,14 @@
   <tr><th>版本</th><td>v0.1</td></tr>
   <tr><th>日期</th><td>2026-12-03</td></tr>
   <tr><th>仓库</th><td><code>idealisan/white-sail</code></td></tr>
-  <tr><th>关键词</th><td>Go, mygo, Telegram, MTProto, gotd/td, 桌面客户端, MVP</td></tr>
+  <tr><th>关键词</th><td>Go, mygo, Telegram, MTProto, gotd/td, 桌面客户端, 正式版</td></tr>
 </table>
 
 <nav class="toc">
   <h2>目录</h2>
   <ol>
     <li><a href="#s1">背景与目标</a></li>
-    <li><a href="#s2">MVP 范围</a></li>
+    <li><a href="#s2">第一阶段范围</a></li>
     <li><a href="#s3">技术选型</a></li>
     <li><a href="#s4">整体架构</a></li>
     <li><a href="#s5">UI 设计</a></li>
@@ -182,7 +182,7 @@
   纯 Go、无 cgo、由 GPU 直接绘制，不依赖 WebView / HTML / JavaScript）。
 </p>
 
-<p>MVP 阶段的目标非常克制：</p>
+<p>第一阶段的目标非常克制：</p>
 <ul>
   <li>验证「mygo 原生 UI + 纯 Go MTProto 客户端」这条技术路线能否支撑一个真实可用的聊天客户端；</li>
   <li>交付一个可登录、可看会话列表、可收发文本消息的最小闭环；</li>
@@ -190,10 +190,10 @@
 </ul>
 
 <div class="note">
-  <strong>非目标：</strong>MVP 不追求与 Telegram 官方客户端功能对齐。任何「锦上添花」的功能一律后置。
+  <strong>非目标：</strong>正式版不追求与 Telegram 官方客户端功能对齐。任何「锦上添花」的功能一律后置。
 </div>
 
-<h2 id="s2">2. MVP 范围</h2>
+<h2 id="s2">2. 第一阶段范围</h2>
 
 <h3>2.1 包含（In Scope）</h3>
 <table>
@@ -202,7 +202,7 @@
     <tr><td>账号</td><td>首次启动填写自备的 <code>api_id</code> / <code>api_hash</code>；手机号 + 验证码登录；可选的 2FA 密码；会话本地持久化；退出登录</td></tr>
     <tr><td>会话列表</td><td>拉取会话列表；显示标题 / 头像占位 / 最后一条消息 / 时间 / 未读数；按名称搜索；全部 / 未读 / 群组过滤</td></tr>
     <tr><td>消息</td><td>分页加载历史消息；实时接收新消息；发送文本消息；发送状态（发送中 / 已发送 / 已读）；标记已读</td></tr>
-    <tr><td>联系人</td><td>解析并显示发送者姓名（MVP 头像可用姓名首字母占位）</td></tr>
+    <tr><td>联系人</td><td>解析并显示发送者姓名（首版头像可用姓名首字母占位）</td></tr>
     <tr><td>系统</td><td>系统通知（窗口未聚焦时）；托盘图标与显示 / 隐藏；基础设置（主题浅色/深色、通知开关、账号信息），全部存 SQLite，无配置文件</td></tr>
   </tbody>
 </table>
@@ -224,7 +224,7 @@
     <tr><td>GUI</td><td><code>github.com/idealisan/mygo</code>（<code>ui</code> 原生 UI）</td><td>纯 Go、无 cgo、单二进制、内存占用低；提供 flexbox/grid 布局、控件、虚拟列表、SVG 图标、动画、窗口 / 菜单 / 托盘 / 通知等桌面 API。虚拟列表天然适合会话列表与消息流。</td></tr>
     <tr><td>Telegram 协议</td><td><code>github.com/gotd/td</code></td><td>纯 Go 实现的 MTProto 客户端，提供高层 <code>telegram.Client</code>：登录认证、会话存储、Updates 流、消息收发等能力，无需 cgo。</td></tr>
     <tr><td>本地存储</td><td><code>modernc.org/sqlite</code>（纯 Go SQLite）</td><td>缓存会话 / 消息 / 联系人，支持离线打开与快速检索；纯 Go 实现契合「无 cgo」约束。</td></tr>
-    <tr><td>会话密钥</td><td>本地文件 + 严格权限（如 0600）</td><td>MVP 先落盘；系统钥匙串（Keychain / Credential Manager / libsecret）列入后续迭代。</td></tr>
+    <tr><td>会话密钥</td><td>本地文件 + 严格权限（如 0600）</td><td>首版先落盘；系统钥匙串（Keychain / Credential Manager / libsecret）列入后续迭代。</td></tr>
     <tr><td>日志 / 配置</td><td>标准库 <code>log/slog</code>；配置与设置统一存 SQLite</td><td>保持依赖最小；不引入独立配置文件，避免配置与缓存数据不一致。</td></tr>
     <tr><td>运行时 GC</td><td><code>GOGC=25</code>（<code>debug.SetGCPercent(25)</code>）</td><td>降低内存占用，宁愿多占用一些 CPU；在启动时用标准库设置，不依赖用户环境变量。</td></tr>
   </tbody>
@@ -294,7 +294,7 @@
 <ul>
   <li><code>internal/telegram</code>：把 gotd/td 的类型转换为 domain 实体，屏蔽协议细节；实现 <code>tg.UpdateHandler</code>，把 Updates 转成应用事件；对外只暴露语义化方法（<code>Login</code>、<code>Dialogs</code>、<code>History</code>、<code>SendText</code>、<code>Read</code>）。</li>
   <li><code>internal/app</code>：持有可变的 <code>State</code>（当前账号、会话列表、当前会话、消息列表、连接状态）；处理 UI 意图（登录、切换会话、发送消息）；负责乐观更新与状态回写。UI 不直接访问 Telegram 客户端。</li>
-  <li><code>internal/store</code>：仓储接口 + SQLite 实现；会话、消息、联系人以及用户设置（含自备凭据）都存这里。MVP 的写路径为「先落库、再发事件」，读路径优先缓存、必要时回源。</li>
+  <li><code>internal/store</code>：仓储接口 + SQLite 实现；会话、消息、联系人以及用户设置（含自备凭据）都存这里。正式版的写路径为「先落库、再发事件」，读路径优先缓存、必要时回源。</li>
   <li><code>internal/ui</code>：使用 mygo <code>ui</code> 包声明式构建视图；长列表使用 mygo 的虚拟列表能力，避免消息量大时卡顿。</li>
 </ul>
 
@@ -307,7 +307,7 @@
 <h2 id="s5">5. UI 设计</h2>
 
 <p>
-  采用类 Telegram 的经典三栏布局：<strong>导航栏 + 会话列表 + 消息区</strong>，MVP 不实现右侧详情面板。
+  采用类 Telegram 的经典三栏布局：<strong>导航栏 + 会话列表 + 消息区</strong>，第一阶段不实现右侧详情面板。
   以下线框图<strong>采用 SVG 方案</strong>（规范见 002）：中文标签直接渲染、按坐标定位，不依赖等宽字体步进；
   纯文本 ASCII 线框图作为回退方案保留（见 002 §5）。这些图是布局与交互的基准；实现时应与此保持一致，避免 UI 返工。
   所有窗口均为 mygo 原生窗口，文本输入支持输入法。
@@ -661,7 +661,7 @@
   <text class="svg-m" x="108" y="90" font-size="12">（会话列表）</text>
   <rect x="348" y="46" width="544" height="406" fill="#fff"/>
   <text class="svg-t" x="620" y="224" font-size="16" text-anchor="middle">从左侧选择一个会话开始聊天</text>
-  <text class="svg-m" x="620" y="256" font-size="12" text-anchor="middle">（MVP 无右侧详情面板）</text>
+  <text class="svg-m" x="620" y="256" font-size="12" text-anchor="middle">（第一阶段无右侧详情面板）</text>
 </svg>
 </figure>
 
@@ -789,10 +789,10 @@
   <thead><tr><th style="width:22%">区域</th><th>组件 / 行为</th></tr></thead>
   <tbody>
     <tr><td>首次启动</td><td>若 SQLite 中没有 api_id / api_hash，引导用户填写并校验，保存到 <code>state</code> 表；凭据错误给出明确提示，之后可在设置页修改。</td></tr>
-    <tr><td>导航栏</td><td>图标按钮：会话 / 联系人 / 设置。MVP 中联系人仅用于展示姓名，设置页可修改自备的 api_id / api_hash、退出登录与切换主题；设置统一存 SQLite。</td></tr>
+    <tr><td>导航栏</td><td>图标按钮：会话 / 联系人 / 设置。正式版中联系人仅用于展示姓名，设置页可修改自备的 api_id / api_hash、退出登录与切换主题；设置统一存 SQLite。</td></tr>
     <tr><td>会话列表</td><td>顶部搜索框（按标题过滤）与过滤标签（全部 / 未读 / 群组）；列表项为「头像占位 + 标题 + 最后一条消息摘要 + 时间 + 未读徽标」；使用 mygo 虚拟列表。</td></tr>
     <tr><td>消息区</td><td>虚拟列表；按日期分组分隔；对方消息左对齐、自己的消息右对齐；消息气泡显示时间与发送状态图标（✓ / ✓✓）。向上滚动到顶时分页加载更早消息。</td></tr>
-    <tr><td>输入区</td><td>多行文本输入框（支持输入法）、附件按钮（MVP 占位不可点或提示「后续支持」）、发送按钮；Enter 发送，Shift+Enter 换行。</td></tr>
+    <tr><td>输入区</td><td>多行文本输入框（支持输入法）、附件按钮（首版占位不可点或提示「后续支持」）、发送按钮；Enter 发送，Shift+Enter 换行。</td></tr>
     <tr><td>系统</td><td>菜单栏（退出、关于）、托盘（显示 / 隐藏 / 退出）、新消息系统通知（窗口未聚焦时）。</td></tr>
   </tbody>
 </table>
@@ -800,10 +800,10 @@
 <h3>5.7 状态与主题</h3>
 <ul>
   <li>连接状态：顶部或导航栏以小图标提示「连接中 / 在线 / 离线」。</li>
-  <li>主题：浅色 / 深色两套配色，通过设置切换；MVP 不做跟随系统。</li>
+  <li>主题：浅色 / 深色两套配色，通过设置切换；首版不做跟随系统。</li>
   <li>设置存储：主题、通知开关、api_id / api_hash 等一律存 SQLite，不生成配置文件。</li>
   <li>数据目录：优先使用程序文件同目录的 <code>./white-sail-data</code>；若该目录无写权限，则回退到用户目录（如 <code>~/.white-sail-data</code>）。</li>
-  <li>头像：MVP 使用姓名首字母 + 确定性配色的占位块，不下载真实头像（见 §10 风险）。</li>
+  <li>头像：正式版 使用姓名首字母 + 确定性配色的占位块，不下载真实头像（见 §10 风险）。</li>
 </ul>
 
 <h2 id="s6">6. 数据模型</h2>
@@ -866,7 +866,7 @@ Config(存 SQLite) { theme(light|dark), notificationsEnabled, apiID, apiHash }</
 
 <h2 id="s8">8. 功能清单与验收标准（AC）</h2>
 
-<p>下列 AC 是 MVP 的验收基线。后续修改若涉及这些行为，需要在提交信息中标注 AC 编号，防止被误改。</p>
+<p>下列 AC 是 正式版 的验收基线。后续修改若涉及这些行为，需要在提交信息中标注 AC 编号，防止被误改。</p>
 
 <table>
   <thead><tr><th style="width:10%">编号</th><th style="width:34%">验收标准</th><th>验证方式</th></tr></thead>
@@ -910,18 +910,18 @@ Config(存 SQLite) { theme(light|dark), notificationsEnabled, apiID, apiHash }</
     <tr><td>mygo 控件完备度</td><td>消息气泡、右键菜单、输入框等是否都有现成控件？不确定处需要自定义 view。M0 阶段做技术验证（spike）。</td></tr>
     <tr><td>可变高度虚拟列表</td><td>消息气泡高度不一，需验证 mygo 虚拟列表对动态高度的支持与滚动位置保持。</td></tr>
     <tr><td>会话与设置存储</td><td>会话密钥与用户设置（含自备凭据）统一存 SQLite / 本地文件（权限 0600）；钥匙串集成排入后续迭代。</td></tr>
-    <tr><td>头像与媒体</td><td>MVP 用占位块；真实头像需要从 Telegram CDN 下载并缓存，涉及网络与存储策略。</td></tr>
+    <tr><td>头像与媒体</td><td>首版用占位块；真实头像需要从 Telegram CDN 下载并缓存，涉及网络与存储策略。</td></tr>
     <tr><td>gotd/td 限制</td><td>Flood wait / 速率限制、Updates 丢失后的补偿同步策略需要在 M3 验证。</td></tr>
-    <tr><td>跨平台</td><td>mygo 支持三大桌面平台；MVP 先在主要开发平台验证，其余平台 CI 与打包后置。</td></tr>
+    <tr><td>跨平台</td><td>mygo 支持三大桌面平台；首版先在主要开发平台验证，其余平台 CI 与打包后置。</td></tr>
   </tbody>
 </table>
 
 <div class="note">
-  <strong>仍需确认：</strong>「MVP 是否接受占位头像」会影响 M2 的实现范围。若您还有其他约束或补充说明，请一并告知。
+  <strong>仍需确认：</strong>「首版是否接受占位头像」会影响 M2 的实现范围。若您还有其他约束或补充说明，请一并告知。
 </div>
 
 <footer>
-  White Sail · 001 MVP 设计初稿 · 2026-12-03 · 本文档随项目演进更新，评审通过后冻结为 v1.0。
+  White Sail · 001 产品设计初稿 · 2026-12-03 · 本文档随项目演进更新，评审通过后冻结为 v1.0。
 </footer>
 
 </div>

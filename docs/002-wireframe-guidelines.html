@@ -135,7 +135,7 @@
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-for name in ("001-mvp-design.html", "002-wireframe-guidelines.html",
+for name in ("001-product-design.html", "002-wireframe-guidelines.html",
              "003-svg-wireframe-demo.html", "004-fullwidth-wireframe-demo.html"):
     text = Path("docs", name).read_text(encoding="utf-8")
     svgs = re.findall(r"&lt;svg\b.*?&lt;/svg&gt;", text, re.S)
