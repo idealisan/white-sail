@@ -58,8 +58,17 @@ func (c *client) Dialogs(ctx context.Context) ([]domain.Chat, error) {
 
 // History 取最新 limit 条历史消息，按时间升序（旧 → 新）返回（AC-04）。
 func (c *client) History(ctx context.Context, chatID int64, limit int) ([]domain.Message, error) {
+	return c.history(ctx, chatID, 0, limit)
+}
+
+// HistoryBefore 取指定时间之前的 limit 条历史消息（AC-04）。
+func (c *client) HistoryBefore(ctx context.Context, chatID int64, before int64, limit int) ([]domain.Message, error) {
+	return c.history(ctx, chatID, before, limit)
+}
+
+func (c *client) history(ctx context.Context, chatID int64, before int64, limit int) ([]domain.Message, error) {
 	started := time.Now()
-	slog.Info("telegram history fetch", "chat_id", chatID, "limit", limit)
+	slog.Info("telegram history fetch", "chat_id", chatID, "before", before, "limit", limit)
 	p, err := c.peer(chatID)
 	if err != nil {
 		slog.Error("telegram history peer lookup failed", "chat_id", chatID, "err", err)
@@ -71,7 +80,11 @@ func (c *client) History(ctx context.Context, chatID int64, limit int) ([]domain
 	if limit > 100 {
 		limit = 100
 	}
-	res, err := c.raw.API().MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{Peer: p, Limit: limit})
+	request := &tg.MessagesGetHistoryRequest{Peer: p, Limit: limit}
+	if before > 0 {
+		request.OffsetDate = int(before)
+	}
+	res, err := c.raw.API().MessagesGetHistory(ctx, request)
 	if err != nil {
 		slog.Error("telegram history fetch failed", "chat_id", chatID, "err", err, "elapsed_ms", time.Since(started).Milliseconds())
 		return nil, fmt.Errorf("拉取历史消息: %w", err)

@@ -162,15 +162,16 @@ func (f *fakeAuth) SignIn(context.Context, string, string, string) error {
 func (f *fakeAuth) Password(context.Context, string) error { return f.passwordErr }
 
 type fakeClient struct {
-	mu       sync.Mutex
-	auth     *fakeAuth
-	dialogs  []domain.Chat
-	history  func(int64, int) ([]domain.Message, error)
-	send     func(int64, string) (domain.Message, error)
-	callback func(domain.Message)
-	captured telegram.Options
-	starts   int
-	closed   bool
+	mu            sync.Mutex
+	auth          *fakeAuth
+	dialogs       []domain.Chat
+	history       func(int64, int) ([]domain.Message, error)
+	historyBefore func(int64, int64, int) ([]domain.Message, error)
+	send          func(int64, string) (domain.Message, error)
+	callback      func(domain.Message)
+	captured      telegram.Options
+	starts        int
+	closed        bool
 }
 
 func (f *fakeClient) options() telegram.Options {
@@ -200,6 +201,13 @@ func (f *fakeClient) Dialogs(context.Context) ([]domain.Chat, error) {
 func (f *fakeClient) History(_ context.Context, chatID int64, limit int) ([]domain.Message, error) {
 	if f.history != nil {
 		return f.history(chatID, limit)
+	}
+	return nil, nil
+}
+
+func (f *fakeClient) HistoryBefore(_ context.Context, chatID int64, before int64, limit int) ([]domain.Message, error) {
+	if f.historyBefore != nil {
+		return f.historyBefore(chatID, before, limit)
 	}
 	return nil, nil
 }
@@ -539,6 +547,38 @@ func TestProxySelectAndDelete(t *testing.T) {
 	got, _ = st.Settings()
 	if len(got.ProxyList) != 1 || !got.ProxyList[0].Selected {
 		t.Fatalf("删除后应自动选中剩余条目: %+v", got.ProxyList)
+	}
+}
+
+func TestLoadEarlierFetchesFromServerWhenLocalCacheShort(t *testing.T) {
+	st := newFakeStore()
+	st.settings = domain.Settings{APIID: 1, APIHash: "0123456789abcdef"}
+	current := make([]domain.Message, pageSize)
+	for i := range current {
+		current[i] = domain.Message{ID: int64(i + 1), ChatID: 7, Date: int64(1000 + i), Text: "local"}
+	}
+	st.messages[7] = append([]domain.Message(nil), current...)
+
+	older := make([]domain.Message, pageSize)
+	for i := range older {
+		older[i] = domain.Message{ID: int64(100 + i), ChatID: 7, Date: int64(900 + i), Text: "remote"}
+	}
+	client := &fakeClient{
+		historyBefore: func(chatID int64, before int64, limit int) ([]domain.Message, error) {
+			if chatID != 7 || before != 1000 || limit != pageSize {
+				t.Fatalf("分页参数错误: chat=%d before=%d limit=%d", chatID, before, limit)
+			}
+			return older, nil
+		},
+	}
+	app := newTestApp(t, st, client)
+	app.setState(func(s *view.State) { s.Screen = view.ScreenMain; s.SelectedChatID = 7 })
+	app.loadHistory(7)
+	app.OnLoadEarlier(7)
+
+	waitFor(t, func() bool { return len(app.State().Messages) >= pageSize*2 })
+	if !app.State().HasMoreMessages {
+		t.Fatal("服务端返回满一页后应继续保留 HasMoreMessages")
 	}
 }
 

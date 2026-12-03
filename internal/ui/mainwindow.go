@@ -143,9 +143,6 @@ func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 							ui.Text(c, "群").FontSize(10).TextColor(t.TextMuted)
 						})
 					}
-					if chat.Muted {
-						ui.Text(c, "免打扰").FontSize(10).TextColor(t.TextMuted)
-					}
 				})
 				ui.Text(c, chat.LastMessage).FontSize(12).TextColor(t.TextMuted).
 					MaxLines(1).Ellipsis("...")
@@ -158,11 +155,18 @@ func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 				}
 				ui.Text(c, chat.TimeLabel).FontSize(11).TextColor(timeColor)
 				if chat.UnreadCount > 0 {
-					ui.Box(c).MinWidth(20).Padding(2, 5).Radius(10).Background(t.Danger).
+					badgeBackground := t.Danger
+					badgeText := white
+					if chat.Muted {
+						badgeBackground = t.TextMuted
+						badgeText = t.Background
+					}
+					ui.Box(c).MinWidth(20).Padding(2, 5).Radius(10).Background(badgeBackground).
 						AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-						ui.Text(c, formatCount(chat.UnreadCount)).FontSize(11).TextColor(white)
+						ui.Text(c, formatCount(chat.UnreadCount)).FontSize(11).TextColor(badgeText)
 					})
 				}
+				mutedIcon(c, chat.Muted)
 			})
 		})
 	})
@@ -185,6 +189,33 @@ func formatCount(n int) string {
 		return formatCompact(n, 1_000, "K")
 	}
 	return itoa(n)
+}
+
+// mutedIcon 在固定宽度区域绘制带斜线的铃铛；非免打扰会话只保留占位。
+func mutedIcon(c *ui.Context, muted bool) {
+	t := c.Theme()
+	icon := ui.Box(c).Size(16, 16).Shrink(0)
+	if !muted {
+		return
+	}
+	icon.Draw(func(p *ui.Painter, r ui.Rect) {
+		var bell ui.Path
+		bell.MoveTo(r.X+r.W*0.22, r.Y+r.H*0.72).
+			LineTo(r.X+r.W*0.30, r.Y+r.H*0.54).
+			QuadTo(r.X+r.W*0.34, r.Y+r.H*0.22, r.X+r.W*0.50, r.Y+r.H*0.22).
+			QuadTo(r.X+r.W*0.66, r.Y+r.H*0.22, r.X+r.W*0.70, r.Y+r.H*0.54).
+			LineTo(r.X+r.W*0.78, r.Y+r.H*0.72).
+			Close()
+		p.StrokePath(&bell, 1.3, t.TextMuted)
+		var clapper ui.Path
+		clapper.MoveTo(r.X+r.W*0.43, r.Y+r.H*0.82).
+			QuadTo(r.X+r.W*0.50, r.Y+r.H*0.90, r.X+r.W*0.57, r.Y+r.H*0.82)
+		p.StrokePath(&clapper, 1.3, t.TextMuted)
+		var slash ui.Path
+		slash.MoveTo(r.X+r.W*0.16, r.Y+r.H*0.88).
+			LineTo(r.X+r.W*0.84, r.Y+r.H*0.12)
+		p.StrokePath(&slash, 1.5, t.TextMuted)
+	})
 }
 
 func formatCompact(n, unit int, suffix string) string {
@@ -289,6 +320,7 @@ func (a *App) messages(c *ui.Context) {
 		return i
 	}
 	a.messageList.FollowEnd = true
+	a.messageList.KeepOffset = true
 
 	autoscroll := ui.List(c, &a.messageList, len(a.state.Messages), func(i int) {
 		if i >= len(a.state.Messages) {
@@ -307,9 +339,11 @@ func (a *App) messages(c *ui.Context) {
 		if a.messageScroll.Y <= messageLoadEarlierDIPs {
 			if !a.loadEarlierArmed {
 				a.loadEarlierArmed = true
-				logAction("messages_load_earlier", "chat_id", a.state.SelectedChatID,
-					"scroll_y", a.messageScroll.Y)
-				a.handler.OnLoadEarlier(a.state.SelectedChatID)
+				chatID := a.state.SelectedChatID
+				scrollY := a.messageScroll.Y
+				logAction("messages_load_earlier", "chat_id", chatID, "scroll_y", scrollY)
+				// 不在渲染帧内直接改状态；异步交给 app 层处理。
+				go a.handler.OnLoadEarlier(chatID)
 			}
 		} else {
 			a.loadEarlierArmed = false
@@ -321,26 +355,72 @@ func (a *App) messages(c *ui.Context) {
 
 func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
 	t := c.Theme()
-	ui.Row(c).Children(func() {
+	bubbleBackground := t.Surface
+	bubbleBorder := t.Border
+	if msg.Outgoing {
+		bubbleBackground = ui.RGBA(220, 240, 255, 1)
+		bubbleBorder = ui.RGB(185, 217, 245)
+	}
+
+	ui.Row(c).AlignItems(ui.Start).Gap(8).Children(func() {
 		if msg.Outgoing {
 			ui.Spacer(c).Grow(1)
 		}
-		bubble := ui.Column(c).MaxWidth(460).Padding(9, 14).Radius(10)
-		if msg.Outgoing {
-			bubble.Background(ui.RGBA(220, 240, 255, 1)).Border(1, ui.RGB(185, 217, 245))
-		} else {
-			bubble.Background(t.Surface).Border(1, t.Border)
-		}
+
+		a.messageAvatar(c, msg)
+
+		bubble := ui.Column(c).MaxWidth(460).Padding(9, 14).Radius(10).
+			Background(bubbleBackground).Border(1, bubbleBorder)
+		bubble.Draw(func(p *ui.Painter, r ui.Rect) {
+			drawBubbleTail(p, r, msg.Outgoing, bubbleBackground)
+		})
 		bubble.Children(func() {
 			ui.Text(c, msg.Text).FontSize(13).Selectable().TextColor(t.Text)
 			ui.Row(c).Justify(ui.End).Gap(4).Padding(4, 0, 0, 0).Children(func() {
 				ui.Text(c, msg.TimeLabel+" "+statusIcon(msg.Status)).FontSize(11).TextColor(t.TextMuted)
 			})
 		})
+
 		if !msg.Outgoing {
 			ui.Spacer(c).Grow(1)
 		}
 	})
+}
+
+// messageAvatar 显示消息头像；群组/频道省略头像但保留空位，尖角仍指向该位置。
+func (a *App) messageAvatar(c *ui.Context, msg MessageRow) {
+	if msg.Outgoing {
+		ui.Box(c).Size(34, 34).Radius(17).Background(ui.RGB(74, 144, 217)).
+			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Text(c, "我").FontSize(13).TextColor(white)
+		})
+		return
+	}
+	chat := a.findChat(msg.ChatID)
+	if chat == nil || chat.IsGroup {
+		ui.Box(c).Size(34, 34).Shrink(0)
+		return
+	}
+	ui.Box(c).Size(34, 34).Radius(17).Background(colorFromRGB(chat.AvatarColor)).
+		AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		ui.Text(c, chat.Initial).FontSize(13).TextColor(white)
+	})
+}
+
+// drawBubbleTail 在气泡上沿画一个指向头像的小尖角。
+func drawBubbleTail(p *ui.Painter, r ui.Rect, outgoing bool, color ui.Color) {
+	var tail ui.Path
+	if outgoing {
+		tail.MoveTo(r.X+r.W-10, r.Y+1).
+			LineTo(r.X+r.W-1, r.Y+1).
+			LineTo(r.X+r.W-1, r.Y+11)
+	} else {
+		tail.MoveTo(r.X+1, r.Y+1).
+			LineTo(r.X+10, r.Y+1).
+			LineTo(r.X+1, r.Y+11)
+	}
+	tail.Close()
+	p.FillPath(&tail, color)
 }
 
 func statusIcon(s MessageStatus) string {

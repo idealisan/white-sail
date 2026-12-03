@@ -295,6 +295,7 @@ func (a *App) handleUpdate(msg domain.Message) {
 }
 
 // OnLoadEarlier 按当前最早消息的 date 向前翻页（AC-04）。
+// 本地缓存不足一页时向 Telegram 拉取更早消息，避免只查本地导致无法继续加载。
 func (a *App) OnLoadEarlier(chatID int64) {
 	a.mu.RLock()
 	current := append([]domain.Message(nil), a.history[chatID]...)
@@ -308,13 +309,44 @@ func (a *App) OnLoadEarlier(chatID int64) {
 		a.fail("app.load_earlier", err, "加载更早消息失败")
 		return
 	}
+	if len(older) >= pageSize {
+		a.finishLoadEarlier(chatID, current, older)
+		return
+	}
+
+	a.runAsync("app.load_earlier", func() {
+		client, clientErr := a.ensureClient()
+		if clientErr != nil {
+			a.finishLoadEarlier(chatID, current, older)
+			return
+		}
+		if startErr := client.Start(a.ctx); startErr != nil {
+			a.finishLoadEarlier(chatID, current, older)
+			return
+		}
+		remote, remoteErr := client.HistoryBefore(a.ctx, chatID, before, pageSize)
+		if remoteErr != nil {
+			slog.Warn("fetch earlier from server failed", "action", "app.load_earlier",
+				"chat_id", chatID, "err", remoteErr)
+		} else if len(remote) > 0 {
+			if saveErr := a.st.SaveMessages(remote); saveErr != nil {
+				slog.Warn("save fetched earlier failed", "action", "app.load_earlier",
+					"chat_id", chatID, "err", saveErr)
+			}
+			older = appendUnique(remote, older...)
+		}
+		a.finishLoadEarlier(chatID, current, older)
+	})
+}
+
+func (a *App) finishLoadEarlier(chatID int64, current, older []domain.Message) {
 	a.mu.Lock()
 	a.history[chatID] = appendUnique(older, current...)
 	a.hasMore[chatID] = len(older) >= pageSize
 	a.mu.Unlock()
 	a.refreshMessages(chatID)
 	slog.Info("app earlier messages loaded", "action", "app.load_earlier",
-		"chat_id", chatID, "before", before, "count", len(older))
+		"chat_id", chatID, "count", len(older))
 }
 
 // OnSearch 与 OnFilter 只改 app 持有的过滤条件，再重算会话快照。

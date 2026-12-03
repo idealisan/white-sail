@@ -38,6 +38,7 @@ type Client interface {
 	Start(ctx context.Context) error
 	Dialogs(ctx context.Context) ([]domain.Chat, error)
 	History(ctx context.Context, chatID int64, limit int) ([]domain.Message, error)
+	HistoryBefore(ctx context.Context, chatID int64, before int64, limit int) ([]domain.Message, error)
 	SendText(ctx context.Context, chatID int64, text string) (domain.Message, error)
 	OnUpdate(func(domain.Message))
 	Close() error

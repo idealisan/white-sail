@@ -110,6 +110,30 @@ func TestScreensRender(t *testing.T) {
 	}
 }
 
+func TestFormatCountCompact(t *testing.T) {
+	cases := map[int]string{
+		0: "0", 99: "99", 9999: "9999", 10000: "10K", 15000: "15K",
+		1000000: "1M", 2500000: "2.5M", 1000000000: "1B", -1: "",
+	}
+	for input, want := range cases {
+		if got := formatCount(input); got != want {
+			t.Fatalf("formatCount(%d) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestMutedChatRenderHasNoTextBadge(t *testing.T) {
+	state := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
+		Chats:          []ChatRow{{ID: 1, Title: "Muted Chat", Initial: "M", UnreadCount: 3, Muted: true}},
+		SelectedChatID: 0}
+	app := New(state, Callbacks{})
+	tester := ui.NewTester(app.view, 1100, 720)
+	tester.Frame()
+	if tester.HasText("免打扰") {
+		t.Fatal("免打扰会话不应再显示文字标记")
+	}
+}
+
 func TestMaskPhone(t *testing.T) {
 	got := maskPhone("+86 138 0000 1234")
 	if got != "*********1234" {
