@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>007 - 网络代理支持需求</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa; --accent:#0969da; --warn:#9a6700; --warn-bg:#fff8c5; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:0 1rem 4rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:960px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .3rem; font-size:1.9rem; }
+  h2 { margin-top:2.4rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.35rem; }
+  h3 { margin-top:1.6rem; font-size:1.1rem; }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code,pre { font-family:Consolas,"Courier New","Sarasa Mono SC","Noto Sans Mono CJK SC","SimSun",monospace; font-variant-ligatures:none; }
+  code { font-size:.88em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.1em .35em; }
+  pre { background:var(--code-bg); border:1px solid var(--border); border-radius:6px; padding:1rem; overflow-x:auto; line-height:1.5; }
+  pre code { background:none; border:none; padding:0; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .note strong { color:var(--warn); }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>007 — 网络代理支持需求</h1>
+  <div class="sub">必须支持代理，否则在当前网络环境下不便于使用</div>
+</header>
+
+<table class="meta">
+  <tr><th>文档编号</th><td>007</td></tr>
+  <tr><th>状态</th><td>需求（高优先级）</td></tr>
+  <tr><th>日期</th><td>2026-12-03</td></tr>
+  <tr><th>相关</th><td>AGENTS.md §7 网络代理、001 MVP 设计、006 TUI 需求</td></tr>
+</table>
+
+<h2>1. 背景与现状</h2>
+
+<p>
+  Telegram 在国内网络环境下通常需要代理才能连接。用户明确表示<strong>必须支持网络代理</strong>，
+  否则不便于使用；本机常用代理端口如 <code>10808</code>（见 AGENTS.md §7）。
+</p>
+
+<div class="note">
+  <strong>现状：</strong>当前 <code>internal/telegram/client.go</code> 直接构造 <code>td.Options</code>，
+  没有设置 <code>Resolver</code>。gotd/td 默认使用 <code>net.Dial</code> 直连，
+  <span class="must">不会读取系统 / 环境变量代理</span>，因此当前版本不支持代理。
+</div>
+
+<h2>2. 技术依据</h2>
+
+<pre><code>// gotd/td Options.Resolver 可注入自定义拨号器（dcs.Resolver）
+// 默认（OptionsFromEnvironment）使用 dcs.Plain(dcs.PlainOptions{Dial: proxy.Dial})
+// 但 proxy.Dial 不等于 FromEnvironment()，默认仍是直连。
+
+// 可用组件：
+//   golang.org/x/net/proxy.FromEnvironment() —— 读取 ALL_PROXY / SOCKS5_PROXY / NO_PROXY
+//   golang.org/x/net/proxy.SOCKS5(network, addr, auth, forward)
+//   td.Options{Resolver: dcs.Plain(dcs.PlainOptions{Dial: dialer.Dial})}</code></pre>
+
+<h2>3. 需求范围</h2>
+
+<h3>3.1 必须支持</h3>
+<ul>
+  <li><strong>SOCKS5 代理</strong>（含用户名 / 密码认证），覆盖本机 10808 等常见端口。</li>
+  <li><strong>HTTP CONNECT 代理</strong>（常见 HTTP 代理端口）。</li>
+  <li><strong>环境变量代理</strong>：<code>ALL_PROXY</code> / <code>HTTPS_PROXY</code> / <code>SOCKS5_PROXY</code> / <code>NO_PROXY</code>，便于无 UI 环境（尤其 TUI）快速接入。</li>
+  <li>代理配置由用户自备，与其他设置一起存 SQLite <code>state</code> 表，<strong>不生成配置文件</strong>。</li>
+  <li>设置页可查看 / 修改代理配置；GUI 与 TUI 共用（见 006）。</li>
+</ul>
+
+<h3>3.2 安全与日志</h3>
+<ul>
+  <li>代理用户名 / 密码属于敏感信息，<strong>绝不写入日志</strong>；按 005 规范处理。</li>
+  <li>代理地址可记录（host:port），不含凭据；认证失败时记录 err 与类型，不记录密码。</li>
+  <li>代理配置与 api_id / api_hash 一样由用户自备，应用不内置任何代理节点。</li>
+</ul>
+
+<h3>3.3 行为要求</h3>
+<ul>
+  <li>优先级：应用内设置（SQLite） &gt; 环境变量 &gt; 直连。</li>
+  <li>连接失败时给出明确错误提示（日志 + UI 的 Error 字段），便于用户判断是代理问题还是账号问题。</li>
+  <li>支持 <code>NO_PROXY</code> 语义，避免本机地址被代理。</li>
+  <li>代理切换后需重新建立连接（重启客户端或重连），MVP 可要求重启应用生效。</li>
+</ul>
+
+<h2>4. 实现要点</h2>
+
+<ul>
+  <li><code>domain.Settings</code> 增加代理字段：类型（none / socks5 / http）、地址、用户名、密码（密码仅内存与 SQLite，日志脱敏）。</li>
+  <li><code>store</code> 的 <code>state</code> 表增加代理键；Settings / SaveSettings 往返保留。</li>
+  <li><code>telegram.Options</code> 增加代理配置；<code>New</code> 里根据配置构造 <code>dcs.Plain</code> Resolver 并注入自定义 Dial。</li>
+  <li>环境变量路径用 <code>proxy.FromEnvironment()</code> 作为兜底 dialer。</li>
+  <li>UI 设置页增加代理配置区（类型选择、地址、用户名、密码）；事件回抛 app 层保存。</li>
+  <li>app 层创建客户端时把代理设置传给 telegram.Options。</li>
+</ul>
+
+<h2>5. 验收标准（新增）</h2>
+
+<table>
+  <thead><tr><th style="width:10%">编号</th><th style="width:38%">验收标准</th><th>验证方式</th></tr></thead>
+  <tbody>
+    <tr><td>AC-19</td><td>配置 SOCKS5 代理（含认证）后能完成登录与消息收发</td><td>用本机 10808 代理实测登录并收发消息</td></tr>
+    <tr><td>AC-20</td><td>配置 HTTP CONNECT 代理后能连接 Telegram</td><td>用 HTTP 代理实测启动与拉取会话列表</td></tr>
+    <tr><td>AC-21</td><td>仅设置环境变量（如 ALL_PROXY）时无需 UI 配置即可连接</td><td>清空应用代理设置，仅设环境变量启动</td></tr>
+    <tr><td>AC-22</td><td>代理密码不出现在日志中；配置存 SQLite 且无配置文件</td><td>grep 日志无密码；检查数据目录无配置文件</td></tr>
+  </tbody>
+</table>
+
+<h2>6. 待决问题</h2>
+
+<ul>
+  <li>是否需要在设置页做「测试连接」按钮（MVP 可先不做，靠登录结果判断）。</li>
+  <li>代理切换是否需要热生效（MVP 可要求重启应用，降低复杂度）。</li>
+</ul>
+
+<footer>
+  White Sail · 007 网络代理支持需求 · 2026-12-03 · 高优先级，需在 TUI 解耦前/并行完成。
+</footer>
+
+</div>
+</body>
+</html>
