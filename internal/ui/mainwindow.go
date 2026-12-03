@@ -148,7 +148,7 @@ func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 					MaxLines(1).Ellipsis("...")
 			})
 
-			ui.Column(c).AlignItems(ui.End).Gap(6).Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(6).Children(func() {
 				timeColor := t.TextMuted
 				if selected {
 					timeColor = t.AccentText
@@ -161,10 +161,12 @@ func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 						badgeBackground = t.TextMuted
 						badgeText = t.Background
 					}
-					ui.Box(c).MinWidth(20).Padding(2, 5).Radius(10).Background(badgeBackground).
+					ui.Box(c).Width(30).Padding(2, 5).Radius(10).Background(badgeBackground).
 						AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 						ui.Text(c, formatCount(chat.UnreadCount)).FontSize(11).TextColor(badgeText)
 					})
+				} else {
+					ui.Box(c).Width(30)
 				}
 				mutedIcon(c, chat.Muted)
 			})

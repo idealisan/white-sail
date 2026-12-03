@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -110,7 +112,10 @@ func New(deps Deps) (*App, error) {
 		hasMore:      make(map[int64]bool),
 		pending:      make(map[int64][]domain.Message),
 	}
-	a.state = initialState(settings, version)
+	sessionPath := filepath.Join(deps.DataDir, "telegram.session")
+	_, sessionErr := os.Stat(sessionPath)
+	hasSession := sessionErr == nil
+	a.state = initialState(settings, version, hasSession)
 	slog.Info("app initialized", "action", "app.New", "screen", a.state.Screen,
 		"duration_ms", time.Since(start).Milliseconds())
 	proxyAttrs := append([]any{"action", "app.New", "resolver", proxyResolverLabel(settings)},
@@ -119,7 +124,7 @@ func New(deps Deps) (*App, error) {
 	return a, nil
 }
 
-func initialState(settings domain.Settings, version string) view.State {
+func initialState(settings domain.Settings, version string, hasSession bool) view.State {
 	s := view.State{
 		Screen:               view.ScreenCredentials,
 		Theme:                view.ThemeLight,
@@ -137,7 +142,14 @@ func initialState(settings domain.Settings, version string) view.State {
 		s.Theme = view.ThemeDark
 	}
 	if settings.APIID > 0 && settings.APIHash != "" {
-		s.Screen = view.ScreenLogin
+		if hasSession {
+			// 有本地 session 时首帧就是主界面，避免闪现手机号页。
+			s.Screen = view.ScreenMain
+			s.Connection = view.ConnectionConnecting
+			s.Busy = true
+		} else {
+			s.Screen = view.ScreenLogin
+		}
 	}
 	return s
 }
