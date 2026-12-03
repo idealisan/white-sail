@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>010 - 免打扰会话列表展示需求</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa; --accent:#0969da; --warn:#9a6700; --warn-bg:#fff8c5; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 1rem 4rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:960px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .3rem; font-size:1.9rem; }
+  h2 { margin-top:2.4rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.35rem; }
+  h3 { margin-top:1.6rem; font-size:1.1rem; }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code { font-size:.88em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.1em .35em; font-family:Consolas,"Courier New",monospace; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .note strong { color:var(--warn); }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>010 — 免打扰会话列表展示需求</h1>
+  <div class="sub">免打扰会话不再用文字标记，改用低对比度未读数与固定位置的斜线铃铛图标</div>
+</header>
+
+<table class="meta">
+  <tr><th>文档编号</th><td>010</td></tr>
+  <tr><th>状态</th><td>需求（待评审，本阶段只记录，不实现）</td></tr>
+  <tr><th>日期</th><td>2026-12-03</td></tr>
+  <tr><th>相关</th><td>001 产品设计、002 线框图规范、008 代理配置 UI 设计</td></tr>
+</table>
+
+<h2>1. 背景与问题</h2>
+<p>
+  当前会话列表对免打扰会话会额外显示「免打扰」文字，并且未读数量仍然使用醒目红色徽标。
+  这让免打扰状态既占空间又不够直观，也会让用户误以为该会话和普通未读会话一样紧急。
+</p>
+<p>
+  期望的行为是：免打扰状态通过<strong>低显眼度</strong>表达，而不是文字。未读数用浅灰或深灰这类不抢眼的颜色，
+  并在该行末尾固定位置放一个浅灰色的<strong>带斜线的铃铛</strong>图标。
+</p>
+
+<h2>2. 当前实现</h2>
+<ul>
+  <li><code>internal/ui/mainwindow.go:147</code> 渲染「免打扰」文字。</li>
+  <li><code>internal/ui/mainwindow.go:160-163</code> 渲染红色未读徽标，无论是否免打扰。</li>
+  <li>会话行高度已固定为 60，标题与摘要均为单行省略；新标记不能破坏这些约束。</li>
+</ul>
+
+<h2>3. 需求范围</h2>
+<h3>3.1 包含</h3>
+<ul>
+  <li>移除会话行里的「免打扰」文字。</li>
+  <li>免打扰会话的未读徽标使用低对比度颜色（浅灰或深灰，按主题可读性选择），不再使用红色。</li>
+  <li>免打扰会话在该行末尾显示一个浅灰色、带斜线的铃铛图标，作为免打扰状态的唯一标记。</li>
+  <li>图标占用固定宽度；即使会话非免打扰也预留相同空间，避免不同会话之间布局跳动。</li>
+  <li>标题和最后一条消息仍各一行，超出用 <code>...</code> 省略；未读徽标、时间、图标不挤压文本区。</li>
+  <li>浅色与深色主题下都要保持可读、不过分醒目。</li>
+</ul>
+<h3>3.2 不包含</h3>
+<ul>
+  <li>不改变免打扰会话的排序、筛选与推送行为。</li>
+  <li>不把免打扰图标做成 emoji；必须是绘制出来的矢量图标或等价图形。</li>
+  <li>不在会话行新增其他状态文字。</li>
+  <li>本阶段只记录需求，不改代码。</li>
+</ul>
+
+<h2>4. 视觉与布局约定</h2>
+<table>
+  <tr><th>元素</th><th>普通会话</th><th>免打扰会话</th></tr>
+  <tr><td>标题</td><td>主题色主文字，单行省略</td><td>相同</td></tr>
+  <tr><td>最后一条消息摘要</td><td>次要文字，单行省略</td><td>相同</td></tr>
+  <tr><td>时间</td><td>次要文字</td><td>相同</td></tr>
+  <tr><td>未读数</td><td>红色徽标</td><td>浅灰或深灰徽标，低对比度</td></tr>
+  <tr><td>状态标记</td><td>预留空位，不显示图标</td><td>浅灰色斜线铃铛，固定位置</td></tr>
+  <tr><td>行高</td><td>固定 60</td><td>固定 60</td></tr>
+</table>
+<div class="note">
+  <strong>图标要求：</strong>铃铛带斜线必须是绘制图形，不能使用 emoji。图标颜色取主题里的次要文字色或更浅的 gray，
+  保证在浅色/深色主题下都不刺眼。
+</div>
+
+<h2>5. 建议实现方向（下一阶段）</h2>
+<ol>
+  <li>在 <code>internal/ui/mainwindow.go</code> 的 <code>chatRow</code> 中移除「免打扰」文字分支。</li>
+  <li>根据 <code>chat.Muted</code> 选择未读徽标背景色：普通用 <code>t.Danger</code>，免打扰用低对比度灰。</li>
+  <li>在行末固定宽度区域绘制斜线铃铛图标；普通会话绘制空白占位，保持布局一致。</li>
+  <li>为该图标补充无障碍标签或等效说明，避免只靠视觉传达状态。</li>
+  <li>补 UI 测试：免打扰行不再出现「免打扰」文字，未读徽标颜色不是红色，行高仍固定。</li>
+</ol>
+
+<h2>6. 验收标准（建议编号）</h2>
+<table>
+  <tr><th>AC</th><th>验收内容</th><th>验证方式</th></tr>
+  <tr><td>AC-27</td><td>免打扰会话不再显示「免打扰」文字，未读徽标使用低对比度灰色而非红色</td><td>合成数据渲染浅色/深色会话列表，检查徽标颜色</td></tr>
+  <tr><td>AC-28</td><td>免打扰会话行末显示浅灰色斜线铃铛图标，且不是 emoji</td><td>代码审查 + 渲染截图</td></tr>
+  <tr><td>AC-29</td><td>免打扰状态不改变会话行高度，标题与摘要仍单行省略，布局与普通会话一致</td><td>UI 测试检查行高与文本行数</td></tr>
+</table>
+
+<h2>7. 待决问题</h2>
+<ol>
+  <li>未读徽标的灰色在浅色主题使用浅灰还是深灰？建议：浅色主题用深灰文字配浅灰底，深色主题用浅灰文字配深灰底。</li>
+  <li>铃铛图标是否需要点击交互（例如快速取消免打扰）？本稿默认只作为状态标记，不可点击。</li>
+  <li>免打扰会话有 0 条未读时是否仍显示铃铛？建议：显示，因为状态本身仍然有效。</li>
+</ol>
+
+<footer>White Sail · 010 免打扰会话列表展示需求 · 2026-12-03 · 评审通过后再实现</footer>
+</div>
+</body>
+</html>
