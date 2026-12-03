@@ -123,6 +123,12 @@ type State struct {
 	// 设置页
 	NotificationsEnabled bool
 	Version              string
+
+	// 代理展示字段。ProxyPass 绝不放入 State：密码只存在于 UI 本地草稿，
+	// 避免渲染与日志泄漏（AC-22）。
+	ProxyType string // "none" | "socks5" | "http"
+	ProxyAddr string // host:port
+	ProxyUser string // 代理用户名
 }
 
 // EventHandler 接收 UI 抛出的用户意图。上层 app 实现此接口，
@@ -144,6 +150,8 @@ type EventHandler interface {
 	OnEditCredentials()
 	OnLogout()
 	OnNavigate(screen Screen)
+	// OnProxyChanged 的 pass 来自 UI 本地草稿，上层应写入 SQLite 且绝不入日志。
+	OnProxyChanged(proxyType, addr, user, pass string)
 }
 
 // Callbacks 是 EventHandler 的函数字段适配器：未设置的字段被忽略，
@@ -165,6 +173,7 @@ type Callbacks struct {
 	OnEditCredentialsFn      func()
 	OnLogoutFn               func()
 	OnNavigateFn             func(screen Screen)
+	OnProxyChangedFn         func(proxyType, addr, user, pass string)
 }
 
 func (c Callbacks) OnSubmitCredentials(apiID, apiHash string) {
@@ -245,5 +254,10 @@ func (c Callbacks) OnLogout() {
 func (c Callbacks) OnNavigate(screen Screen) {
 	if c.OnNavigateFn != nil {
 		c.OnNavigateFn(screen)
+	}
+}
+func (c Callbacks) OnProxyChanged(proxyType, addr, user, pass string) {
+	if c.OnProxyChangedFn != nil {
+		c.OnProxyChangedFn(proxyType, addr, user, pass)
 	}
 }

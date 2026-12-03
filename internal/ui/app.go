@@ -16,6 +16,10 @@ type drafts struct {
 	search         string
 	filter         int // ui.Segmented 需要 *int，回调时再转 ChatFilter
 	message        string
+
+	// 代理输入草稿：密码只在这里，绝不写入 State 或日志。
+	proxyType, proxyAddr, proxyUser, proxyPass string
+	proxyIndex                                int // ui.Segmented 需要 *int
 }
 
 // App 持有一个 State 快照与事件处理器，并把 view 暴露给 mygo 窗口。
@@ -35,6 +39,8 @@ func New(state State, handler EventHandler) *App {
 		handler = Callbacks{}
 	}
 	a := &App{state: state, handler: handler}
+	a.d.proxyType, a.d.proxyAddr, a.d.proxyUser = state.ProxyType, state.ProxyAddr, state.ProxyUser
+	a.d.proxyIndex = proxyTypeIndex(state.ProxyType)
 	slog.Info("ui app created", "screen", state.Screen, "theme", state.Theme)
 	return a
 }
