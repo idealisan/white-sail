@@ -85,6 +85,7 @@ func run() error {
 	program := tea.NewProgram(model)
 	model.BindProgram(program)
 	controller.BindRenderer(model)
+	controller.RestoreSession()
 
 	slog.Info("Bubble Tea 程序启动", "action", "tui.run", "screen", controller.State().Screen)
 	if _, err := program.Run(); err != nil {

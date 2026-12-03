@@ -542,6 +542,33 @@ func TestProxySelectAndDelete(t *testing.T) {
 	}
 }
 
+func TestRestoreSessionSkipsLoginWhenSessionFileExists(t *testing.T) {
+	dataDir := filepath.Join("..", "..", "TMP", "restore-tests", fmt.Sprintf("%d", time.Now().UnixNano()))
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "telegram.session"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := newFakeStore()
+	st.settings = domain.Settings{APIID: 1, APIHash: "0123456789abcdef"}
+	client := &fakeClient{}
+	app, err := New(Deps{
+		Store:     st,
+		DataDir:   dataDir,
+		NewClient: clientFactory(client),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.BindRenderer(&fakeRenderer{})
+	app.RestoreSession()
+	waitFor(t, func() bool { return app.State().Screen == view.ScreenMain })
+	if app.State().LoginStep != view.LoginPhone {
+		t.Fatalf("恢复登录态后不应停在登录步骤: %s", app.State().LoginStep)
+	}
+}
+
 func TestRequestCodeStartsClientBeforeSendCode(t *testing.T) {
 	st := newFakeStore()
 	st.settings = domain.Settings{APIID: 1, APIHash: "0123456789abcdef"}

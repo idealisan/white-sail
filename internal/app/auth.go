@@ -3,6 +3,8 @@ package app
 import (
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -207,6 +209,47 @@ func (a *App) OnLoginBack() {
 	default:
 		a.setState(func(s *view.State) { s.Error = "" })
 	}
+}
+
+// RestoreSession 在启动时尝试用本地 session 恢复登录态（AC-01）。
+// 只检查 session 文件是否存在，不读取或分析用户数据内容。
+func (a *App) RestoreSession() {
+	a.mu.RLock()
+	hasCredentials := a.settings.APIID > 0 && a.settings.APIHash != ""
+	a.mu.RUnlock()
+	if !hasCredentials {
+		return
+	}
+	sessionPath := filepath.Join(a.dataDir, "telegram.session")
+	if _, err := os.Stat(sessionPath); err != nil {
+		return
+	}
+
+	a.setState(func(snapshot *view.State) {
+		snapshot.Connection = view.ConnectionConnecting
+		snapshot.Busy = true
+		snapshot.Error = ""
+	})
+	slog.Info("restore session", "action", "app.restore_session", "has_session", true)
+
+	a.runAsync("app.restore_session", func() {
+		client, err := a.ensureClient()
+		if err != nil {
+			a.setState(func(snapshot *view.State) {
+				snapshot.Connection = view.ConnectionOffline
+				snapshot.LoginStep = view.LoginPhone
+			})
+			return
+		}
+		if err := client.Start(a.ctx); err != nil {
+			a.setState(func(snapshot *view.State) {
+				snapshot.Connection = view.ConnectionOffline
+				snapshot.LoginStep = view.LoginPhone
+			})
+			return
+		}
+		a.afterAuthorized()
+	})
 }
 
 // afterAuthorized 启动客户端、拉取并落库会话列表，然后切到主窗口。

@@ -92,6 +92,7 @@ func run() error {
 		})
 		renderer.BindWindow(win)
 		controller.BindRenderer(renderer)
+		controller.RestoreSession()
 		win.OnClosed(func() {
 			slog.Info("主窗口已关闭")
 			controller.Close()
