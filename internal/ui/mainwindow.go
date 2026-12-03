@@ -111,7 +111,8 @@ func (a *App) chatPane(c *ui.Context) {
 	})
 }
 
-// chatRow 是一行会话：头像占位 + 标题 + 摘要 + 时间 + 未读徽标。
+// chatRow 是一行会话：左侧头像；中间标题（末尾跟免打扰图标）与摘要；
+// 右侧上下两行分别是未读数量和时间。
 func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 	t := c.Theme()
 	selected := chat.ID == a.state.SelectedChatID
@@ -137,9 +138,10 @@ func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 						titleColor = t.AccentText
 					}
 					ui.Text(c, chat.Title).FontSize(14).FontWeight(600).TextColor(titleColor).
-						MaxLines(1).Ellipsis("...")
+						MaxLines(1).Ellipsis("...").Shrink(1).MinWidth(0)
+					mutedIcon(c, chat.Muted)
 					if chat.IsGroup {
-						ui.Box(c).Padding(1, 5).Radius(4).Background(t.SurfaceHover).Children(func() {
+						ui.Box(c).Padding(1, 5).Radius(4).Background(t.SurfaceHover).Shrink(0).Children(func() {
 							ui.Text(c, "群").FontSize(10).TextColor(t.TextMuted)
 						})
 					}
@@ -148,12 +150,7 @@ func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 					MaxLines(1).Ellipsis("...")
 			})
 
-			ui.Row(c).AlignItems(ui.Center).Justify(ui.End).Gap(6).Children(func() {
-				timeColor := t.TextMuted
-				if selected {
-					timeColor = t.AccentText
-				}
-				ui.Text(c, chat.TimeLabel).FontSize(11).TextColor(timeColor)
+			ui.Column(c).AlignItems(ui.End).Gap(4).Children(func() {
 				if chat.UnreadCount > 0 {
 					badgeBackground := t.Danger
 					badgeText := white
@@ -166,9 +163,14 @@ func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 						ui.Text(c, formatCount(chat.UnreadCount)).FontSize(11).TextColor(badgeText)
 					})
 				} else {
-					ui.Box(c).Width(30)
+					// 保留未读徽标的高度，让时间始终贴在右下角。
+					ui.Box(c).Height(17)
 				}
-				mutedIcon(c, chat.Muted)
+				timeColor := t.TextMuted
+				if selected {
+					timeColor = t.AccentText
+				}
+				ui.Text(c, chat.TimeLabel).FontSize(11).TextColor(timeColor)
 			})
 		})
 	})
@@ -193,13 +195,13 @@ func formatCount(n int) string {
 	return itoa(n)
 }
 
-// mutedIcon 在固定宽度区域绘制带斜线的铃铛；非免打扰会话只保留占位。
+// mutedIcon 在标题末尾绘制带斜线的铃铛；非免打扰会话不占位。
 func mutedIcon(c *ui.Context, muted bool) {
-	t := c.Theme()
-	icon := ui.Box(c).Size(16, 16).Shrink(0)
 	if !muted {
 		return
 	}
+	t := c.Theme()
+	icon := ui.Box(c).Size(16, 16).Shrink(0)
 	icon.Draw(func(p *ui.Painter, r ui.Rect) {
 		var bell ui.Path
 		bell.MoveTo(r.X+r.W*0.22, r.Y+r.H*0.72).

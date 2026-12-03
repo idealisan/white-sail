@@ -134,6 +134,40 @@ func TestMutedChatRenderHasNoTextBadge(t *testing.T) {
 	}
 }
 
+// 会话行右侧应是上下两行：未读数量在上、时间在下。
+func TestChatRowMetaStacking(t *testing.T) {
+	state := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
+		Chats: []ChatRow{{
+			ID: 1, Title: "Synthetic Layout", Initial: "S",
+			LastMessage: "摘要", TimeLabel: "23:59", UnreadCount: 7, Muted: true,
+		}}}
+	app := New(state, Callbacks{})
+	tester := ui.NewTester(app.view, 1100, 720)
+	tester.Frame()
+
+	title, ok := tester.Find("Synthetic Layout")
+	if !ok {
+		t.Fatalf("未找到会话标题，实际文本: %v", tester.Texts())
+	}
+	count, ok := tester.Find("7")
+	if !ok {
+		t.Fatalf("未找到未读数量，实际文本: %v", tester.Texts())
+	}
+	clock, ok := tester.Find("23:59")
+	if !ok {
+		t.Fatalf("未找到时间标签，实际文本: %v", tester.Texts())
+	}
+	if count.Y >= clock.Y {
+		t.Fatalf("未读数量应位于时间上方：count.y=%v time.y=%v", count.Y, clock.Y)
+	}
+	if count.X <= title.X {
+		t.Fatalf("未读数量应在标题右侧：count.x=%v title.x=%v", count.X, title.X)
+	}
+	if clock.X <= title.X {
+		t.Fatalf("时间应在标题右侧：time.x=%v title.x=%v", clock.X, title.X)
+	}
+}
+
 func TestMaskPhone(t *testing.T) {
 	got := maskPhone("+86 138 0000 1234")
 	if got != "*********1234" {
