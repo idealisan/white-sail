@@ -27,7 +27,7 @@ var ErrPasswordRequired = auth.ErrPasswordAuthNeeded
 
 // AuthFlow 是手机号 → 验证码 → 两步验证的登录流程（AC-01）。
 type AuthFlow interface {
-	SendCode(ctx context.Context, phone string) (codeHash string, err error)
+	SendCode(ctx context.Context, phone string) (SentCodeInfo, error)
 	SignIn(ctx context.Context, phone, codeHash, code string) error
 	Password(ctx context.Context, password string) error
 }

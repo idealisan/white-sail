@@ -20,6 +20,7 @@ const (
 	ScreenLogin       Screen = "login"       // 登录流程（手机号 / 验证码 / 2FA）
 	ScreenMain        Screen = "main"        // 三栏主窗口
 	ScreenSettings    Screen = "settings"    // 设置页，替换右侧消息区
+	ScreenContacts    Screen = "contacts"    // 联系人页，替换右侧消息区
 )
 
 // LoginStep 是登录流程的子状态，各步都在同一窗口内切换。
@@ -29,6 +30,23 @@ const (
 	LoginPhone     LoginStep = "phone"
 	LoginCode      LoginStep = "code"
 	LoginTwoFactor LoginStep = "2fa"
+)
+
+// CodeDelivery 表示服务端实际下发登录验证码的渠道（009）。
+type CodeDelivery string
+
+const (
+	CodeDeliveryUnknown    CodeDelivery = "unknown"
+	CodeDeliveryApp        CodeDelivery = "app"         // 其他已登录的 Telegram 客户端
+	CodeDeliverySMS        CodeDelivery = "sms"         // 短信
+	CodeDeliveryCall       CodeDelivery = "call"        // 语音电话
+	CodeDeliveryFlashCall  CodeDelivery = "flash_call"  // 自动挂断来电
+	CodeDeliveryMissedCall CodeDelivery = "missed_call" // 未接来电
+	CodeDeliveryEmail      CodeDelivery = "email"       // 登录邮箱
+	CodeDeliveryFragment   CodeDelivery = "fragment"    // Fragment 平台
+	CodeDeliveryFirebase   CodeDelivery = "firebase"    // Firebase SMS
+	CodeDeliverySMSWord    CodeDelivery = "sms_word"    // 短信单词
+	CodeDeliverySMSPhrase  CodeDelivery = "sms_phrase"  // 短信短语
 )
 
 // ThemeMode 对应 SQLite 中保存的主题设置。
@@ -87,6 +105,15 @@ type ChatRow struct {
 	Pinned      bool
 }
 
+// ContactRow 是联系人页的一行，不包含任何消息内容。
+type ContactRow struct {
+	ID          int64
+	Title       string
+	Initial     string
+	AvatarColor uint32
+	IsGroup     bool
+}
+
 // MessageRow 是消息区的一条消息。
 type MessageRow struct {
 	ID         int64
@@ -136,11 +163,15 @@ type State struct {
 	APIHash string
 
 	// 登录页的静态提示；输入中的手机号 / 验证码 / 密码属于视图本地草稿。
-	LoginStep  LoginStep
-	CodeSentTo string // 已脱敏的手机号
+	LoginStep    LoginStep
+	CodeSentTo   string       // 已脱敏的手机号
+	CodeDelivery CodeDelivery // 009：验证码实际下发渠道
+	CodeHint     string       // 009：按渠道生成的提示文案
+	CodeTimeout  int          // 009：服务端建议的等待秒数
 
 	// 主窗口
 	Chats           []ChatRow
+	Contacts        []ContactRow
 	Messages        []MessageRow
 	SelectedChatID  int64
 	HasMoreMessages bool

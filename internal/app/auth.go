@@ -98,17 +98,22 @@ func (a *App) OnRequestCode(phone string) {
 			a.fail("app.request_code", err, "Telegram 客户端启动失败，请检查代理设置")
 			return
 		}
-		codeHash, err := c.Auth().SendCode(a.ctx, phone)
+		info, err := c.Auth().SendCode(a.ctx, phone)
 		if err != nil {
 			a.fail("app.request_code", err, "验证码发送失败，请检查手机号后重试")
 			return
 		}
+		delivery := viewCodeDelivery(info.Delivery)
+		hint := codeHint(delivery, masked)
 		a.mu.Lock()
-		a.codeHash = codeHash
+		a.codeHash = info.Hash
 		a.mu.Unlock()
 		a.setState(func(s *view.State) {
 			s.LoginStep = view.LoginCode
 			s.CodeSentTo = masked
+			s.CodeDelivery = delivery
+			s.CodeHint = hint
+			s.CodeTimeout = info.Timeout
 			s.Error = ""
 		})
 	})

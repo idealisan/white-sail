@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"log/slog"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -13,9 +12,12 @@ func (a *App) main(c *ui.Context) {
 		a.navBar(c)
 		a.chatPane(c)
 		ui.Column(c).Grow(1).FillHeight().Children(func() {
-			if a.state.Screen == ScreenSettings {
+			switch a.state.Screen {
+			case ScreenSettings:
 				a.settings(c)
-			} else {
+			case ScreenContacts:
+				a.contacts(c)
+			default:
 				a.conversation(c)
 			}
 		})
@@ -25,14 +27,14 @@ func (a *App) main(c *ui.Context) {
 // navBar 是左侧固定宽度导航栏。
 func (a *App) navBar(c *ui.Context) {
 	t := c.Theme()
-	ui.Column(c).Width(92).FillHeight().Background(t.Surface).Padding(10, 6).Gap(6).Children(func() {
+	ui.Column(c).Width(72).FillHeight().Background(t.Surface).Padding(10, 6).Gap(6).Children(func() {
 		navItem(c, "会话", a.state.Screen == ScreenMain, func() {
 			logAction("navigate", "screen", ScreenMain)
 			a.handler.OnNavigate(ScreenMain)
 		})
-		navItem(c, "联系人", false, func() {
-			// MVP 中联系人仅用于展示姓名，暂无独立页面。
-			slog.Debug("ui contacts placeholder")
+		navItem(c, "联系人", a.state.Screen == ScreenContacts, func() {
+			logAction("navigate", "screen", ScreenContacts)
+			a.handler.OnNavigate(ScreenContacts)
 		})
 		navItem(c, "设置", a.state.Screen == ScreenSettings, func() {
 			logAction("navigate", "screen", ScreenSettings)
@@ -78,7 +80,7 @@ func navItem(c *ui.Context, label string, active bool, onClick func()) {
 // chatPane 是中栏：搜索、过滤标签与会话虚拟列表。
 func (a *App) chatPane(c *ui.Context) {
 	t := c.Theme()
-	ui.Column(c).Width(320).FillHeight().Background(t.Background).Children(func() {
+	ui.Column(c).Width(380).FillHeight().Background(t.Background).Children(func() {
 		ui.Row(c).Padding(10, 10, 6, 10).Children(func() {
 			search := ui.TextInput(c, &a.d.search).Placeholder("搜索会话...").Grow(1).Label("搜索会话")
 			if search.Changed() {
@@ -113,7 +115,7 @@ func (a *App) chatPane(c *ui.Context) {
 func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 	t := c.Theme()
 	selected := chat.ID == a.state.SelectedChatID
-	row := ui.Box(c).Padding(9, 12).Cursor(ui.CursorPointer).Label(chat.Title)
+	row := ui.Box(c).Height(60).Padding(9, 12).Cursor(ui.CursorPointer).Label(chat.Title)
 	if selected {
 		row.Background(t.Accent)
 	} else if row.Hovered() {
@@ -134,7 +136,8 @@ func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 					if selected {
 						titleColor = t.AccentText
 					}
-					ui.Text(c, chat.Title).FontSize(14).FontWeight(600).TextColor(titleColor).TruncateMiddle()
+					ui.Text(c, chat.Title).FontSize(14).FontWeight(600).TextColor(titleColor).
+						MaxLines(1).Ellipsis("...")
 					if chat.IsGroup {
 						ui.Box(c).Padding(1, 5).Radius(4).Background(t.SurfaceHover).Children(func() {
 							ui.Text(c, "群").FontSize(10).TextColor(t.TextMuted)
@@ -144,7 +147,8 @@ func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 						ui.Text(c, "免打扰").FontSize(10).TextColor(t.TextMuted)
 					}
 				})
-				ui.Text(c, chat.LastMessage).FontSize(12).TextColor(t.TextMuted).TruncateMiddle()
+				ui.Text(c, chat.LastMessage).FontSize(12).TextColor(t.TextMuted).
+					MaxLines(1).Ellipsis("...")
 			})
 
 			ui.Column(c).AlignItems(ui.End).Gap(6).Children(func() {

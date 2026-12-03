@@ -384,6 +384,8 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return m.handleLoginKey(msg)
 	case view.ScreenSettings:
 		return m.handleSettingsKey(msg)
+	case view.ScreenMain, view.ScreenContacts:
+		return m.handleMainKey(msg)
 	default:
 		return m.handleMainKey(msg)
 	}
@@ -486,14 +488,18 @@ func (m *Model) handleMainKey(msg tea.KeyMsg) tea.Cmd {
 	case focusNav:
 		switch key {
 		case "up", "k":
-			m.navIndex = clamp(m.navIndex-1, 0, 1)
+			m.navIndex = clamp(m.navIndex-1, 0, 2)
 		case "down", "j":
-			m.navIndex = clamp(m.navIndex+1, 0, 1)
+			m.navIndex = clamp(m.navIndex+1, 0, 2)
 		case "enter":
-			if m.navIndex == 0 {
+			switch m.navIndex {
+			case 0:
 				slog.Info("tui navigate main", "action", "tui.nav")
 				m.handler.OnNavigate(view.ScreenMain)
-			} else {
+			case 1:
+				slog.Info("tui navigate contacts", "action", "tui.nav")
+				m.handler.OnNavigate(view.ScreenContacts)
+			default:
 				slog.Info("tui navigate settings", "action", "tui.nav")
 				m.handler.OnNavigate(view.ScreenSettings)
 			}

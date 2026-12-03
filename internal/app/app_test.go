@@ -146,9 +146,16 @@ func (s *fakeStore) Close() error {
 type fakeAuth struct {
 	signInErr   error
 	passwordErr error
+	delivery    telegram.CodeDelivery
 }
 
-func (f *fakeAuth) SendCode(context.Context, string) (string, error) { return "code-hash", nil }
+func (f *fakeAuth) SendCode(context.Context, string) (telegram.SentCodeInfo, error) {
+	return telegram.SentCodeInfo{
+		Hash:     "code-hash",
+		Delivery: f.delivery,
+		Timeout:  60,
+	}, nil
+}
 func (f *fakeAuth) SignIn(context.Context, string, string, string) error {
 	return f.signInErr
 }
@@ -549,6 +556,49 @@ func TestRequestCodeStartsClientBeforeSendCode(t *testing.T) {
 	client.mu.Unlock()
 	if starts == 0 {
 		t.Fatal("发送验证码前必须先启动 Telegram 客户端")
+	}
+}
+
+func TestRequestCodeShowsAppDeliveryHint(t *testing.T) {
+	st := newFakeStore()
+	st.settings = domain.Settings{APIID: 1, APIHash: "0123456789abcdef"}
+	client := &fakeClient{auth: &fakeAuth{delivery: telegram.CodeDeliveryApp}}
+	app := newTestApp(t, st, client)
+
+	app.OnRequestCode("+8613800001234")
+	waitFor(t, func() bool { return app.State().LoginStep == view.LoginCode })
+
+	state := app.State()
+	if state.CodeDelivery != view.CodeDeliveryApp {
+		t.Fatalf("渠道 = %s, want %s", state.CodeDelivery, view.CodeDeliveryApp)
+	}
+	if !strings.Contains(state.CodeHint, "已登录的 Telegram 客户端") {
+		t.Fatalf("app 渠道文案不正确: %q", state.CodeHint)
+	}
+	if strings.Contains(state.CodeHint, "短信") {
+		t.Fatalf("app 渠道不应出现短信字样: %q", state.CodeHint)
+	}
+}
+
+func TestCodeHintCoversAllDeliveries(t *testing.T) {
+	cases := map[view.CodeDelivery]string{
+		view.CodeDeliveryApp:        "已登录的 Telegram 客户端",
+		view.CodeDeliverySMS:        "短信",
+		view.CodeDeliveryCall:       "电话语音",
+		view.CodeDeliveryFlashCall:  "来电",
+		view.CodeDeliveryMissedCall: "未接来电",
+		view.CodeDeliveryEmail:      "登录邮箱",
+		view.CodeDeliveryFragment:   "Fragment",
+		view.CodeDeliveryFirebase:   "短信",
+		view.CodeDeliverySMSWord:    "单词",
+		view.CodeDeliverySMSPhrase:  "短语",
+		view.CodeDeliveryUnknown:    "Telegram 客户端或短信",
+	}
+	for delivery, want := range cases {
+		got := codeHint(delivery, "+86 **** 0000")
+		if !strings.Contains(got, want) {
+			t.Fatalf("渠道 %s 文案缺少 %q: %q", delivery, want, got)
+		}
 	}
 }
 

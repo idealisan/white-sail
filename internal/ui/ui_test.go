@@ -27,10 +27,18 @@ func TestScreensRender(t *testing.T) {
 			want: "手机号",
 		},
 		{
-			name: "login code",
+			name: "login code app delivery",
 			st: State{Screen: ScreenLogin, LoginStep: LoginCode, Theme: ThemeLight,
-				CodeSentTo: "+86 **** **** 1234", Busy: true},
-			want: "验证码",
+				CodeDelivery: CodeDeliveryApp,
+				CodeHint:     "渠道：Telegram 客户端消息。验证码已发送到你其他已登录的 Telegram 客户端，请在那台设备上查看。",
+				Busy:         false},
+			want: "渠道：Telegram 客户端消息",
+		},
+		{
+			name: "contacts",
+			st: State{Screen: ScreenContacts, Theme: ThemeLight,
+				Contacts: []ContactRow{{ID: 1, Title: "Synthetic Contact A", Initial: "A", AvatarColor: 0x4A90D9}}},
+			want: "联系人",
 		},
 		{
 			name: "login 2fa",

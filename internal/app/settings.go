@@ -97,7 +97,7 @@ func (a *App) OnNavigate(screen view.Screen) {
 		return
 	}
 	a.setState(func(s *view.State) { s.Screen = screen; s.Error = "" })
-	if screen == view.ScreenMain || screen == view.ScreenSettings {
+	if screen == view.ScreenMain || screen == view.ScreenSettings || screen == view.ScreenContacts {
 		a.loadChats()
 	}
 }

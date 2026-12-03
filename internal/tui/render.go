@@ -118,6 +118,8 @@ func (m *Model) renderFooter() string {
 		return "Enter 提交  Esc 返回  Ctrl+C 退出"
 	case view.ScreenSettings:
 		return "←→ 代理开关  G 代理设置  T 主题  N 通知  C 凭据  X 退出登录  Esc 返回"
+	case view.ScreenContacts:
+		return "Tab 切换栏  ↑↓ 选择  Enter 确认  Ctrl+C 退出"
 	default:
 		return "Tab 切换栏  ↑↓ 选择  Enter 确认  / 搜索  1/2/3 过滤  Ctrl+P 更早  Ctrl+C 退出"
 	}
@@ -134,6 +136,8 @@ func (m *Model) renderBody() string {
 		return m.renderLogin()
 	case view.ScreenSettings:
 		return m.renderWorkspace(m.renderSettings())
+	case view.ScreenContacts:
+		return m.renderWorkspace(m.renderContacts())
 	default:
 		return m.renderWorkspace(m.renderMessages())
 	}
@@ -191,9 +195,11 @@ func (m *Model) renderLogin() string {
 	switch m.state.LoginStep {
 	case view.LoginCode:
 		input = m.code.View()
-		if m.state.CodeSentTo != "" {
-			extra = lipgloss.NewStyle().Foreground(p.muted).Render("验证码已发送至 " + m.state.CodeSentTo)
+		hint := m.state.CodeHint
+		if hint == "" {
+			hint = "验证码已发送，请查看你的 Telegram 客户端或短信。"
 		}
+		extra = lipgloss.NewStyle().Foreground(p.muted).Render(hint)
 	case view.LoginTwoFactor:
 		input = m.password.View()
 	default:
@@ -227,7 +233,7 @@ func (m *Model) renderWorkspace(right string) string {
 
 func (m *Model) renderNav(height int) string {
 	p := m.colors()
-	items := []string{"会话", "设置"}
+	items := []string{"会话", "联系人", "设置"}
 	var lines []string
 	for i, item := range items {
 		prefix := "  "
@@ -352,6 +358,29 @@ func (m *Model) proxyEditFooter() string {
 	return "Tab 切换字段  ←→ 类型  Enter 保存  Esc 取消"
 }
 
+// renderContacts 渲染联系人页，只展示会话元数据，不展示消息内容。
+func (m *Model) renderContacts() string {
+	p := m.colors()
+	lines := []string{
+		lipgloss.NewStyle().Bold(true).Foreground(p.accent).Render("联系人"),
+		"",
+		"仅展示已缓存会话中的联系人，不包含消息内容",
+		"",
+	}
+	if len(m.state.Contacts) == 0 {
+		lines = append(lines, "  暂无联系人")
+	}
+	for _, contact := range m.state.Contacts {
+		kind := "私聊"
+		if contact.IsGroup {
+			kind = "群组"
+		}
+		lines = append(lines, "  "+truncate(contact.Initial, 1)+"  "+
+			truncate(contact.Title, 28)+"  "+kind)
+	}
+	return strings.Join(lines, "\n")
+}
+
 // renderProxyPanel 渲染登录前 / 登录后共用的独立代理面板。
 func (m *Model) renderProxyPanel() string {
 	p := m.colors()
@@ -402,7 +431,10 @@ func truncate(s string, width int) string {
 		return s
 	}
 	runes := []rune(s)
-	return string(runes[:width-1]) + "…"
+	if width <= 3 {
+		return string(runes[:width])
+	}
+	return string(runes[:width-3]) + "..."
 }
 
 func min(a, b int) int {

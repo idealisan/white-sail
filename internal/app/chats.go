@@ -30,10 +30,17 @@ func (a *App) loadChats() {
 			last[c.ID] = msgs[len(msgs)-1]
 		}
 	}
+	contacts := make([]view.ContactRow, 0, len(chats))
+	for _, chat := range chats {
+		if chat.Type == domain.ChatPrivate {
+			contacts = append(contacts, contactRowFromDomain(chat))
+		}
+	}
 	a.mu.Lock()
 	a.allChats = chats
 	a.lastMessages = last
 	a.mu.Unlock()
+	a.setState(func(snapshot *view.State) { snapshot.Contacts = contacts })
 	a.applyChatFilter()
 	slog.Info("app chats loaded", "action", "app.load_chats", "count", len(chats),
 		"duration_ms", time.Since(start).Milliseconds())

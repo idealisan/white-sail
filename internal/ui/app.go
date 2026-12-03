@@ -37,6 +37,7 @@ type App struct {
 	win     *mygo.Window
 
 	chatList    ui.ListState
+	contactList ui.ListState
 	messageList ui.ListState
 }
 

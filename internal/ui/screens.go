@@ -56,7 +56,11 @@ func (a *App) login(c *ui.Context) {
 	title, hint := "手机号", "请输入你的 Telegram 账号手机号。"
 	switch a.state.LoginStep {
 	case LoginCode:
-		title, hint = "验证码", "验证码已发送至 "+a.state.CodeSentTo+"。"
+		title = "验证码"
+		hint = a.state.CodeHint
+		if hint == "" {
+			hint = "验证码已发送，请查看你的 Telegram 客户端或短信。"
+		}
 	case LoginTwoFactor:
 		title, hint = "两步验证", "该账号启用了两步验证，请输入密码。"
 	}

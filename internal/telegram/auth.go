@@ -14,35 +14,48 @@ type authFlow struct {
 	api *auth.Client
 }
 
-// SendCode 发送验证码并返回 codeHash（AC-01）。日志只记录脱敏手机号与哈希长度。
-func (a *authFlow) SendCode(ctx context.Context, phone string) (string, error) {
+// SendCode 发送验证码并返回语义化渠道信息（009）。日志只记录脱敏手机号、渠道与哈希长度。
+func (a *authFlow) SendCode(ctx context.Context, phone string) (SentCodeInfo, error) {
 	masked := maskPhone(phone)
 	slog.Info("telegram auth send_code", "phone", masked)
 	sent, err := a.api.SendCode(ctx, phone, auth.SendCodeOptions{})
 	if err != nil {
 		slog.Error("telegram auth send_code failed", "phone", masked, "err", err)
-		return "", fmt.Errorf("发送验证码: %w", err)
+		return SentCodeInfo{}, fmt.Errorf("发送验证码: %w", err)
 	}
 
-	var hash string
+	var info SentCodeInfo
 	switch v := sent.(type) {
 	case *tg.AuthSentCode:
-		hash = v.PhoneCodeHash
+		info.Hash = v.PhoneCodeHash
+		info.Delivery = codeDeliveryFromSentType(v.Type)
+		nextType, ok := v.GetNextType()
+		if ok {
+			info.NextDelivery = codeDeliveryFromCodeType(nextType)
+		} else {
+			info.NextDelivery = CodeDeliveryUnknown
+		}
+		if timeout, ok := v.GetTimeout(); ok {
+			info.Timeout = timeout
+		}
 	case *tg.AuthSentCodePaymentRequired:
-		hash = v.PhoneCodeHash
+		info.Hash = v.PhoneCodeHash
+		info.Delivery = CodeDeliveryUnknown
+		info.NextDelivery = CodeDeliveryUnknown
 	case *tg.AuthSentCodeSuccess:
 		slog.Warn("telegram auth send_code already authorized", "phone", masked)
-		return "", errors.New("telegram: 该账号已通过其他方式授权，无需验证码")
+		return SentCodeInfo{}, errors.New("telegram: 该账号已通过其他方式授权，无需验证码")
 	default:
 		slog.Error("telegram auth send_code unexpected result", "phone", masked, "type", fmt.Sprintf("%T", sent))
-		return "", fmt.Errorf("发送验证码: 服务端返回未知结果 %T", sent)
+		return SentCodeInfo{}, fmt.Errorf("发送验证码: 服务端返回未知结果 %T", sent)
 	}
-	if hash == "" {
+	if info.Hash == "" {
 		slog.Error("telegram auth send_code empty hash", "phone", masked)
-		return "", errors.New("telegram: 服务端未返回验证码哈希")
+		return SentCodeInfo{}, errors.New("telegram: 服务端未返回验证码哈希")
 	}
-	slog.Info("telegram auth send_code ok", "phone", masked, "hash_len", len(hash))
-	return hash, nil
+	slog.Info("telegram auth send_code ok", "phone", masked,
+		"delivery", info.Delivery, "hash_len", len(info.Hash), "timeout", info.Timeout)
+	return info, nil
 }
 
 // SignIn 用验证码登录。需要两步验证时返回 ErrPasswordRequired（AC-01）。

@@ -17,7 +17,9 @@ type (
 	MessageStatus   = view.MessageStatus
 	Account         = view.Account
 	ChatRow         = view.ChatRow
+	ContactRow      = view.ContactRow
 	MessageRow      = view.MessageRow
+	CodeDelivery    = view.CodeDelivery
 	ProxyRow        = view.ProxyRow
 	ProxyEdit       = view.ProxyEdit
 	State           = view.State
@@ -30,6 +32,7 @@ const (
 	ScreenLogin       = view.ScreenLogin
 	ScreenMain        = view.ScreenMain
 	ScreenSettings    = view.ScreenSettings
+	ScreenContacts    = view.ScreenContacts
 
 	LoginPhone     = view.LoginPhone
 	LoginCode      = view.LoginCode
@@ -50,4 +53,16 @@ const (
 	MessageSent    = view.MessageSent
 	MessageRead    = view.MessageRead
 	MessageFailed  = view.MessageFailed
+
+	CodeDeliveryUnknown    = view.CodeDeliveryUnknown
+	CodeDeliveryApp        = view.CodeDeliveryApp
+	CodeDeliverySMS        = view.CodeDeliverySMS
+	CodeDeliveryCall       = view.CodeDeliveryCall
+	CodeDeliveryFlashCall  = view.CodeDeliveryFlashCall
+	CodeDeliveryMissedCall = view.CodeDeliveryMissedCall
+	CodeDeliveryEmail      = view.CodeDeliveryEmail
+	CodeDeliveryFragment   = view.CodeDeliveryFragment
+	CodeDeliveryFirebase   = view.CodeDeliveryFirebase
+	CodeDeliverySMSWord    = view.CodeDeliverySMSWord
+	CodeDeliverySMSPhrase  = view.CodeDeliverySMSPhrase
 )

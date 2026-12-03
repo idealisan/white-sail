@@ -125,6 +125,7 @@ func initialState(settings domain.Settings, version string) view.State {
 		Theme:                view.ThemeLight,
 		Connection:           view.ConnectionOffline,
 		LoginStep:            view.LoginPhone,
+		CodeDelivery:         view.CodeDeliveryUnknown,
 		NotificationsEnabled: settings.NotificationsEnabled,
 		Version:              version,
 		APIID:                strconv.FormatInt(settings.APIID, 10),

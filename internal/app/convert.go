@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/idealisan/white-sail/internal/domain"
+	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/view"
 )
 
@@ -184,6 +185,21 @@ func chatRowFromDomain(c domain.Chat, last domain.Message, now time.Time) view.C
 	}
 }
 
+// contactRowFromDomain 把私聊会话转换为联系人行，不包含任何消息内容。
+func contactRowFromDomain(c domain.Chat) view.ContactRow {
+	title := strings.TrimSpace(c.Title)
+	if title == "" {
+		title = fmt.Sprintf("联系人 %d", c.ID)
+	}
+	return view.ContactRow{
+		ID:          c.ID,
+		Title:       title,
+		Initial:     initial(title),
+		AvatarColor: avatarColor(title, c.ID),
+		IsGroup:     c.Type != domain.ChatPrivate,
+	}
+}
+
 // chatTitle 从已加载的会话列表中取标题，仅用于消息发送者占位名。
 func (a *App) chatTitle(chatID int64) string {
 	a.mu.RLock()
@@ -236,4 +252,60 @@ func appendUnique(dst []domain.Message, msgs ...domain.Message) []domain.Message
 		dst = append(dst, m)
 	}
 	return dst
+}
+
+// viewCodeDelivery 把协议层渠道映射为视图层渠道（009）。
+func viewCodeDelivery(delivery telegram.CodeDelivery) view.CodeDelivery {
+	switch delivery {
+	case telegram.CodeDeliveryApp:
+		return view.CodeDeliveryApp
+	case telegram.CodeDeliverySMS:
+		return view.CodeDeliverySMS
+	case telegram.CodeDeliveryCall:
+		return view.CodeDeliveryCall
+	case telegram.CodeDeliveryFlashCall:
+		return view.CodeDeliveryFlashCall
+	case telegram.CodeDeliveryMissedCall:
+		return view.CodeDeliveryMissedCall
+	case telegram.CodeDeliveryEmail:
+		return view.CodeDeliveryEmail
+	case telegram.CodeDeliveryFragment:
+		return view.CodeDeliveryFragment
+	case telegram.CodeDeliveryFirebase:
+		return view.CodeDeliveryFirebase
+	case telegram.CodeDeliverySMSWord:
+		return view.CodeDeliverySMSWord
+	case telegram.CodeDeliverySMSPhrase:
+		return view.CodeDeliverySMSPhrase
+	default:
+		return view.CodeDeliveryUnknown
+	}
+}
+
+// codeHint 按实际下发渠道生成提示文案（009）。手机号只使用脱敏值。
+func codeHint(delivery view.CodeDelivery, maskedPhone string) string {
+	switch delivery {
+	case view.CodeDeliveryApp:
+		return "渠道：Telegram 客户端消息。验证码已发送到你其他已登录的 Telegram 客户端，请在那台设备上查看。"
+	case view.CodeDeliverySMS:
+		return "渠道：短信。验证码已通过短信发送至 " + maskedPhone + "，请查看短信。"
+	case view.CodeDeliveryCall:
+		return "渠道：语音电话。验证码将通过电话语音告知，请注意接听。"
+	case view.CodeDeliveryFlashCall:
+		return "渠道：自动挂断来电。请查看来电号码以获取验证码。"
+	case view.CodeDeliveryMissedCall:
+		return "渠道：未接来电。请查看未接来电，来电号码末尾几位即为验证码。"
+	case view.CodeDeliveryEmail:
+		return "渠道：登录邮箱。验证码已发送至你的登录邮箱，请查收。"
+	case view.CodeDeliveryFragment:
+		return "渠道：Fragment。验证码已通过 Fragment 发送，请到 Fragment 平台查看。"
+	case view.CodeDeliveryFirebase:
+		return "渠道：短信。验证码将通过短信发送，请稍候。"
+	case view.CodeDeliverySMSWord:
+		return "渠道：短信单词。验证码已通过短信发送，形式为一个单词，请按提示输入。"
+	case view.CodeDeliverySMSPhrase:
+		return "渠道：短信短语。验证码已通过短信发送，形式为一个短语，请按提示输入。"
+	default:
+		return "渠道未确认。验证码已发送，请查看你的 Telegram 客户端或短信。"
+	}
 }
