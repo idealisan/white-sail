@@ -5,7 +5,12 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/idealisan/white-sail/internal/view"
 )
+
+// 编译期确认 mygo 实现满足中立视图契约，TUI 实现也实现同一接口。
+var _ view.Renderer = (*App)(nil)
 
 // drafts 是视图本地的临时输入状态，不属于应用状态。把它们放在 App 而不是
 // State 里，可以让上层替换 State 快照时不丢失用户正在输入的内容。
@@ -19,7 +24,7 @@ type drafts struct {
 
 	// 代理输入草稿：密码只在这里，绝不写入 State 或日志。
 	proxyType, proxyAddr, proxyUser, proxyPass string
-	proxyIndex                                int // ui.Segmented 需要 *int
+	proxyIndex                                 int // ui.Segmented 需要 *int
 }
 
 // App 持有一个 State 快照与事件处理器，并把 view 暴露给 mygo 窗口。
