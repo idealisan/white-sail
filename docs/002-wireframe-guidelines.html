@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>002 - ASCII 线框图绘制规范</title>
+<title>002 - 线框图绘制规范（SVG 主方案 / 纯文本回退）</title>
 <style>
   :root {
     --fg: #1f2328; --muted: #656d76; --border: #d0d7de;
@@ -46,115 +46,153 @@
 <div class="wrap">
 
 <header class="doc-head">
-  <h1>002 — ASCII 线框图绘制规范</h1>
-  <div class="sub">本项目所有文档中的 ASCII 线框图必须遵循本规范</div>
+  <h1>002 — 线框图绘制规范</h1>
+  <div class="sub">当前方案：SVG（中文标签、坐标定位）；纯文本 ASCII 作为回退方案</div>
 </header>
 
 <table class="meta">
   <tr><th>文档编号</th><td>002</td></tr>
   <tr><th>状态</th><td>生效</td></tr>
+  <tr><th>版本</th><td>v0.2</td></tr>
   <tr><th>日期</th><td>2026-12-03</td></tr>
-  <tr><th>适用范围</th><td><code>docs/</code> 下所有 HTML 文档中的 ASCII 线框图</td></tr>
+  <tr><th>适用范围</th><td><code>docs/</code> 下所有 HTML 文档中的线框图</td></tr>
 </table>
 
-<h2>1. 为什么需要这份规范</h2>
+<h2>1. 方案沿革与结论</h2>
 
 <p>
-  在 HTML 的 <code>&lt;pre&gt;</code> 中，等宽字体对 ASCII 字符的步进约为 <code>0.6em</code>，
-  而中文回退字体常以 <code>1em</code> 渲染，比例约 <strong>1.67:1</strong>，并非 <code>wcwidth</code> 假定的 <strong>2:1</strong>。
-  因此即便用 <code>wcwidth.wcswidth</code> 精确计算了 CJK 双宽，只要框内混入中文，浏览器渲染时边框依然会参差。
+  早期版本（001 初稿）要求线框图<strong>框内只用纯 ASCII</strong>：在 <code>&lt;pre&gt;</code> 中，
+  等宽字体对 ASCII 的步进约为 <code>0.6em</code>，中文回退字体常以 <code>1em</code> 渲染（约 <strong>1.67:1</strong>），
+  与 <code>wcwidth</code> 假定的 <strong>2:1</strong> 不一致；即便精确补空格，浏览器里混入中文仍会错位。
+  因此旧规范把中文说明一律放到框外正文。
+</p>
+
+<p>
+  现在<strong class="must">当前方案改为 SVG</strong>：用矩形和文字元素按坐标绘制，中文由字体直接渲染，
+  完全没有等宽步进问题；还能自然表现圆角、选中态、未读徽标与消息气泡。效果已由 003 对照稿验证，
+  001 中的 13 张线框图均已改为 SVG。
 </p>
 
 <div class="note">
-  <strong>结论：</strong>不能靠「按显示宽度补空格」解决浏览器里的错位。唯一可靠的办法是
-  <span class="must">线框图内完全不出现非 ASCII 字符</span>，把说明文字放到框外的正文中。
+  <strong>历史结论（留档）：</strong>004 提出的「全角渲染」方案已被否决——实际效果不如纯文本 ASCII，不采用。
+  003（SVG 对照 Demo）与 004（全角对照稿）仅作为对照稿保留，不是最终规范；本规范是唯一现行规范。
 </div>
 
-<h2>2. 强制要求</h2>
+<h2>2. 当前方案：SVG 强制要求</h2>
 
 <ol>
-  <li><span class="must">纯 ASCII</span>：线框图内容（含边框、标签、箭头）只允许 ASCII 字符。边框用 <code>+---+</code> / <code>|</code>，箭头用 <code>|</code> / <code>^</code> / <code>v</code>，不要用 <code>┌│└↑↓✓→</code> 等。</li>
-  <li><span class="must">英文标签</span>：框内标签用英文（如 <code>Chats</code>、<code>Search chats...</code>、<code>Next &gt;</code>）；中文解释写在框外的正文段落中。</li>
-  <li><span class="must">等宽字体</span>：所有 <code>pre</code> / <code>code</code> 显式设置等宽字体栈，并包含 CJK 等宽字体（见 §3）。</li>
-  <li><span class="must">专用类</span>：线框图使用 <code>&lt;pre class="wireframe"&gt;</code>，CSS 中强制 <code>font-variant-ligatures: none</code>、<code>white-space: pre</code>、<code>tab-size: 1</code>。</li>
-  <li><span class="must">脚本生成</span>：不要手工画框。使用生成脚本（helper 见 §4）按列宽计算，并逐块替换进 HTML。</li>
-  <li><span class="must">双重校验</span>：生成后用 <code>wcswidth</code> 检查「每块内所有行显示宽度一致」且「无非 ASCII 字符」；替换后再检查一遍文档与生成结果逐字一致。</li>
+  <li><span class="must">svg.wire</span>：每张图用 <code>&lt;svg class="wire" viewBox="..." role="img" aria-label="..."&gt;</code>；
+      <code>viewBox</code> <span class="must">必填</span>，按 viewBox 坐标定位元素，不依赖字符步进；
+      样式用 <code>display:block; max-width:100%; height:auto</code> 自适应容器。</li>
+  <li><span class="must">中文标签</span>：框内直接用中文（如「会话」「搜索会话...」「下一步」），不要再搬到框外正文；
+      中文解释仍可写在 <code>&lt;figcaption&gt;</code> 或正文段落中。</li>
+  <li><span class="must">字体栈含 CJK</span>：<code>"Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Hiragino Sans GB", sans-serif</code>；
+      不要使用只含拉丁字体的字体栈。</li>
+  <li><span class="must">配色与圆角</span>：沿用 003 的视觉规范（见 §3），同一文档内保持一致，不要临时换色。</li>
+  <li><span class="must">图文一致</span>：用 <code>&lt;figure class="figure"&gt;</code> 包裹，配 <code>&lt;figcaption&gt;</code> 编号说明；
+      章节正文提到的状态/字段必须在图中有对应元素，图号按文档内顺序连续。</li>
+  <li><span class="must">XML 合法</span>：文本中的 <code>&amp;</code> / <code>&lt;</code> / <code>&gt;</code> 必须转义为
+      <code>&amp;amp;</code> / <code>&amp;lt;</code> / <code>&amp;gt;</code>；属性值必须加引号且标签闭合；
+      提交前按 §4 用 <code>xml.etree.ElementTree</code> 校验。</li>
+  <li><span class="must">脚本生成</span>：优先用脚本生成 SVG 再嵌入 HTML，不要手工维护大量坐标；
+      脚本放在项目内 <code>TMP/</code>（已 gitignore）。</li>
 </ol>
 
-<h2>3. CSS 字体要求</h2>
+<h2>3. 视觉规范（与 003 一致）</h2>
 
-<pre><code>code, pre {
-  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo,
-               "Sarasa Mono SC", "Noto Sans Mono CJK SC", "SimSun", monospace;
-  font-variant-ligatures: none;
+<table>
+  <thead><tr><th style="width:22%">用途</th><th style="width:28%">类 / 取值</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>边框 / 卡片</td><td><code>.box</code>：<code>#fff</code> / <code>#c8d1da</code> / 1.2</td><td>窗口、卡片、输入框的默认描边。</td></tr>
+    <tr><td>浅底 / 选中</td><td><code>.soft</code> <code>#f6f8fa</code>；<code>.accent</code> <code>#e8f1fd</code></td><td>标题栏、导航栏底色；选中项底色。</td></tr>
+    <tr><td>主文字</td><td><code>.svg-t</code> <code>#24292f</code></td><td>标题、正文、字段名。</td></tr>
+    <tr><td>次文字</td><td><code>.svg-m</code> <code>#6e7781</code></td><td>时间、摘要、辅助说明。</td></tr>
+    <tr><td>主色 / 成功</td><td><code>.svg-blue</code> <code>#0969da</code>；<code>.svg-green</code> <code>#1a7f37</code></td><td>主按钮、选中项；在线状态。</td></tr>
+    <tr><td>消息气泡</td><td><code>.bubble-in</code> 白底 <code>#d8dee4</code>；<code>.bubble-out</code> <code>#dcf0ff</code> / <code>#b9d9f5</code></td><td>对方左对齐、自己右对齐。</td></tr>
+    <tr><td>强调 / 分割</td><td>危险 <code>#f04438</code>；浅分割线 <code>#e6e9ec</code></td><td>未读徽标、关闭按钮；列表分隔。</td></tr>
+    <tr><td>圆角</td><td>窗口 10；卡片 / 按钮 6~8；标签 / 徽标 12~18</td><td>用 <code>rx</code> 表达，避免直角方块。</td></tr>
+  </tbody>
+</table>
+
+<pre><code>svg.wire {
+  display: block; max-width: 100%; height: auto;
+  background: #fff; border: 1px solid var(--border);
+  border-radius: 8px;
+  font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Hiragino Sans GB", sans-serif;
 }
-pre { white-space: pre; }
-pre.wireframe {
-  font-family: Consolas, "Courier New", "Sarasa Mono SC",
-               "Noto Sans Mono CJK SC", "SimSun", monospace;
-  font-variant-ligatures: none;
-  white-space: pre;
-  tab-size: 1;
-}</code></pre>
+.svg-t { fill: #24292f; }   .svg-m { fill: #6e7781; }
+.svg-blue { fill: #0969da; } .svg-green { fill: #1a7f37; }
+.box { fill: #fff; stroke: #c8d1da; stroke-width: 1.2; }
+.soft { fill: #f6f8fa; }    .accent { fill: #e8f1fd; }
+.bubble-in { fill: #fff; stroke: #d8dee4; stroke-width: 1; }
+.bubble-out { fill: #dcf0ff; stroke: #b9d9f5; stroke-width: 1; }</code></pre>
 
-<h2>4. 生成脚本的 helper 模式</h2>
+<h2>4. XML 合法性校验</h2>
 
-<p>脚本放在项目内 <code>TMP/</code>（已 gitignore）。核心 helper 如下；由于框内全是 ASCII，<code>pad</code> 的显示宽度计算退化为字符数，但仍保留 <code>wcswidth</code> 以便将来扩展。</p>
+<p>脚本与输出放在项目内 <code>TMP/</code>。下面的片段逐个解析 HTML 中的 SVG 块；解析失败会抛出 <code>ParseError</code>：</p>
+
+<pre><code>import re
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+for name in ("001-mvp-design.html", "002-wireframe-guidelines.html",
+             "003-svg-wireframe-demo.html", "004-fullwidth-wireframe-demo.html"):
+    text = Path("docs", name).read_text(encoding="utf-8")
+    svgs = re.findall(r"&lt;svg\b.*?&lt;/svg&gt;", text, re.S)
+    for i, s in enumerate(svgs, 1):
+        ET.fromstring(s)                     # 不合法即抛 ParseError
+        assert "viewBox=" in s and 'class="wire"' in s
+    print(name, len(svgs))</code></pre>
+
+<h2>5. 回退方案：纯文本 ASCII</h2>
+
+<p>
+  <strong>回退条件：</strong>需要在纯文本环境（终端、diff、无 SVG 渲染器）查看，或 SVG 生成/维护成本不可接受时，
+  可退回纯文本 ASCII 线框图。此时 AGENTS.md 中对 ASCII 线框图的要求仍然适用。
+</p>
+
+<ol>
+  <li><span class="must">纯 ASCII</span>：框内内容（边框、标签、箭头）只用 ASCII：边框 <code>+---+</code> / <code>|</code>，箭头 <code>|</code> / <code>^</code> / <code>v</code>。</li>
+  <li><span class="must">英文标签</span>：框内用英文（如 <code>Chats</code>、<code>Next &gt;</code>）；中文解释写在框外正文。</li>
+  <li><span class="must">等宽字体</span>：使用 <code>&lt;pre class="wireframe"&gt;</code>，字体栈含 CJK 等宽字体，并设 <code>font-variant-ligatures: none</code>、<code>white-space: pre</code>、<code>tab-size: 1</code>。</li>
+  <li><span class="must">脚本生成 + 双重校验</span>：不要手写对齐空格；用 <code>wcwidth.wcswidth</code> 检查每行显示宽度一致且无非 ASCII 字符，替换进 HTML 后再逐字核对。</li>
+</ol>
 
 <pre><code>from wcwidth import wcswidth
 
-def w(s):            return wcswidth(s)
-def pad(s, n):       return s + " " * max(0, n - w(s))
-def rule(width):     return "-" * width
-
+def w(s):        return wcswidth(s)
+def pad(s, n):   return s + " " * max(0, n - w(s))
 def sbox(lines, inner):
     out = ["+" + "-" * inner + "+"]
-    for ln in lines:
-        out.append("|" + pad(ln, inner) + "|")
-    out.append("+" + "-" * inner + "+")
-    return out
+    out += ["|" + pad(ln, inner) + "|" for ln in lines]
+    return out + ["+" + "-" * inner + "+"]</code></pre>
 
-def bubble(text, width, indent=0):
-    inner = width - 2
-    rows = ["| " + pad(t, inner - 2) + " |" for t in text]
-    b = ["+" + "-" * inner + "+"] + rows + ["+" + "-" * inner + "+"]
-    return [" " * indent + x for x in b]
-
-def grid(cols, widths, sep="|"):
-    n = max(len(c) for c in cols)
-    cols = [c + [""] * (n - len(c)) for c in cols]
-    out = ["+" + "+".join("-" * x for x in widths) + "+"]
-    for i in range(n):
-        out.append(sep + sep.join(pad(c, wd) for c, wd in zip(cols, widths)) + sep)
-    out.append("+" + "+".join("-" * x for x in widths) + "+")
-    return out</code></pre>
-
-<h2>5. 新增或修改线框图的流程</h2>
+<h2>6. 新增或修改线框图的流程</h2>
 
 <ol>
-  <li>在生成脚本里新增或修改一个返回「字符串行列表」的函数，用上面的 helper 组装，不要手写对齐空格。</li>
-  <li>运行脚本，确认 stderr 无 <code>OVERFLOW</code> 告警。</li>
-  <li>校验每个线框图块：所有行的 <code>wcswidth</code> 一致、非 ASCII 字符数为 0。</li>
-  <li>用替换脚本按块序号写回 HTML，给每个块加 <code>class="wireframe"</code>。</li>
-  <li>替换后再跑一次校验：HTML 中的块与生成结果逐字一致，文档中不再残留旧框线字符。</li>
+  <li>判断是否需要 SVG：默认需要；仅在 §5 回退条件下才用 ASCII。</li>
+  <li>SVG：在 <code>TMP/</code> 的生成脚本中按 §3 规范组装元素，插入 <code>&lt;figure&gt;</code> 与连续编号的 <code>&lt;figcaption&gt;</code>。</li>
+  <li>按 §4 校验所有 SVG 的 XML 合法性、<code>viewBox</code> 与 <code>class="wire"</code>。</li>
+  <li>核对章节正文、AC 表与图的一致性：图中出现的状态（忙碌、未读、空状态、主题、托盘等）必须与正文描述一致。</li>
+  <li>ASCII 回退：按 §5 用脚本生成并以 <code>wcswidth</code> 双重校验。</li>
 </ol>
 
-<h2>6. 验收清单</h2>
+<h2>7. 验收清单</h2>
 
 <table>
   <thead><tr><th style="width:12%">#</th><th>检查项</th></tr></thead>
   <tbody>
-    <tr><td>1</td><td>框内全部为 ASCII：非 ASCII 字符数为 0</td></tr>
-    <tr><td>2</td><td>每张图内所有行的显示宽度一致（允许托盘图因右侧框较短而有两种宽度）</td></tr>
-    <tr><td>3</td><td>生成时无溢出告警</td></tr>
-    <tr><td>4</td><td>HTML 中代码块使用等宽字体栈，含 CJK 等宽字体</td></tr>
-    <tr><td>5</td><td>线框图块带 <code>class="wireframe"</code>，禁用连字与换行</td></tr>
-    <tr><td>6</td><td>文档内容与生成结果逐字一致，无残留旧框线字符</td></tr>
+    <tr><td>1</td><td>每张 SVG 带 <code>class="wire"</code> 与 <code>viewBox</code>，用 <code>&lt;figure&gt;</code> + <code>&lt;figcaption&gt;</code> 包裹</td></tr>
+    <tr><td>2</td><td>字体栈含 CJK，框内标签为中文，配色 / 圆角符合 §3</td></tr>
+    <tr><td>3</td><td>所有 SVG 通过 <code>xml.etree.ElementTree</code> 解析，无未转义的 <code>&amp;</code> / <code>&lt;</code> / <code>&gt;</code></td></tr>
+    <tr><td>4</td><td>图号在文档内连续；正文、AC 表与图中状态一致；无残留旧 ASCII 框线</td></tr>
+    <tr><td>5</td><td>003 / 004 对照稿保留；004 全角方案被否决的结论仍在 §1 留档</td></tr>
+    <tr><td>6</td><td>若走 ASCII 回退：框内非 ASCII 字符数为 0，每行 <code>wcswidth</code> 一致，无溢出告警</td></tr>
   </tbody>
 </table>
 
 <footer>
-  White Sail · 002 ASCII 线框图绘制规范 · 2026-12-03 · 本规范由 AGENTS.md 引用，修改需同步更新。
+  White Sail · 002 线框图绘制规范 · 2026-12-03 · 本规范由 AGENTS.md 引用，修改需同步更新。
 </footer>
 
 </div>
