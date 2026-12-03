@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -128,10 +129,8 @@ func initialState(settings domain.Settings, version string) view.State {
 		Version:              version,
 		APIID:                strconv.FormatInt(settings.APIID, 10),
 		APIHash:              maskSecret(settings.APIHash),
-		ProxyType:            settings.ProxyType,
-		ProxyAddr:            settings.ProxyAddr,
-		// 代理用户名也是敏感信息，只把脱敏值放进视图快照；密码绝不进入 State。
-		ProxyUser: maskSecret(settings.ProxyUser),
+		ProxyEnabled:         settings.ProxyEnabled,
+		Proxies:              proxyRows(settings),
 	}
 	if settings.Theme == string(view.ThemeDark) {
 		s.Theme = view.ThemeDark
@@ -230,16 +229,20 @@ func (a *App) ensureClient() (telegram.Client, error) {
 		return nil, err
 	}
 	// 显式代理 > 环境变量 > 直连，由 telegram 包按 Proxy.Type 选择 resolver。
+	proxy := telegram.ProxyOptions{Type: "none"}
+	if entry, ok := selectedProxy(settings); ok {
+		proxy = telegram.ProxyOptions{
+			Type: entry.Type,
+			Addr: net.JoinHostPort(entry.Addr, entry.Port),
+			User: entry.User,
+			Pass: entry.Pass,
+		}
+	}
 	opts := telegram.Options{
 		AppID:   int(settings.APIID),
 		AppHash: settings.APIHash,
 		DataDir: a.dataDir,
-		Proxy: telegram.ProxyOptions{
-			Type: settings.ProxyType,
-			Addr: settings.ProxyAddr,
-			User: settings.ProxyUser,
-			Pass: settings.ProxyPass,
-		},
+		Proxy:   proxy,
 	}
 	attrs := append([]any{"action", "app.ensureClient", "resolver", proxyResolverLabel(settings)},
 		proxyLogAttrs(settings)...)

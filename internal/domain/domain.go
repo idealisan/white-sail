@@ -52,15 +52,24 @@ type Message struct {
 	Status   MessageStatus
 }
 
+// ProxyEntry 是一个用户自备的代理条目。Pass 属于敏感信息，禁止写入日志与视图状态。
+type ProxyEntry struct {
+	ID       string
+	Type     string // socks5 | http
+	Addr     string
+	Port     string
+	User     string
+	Pass     string
+	Selected bool
+}
+
 // Settings 用户设置，全部持久化到 SQLite 的 state 表，不生成配置文件。
-// ProxyType 取 none / socks5 / http；ProxyUser / ProxyPass 属于敏感信息，禁止写入日志。
+// ProxyEnabled 是总开关，同一时间只使用 ProxyList 中被选中的那一条。
 type Settings struct {
 	Theme                string
 	NotificationsEnabled bool
 	APIID                int64
 	APIHash              string
-	ProxyType            string
-	ProxyAddr            string
-	ProxyUser            string
-	ProxyPass            string
+	ProxyEnabled         bool
+	ProxyList            []ProxyEntry
 }

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -63,8 +64,11 @@ func TestLogsDoNotLeakCredentials(t *testing.T) {
 	secretProxyPass := "SECRET_PROXY_PASS_SHOULD_NOT_APPEAR_IN_LOG"
 	if err := s.SaveSettings(domain.Settings{
 		APIID: secretID, APIHash: secretHash,
-		ProxyType: "socks5", ProxyAddr: "127.0.0.1:10808",
-		ProxyUser: secretProxyUser, ProxyPass: secretProxyPass,
+		ProxyEnabled: true,
+		ProxyList: []domain.ProxyEntry{{
+			ID: "p1", Type: "socks5", Addr: "127.0.0.1", Port: "10808",
+			User: secretProxyUser, Pass: secretProxyPass, Selected: true,
+		}},
 	}); err != nil {
 		t.Fatalf("保存设置失败: %v", err)
 	}
@@ -125,6 +129,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 		NotificationsEnabled: false,
 		APIID:                123456,
 		APIHash:              "0123456789abcdef",
+		ProxyList:            []domain.ProxyEntry{},
 	}
 	if err := s.SaveSettings(want); err != nil {
 		t.Fatalf("保存设置失败: %v", err)
@@ -133,7 +138,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("重新读取设置失败: %v", err)
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("设置往返不一致: got %+v, want %+v", got, want)
 	}
 	if err := s.Close(); err != nil {
@@ -150,7 +155,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("重新打开后读取设置失败: %v", err)
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("重新打开后设置不一致: got %+v, want %+v", got, want)
 	}
 }
@@ -158,12 +163,11 @@ func TestSettingsRoundTrip(t *testing.T) {
 func TestProxySettingsRoundTrip(t *testing.T) {
 	s, path := openTestStore(t)
 
-	// 缺失代理键时给默认值。
 	got, err := s.Settings()
 	if err != nil {
 		t.Fatalf("读取默认代理设置失败: %v", err)
 	}
-	if got.ProxyType != "none" || got.ProxyAddr != "" || got.ProxyUser != "" || got.ProxyPass != "" {
+	if got.ProxyEnabled || len(got.ProxyList) != 0 {
 		t.Fatalf("默认代理设置不符合预期: %+v", got)
 	}
 
@@ -172,10 +176,11 @@ func TestProxySettingsRoundTrip(t *testing.T) {
 		NotificationsEnabled: true,
 		APIID:                42,
 		APIHash:              "hash",
-		ProxyType:            "socks5",
-		ProxyAddr:            "127.0.0.1:10808",
-		ProxyUser:            "proxy-user",
-		ProxyPass:            "proxy-password",
+		ProxyEnabled:         true,
+		ProxyList: []domain.ProxyEntry{
+			{ID: "p1", Type: "socks5", Addr: "127.0.0.1", Port: "10808", User: "u1", Pass: "secret1", Selected: true},
+			{ID: "p2", Type: "http", Addr: "proxy.example.com", Port: "8080", Selected: false},
+		},
 	}
 	if err := s.SaveSettings(want); err != nil {
 		t.Fatalf("保存代理设置失败: %v", err)
@@ -184,14 +189,13 @@ func TestProxySettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取代理设置失败: %v", err)
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("代理设置往返不一致: got %+v, want %+v", got, want)
 	}
 	if err := s.Close(); err != nil {
 		t.Fatalf("关闭数据库失败: %v", err)
 	}
 
-	// 重开数据库验证代理设置已持久化到 state 表。
 	s2, err := Open(path)
 	if err != nil {
 		t.Fatalf("重新打开数据库失败: %v", err)
@@ -201,16 +205,15 @@ func TestProxySettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("重新打开后读取代理设置失败: %v", err)
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("重新打开后代理设置不一致: got %+v, want %+v", got, want)
 	}
 
-	// 切回 http 代理并清空凭据，确认 upsert 生效。
 	updated := want
-	updated.ProxyType = "http"
-	updated.ProxyAddr = "127.0.0.1:8080"
-	updated.ProxyUser = ""
-	updated.ProxyPass = ""
+	updated.ProxyEnabled = false
+	updated.ProxyList = updated.ProxyList[:1]
+	updated.ProxyList[0].Selected = false
+	updated.ProxyList[0].Pass = ""
 	if err := s2.SaveSettings(updated); err != nil {
 		t.Fatalf("更新代理设置失败: %v", err)
 	}
@@ -218,7 +221,7 @@ func TestProxySettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("更新后读取代理设置失败: %v", err)
 	}
-	if got != updated {
+	if !reflect.DeepEqual(got, updated) {
 		t.Fatalf("代理设置更新不一致: got %+v, want %+v", got, updated)
 	}
 }

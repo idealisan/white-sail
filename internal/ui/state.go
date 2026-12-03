@@ -18,6 +18,8 @@ type (
 	Account         = view.Account
 	ChatRow         = view.ChatRow
 	MessageRow      = view.MessageRow
+	ProxyRow        = view.ProxyRow
+	ProxyEdit       = view.ProxyEdit
 	State           = view.State
 	EventHandler    = view.EventHandler
 	Callbacks       = view.Callbacks

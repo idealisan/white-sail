@@ -2,6 +2,7 @@ package tui
 
 import (
 	"bytes"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -89,7 +90,7 @@ func TestMainSelectSendFilterSearch(t *testing.T) {
 	var gotFilter view.ChatFilter
 	h := view.Callbacks{
 		OnSelectChatFn: func(id int64) { selected = id },
-		OnSendTextFn: func(id int64, text string) { sentChat, sentText = id, text },
+		OnSendTextFn:   func(id int64, text string) { sentChat, sentText = id, text },
 		OnSearchFn:     func(q string) { gotQuery = q },
 		OnFilterFn:     func(f view.ChatFilter) { gotFilter = f },
 	}
@@ -133,47 +134,201 @@ func TestMainSelectSendFilterSearch(t *testing.T) {
 	}
 }
 
-func TestSettingsProxyPasswordNotLogged(t *testing.T) {
-	var gotType, gotAddr, gotUser, gotPass string
+// pushState 模拟 app 把新快照投递到 TUI 事件循环。
+func pushState(m *Model, mutate func(*view.State)) {
+	next := m.state
+	mutate(&next)
+	m.Update(stateMsg{state: next})
+}
+
+func TestProxyOpenFromFirstScreens(t *testing.T) {
+	opened := 0
+	h := view.Callbacks{OnProxyOpenFn: func() { opened++ }}
+	m := New(view.State{Screen: view.ScreenCredentials}, h)
+
+	send(m, runes("G"))
+	if opened != 1 {
+		t.Fatalf("首屏 G 应打开代理面板，回调次数=%d", opened)
+	}
+	pushState(m, func(state *view.State) { state.ProxyPanel = true })
+	if !strings.Contains(m.View(), "网络代理") {
+		t.Fatal("G 后应渲染独立代理面板")
+	}
+
+	m.Update(stateMsg{state: view.State{Screen: view.ScreenLogin, LoginStep: view.LoginPhone}})
+	send(m, runes("g"))
+	if opened != 2 {
+		t.Fatalf("登录页 G 应打开代理面板，回调次数=%d", opened)
+	}
+
+	m.Update(stateMsg{state: view.State{Screen: view.ScreenSettings}})
+	send(m, runes("G"))
+	if opened != 3 {
+		t.Fatalf("设置页 G 应打开代理面板，回调次数=%d", opened)
+	}
+}
+
+func TestProxyPanelSelectAndEdit(t *testing.T) {
+	var events []string
 	h := view.Callbacks{
-		OnProxyChangedFn: func(typ, addr, user, pass string) {
-			gotType, gotAddr, gotUser, gotPass = typ, addr, user, pass
+		OnProxySelectedFn: func(id string) { events = append(events, "selected:"+id) },
+		OnEditProxyFn:     func(id string) { events = append(events, "edit:"+id) },
+	}
+	rows := []view.ProxyRow{
+		{ID: "p1", Addr: "127.0.0.1", Port: "1080", Selected: true},
+		{ID: "p2", Addr: "10.0.0.1", Port: "8080"},
+	}
+	state := view.State{Screen: view.ScreenSettings, ProxyPanel: true, Proxies: rows}
+	m := New(state, h)
+	m.Update(stateMsg{state: state})
+	m.focusActive()
+
+	list := m.View()
+	for _, part := range []string{"(x) 127.0.0.1:1080", "( ) 10.0.0.1:8080"} {
+		if !strings.Contains(list, part) {
+			t.Fatalf("代理列表缺少单选摘要 %q", part)
+		}
+	}
+
+	send(m, special(tea.KeyDown), special(tea.KeyEnter))
+	if got := strings.Join(events, ","); got != "selected:p2,edit:p2" {
+		t.Fatalf("单项选择/编辑回调错误: %q", got)
+	}
+
+	pushState(m, func(state *view.State) {
+		state.ProxyEditing = &view.ProxyEdit{ID: "p2", Type: "http", Addr: "10.0.0.1", Port: "8080", User: "alice"}
+	})
+	if !m.proxyEdit || m.proxyEditID != "p2" || m.proxyType != 1 {
+		t.Fatalf("编辑态不同步: edit=%v id=%q type=%d", m.proxyEdit, m.proxyEditID, m.proxyType)
+	}
+	if m.proxyAddr.Value() != "10.0.0.1" || m.proxyPort.Value() != "8080" || m.proxyUser.Value() != "alice" {
+		t.Fatal("编辑表单未载入草稿")
+	}
+	if m.proxyPass.Value() != "" {
+		t.Fatal("编辑已有代理不应回填密码")
+	}
+	if !strings.Contains(m.View(), "http") {
+		t.Fatal("编辑表单应展示当前代理类型")
+	}
+}
+
+func TestProxyEditSaveKeepsPasswordOutOfStateAndLogs(t *testing.T) {
+	type savedProxy struct{ id, proxyType, addr, port, user, pass string }
+	var saved savedProxy
+	h := view.Callbacks{
+		OnSaveProxyFn: func(id, proxyType, addr, port, user, pass string) {
+			saved = savedProxy{id: id, proxyType: proxyType, addr: addr, port: port, user: user, pass: pass}
 		},
 	}
-	m := New(view.State{Screen: view.ScreenSettings}, h)
+	state := view.State{
+		Screen:       view.ScreenCredentials,
+		ProxyPanel:   true,
+		ProxyEditing: &view.ProxyEdit{Type: "socks5", IsNew: true},
+	}
+	m := New(state, h)
+	m.Update(stateMsg{state: state})
+	m.focusActive()
 
 	var buf bytes.Buffer
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(old) })
 
-	m.settingIndex = 0
-	send(m, special(tea.KeyRight)) // none -> socks5
-	m.settingIndex = 1
-	m.focusActive()
-	send(m, runes("127.0.0.1:1080"))
-	m.settingIndex = 2
-	m.focusActive()
-	send(m, runes("proxy-user"))
-	m.settingIndex = 3
-	m.focusActive()
-	send(m, runes("super-secret-pass"))
+	send(m, special(tea.KeyRight)) // socks5 -> http
+	send(m, special(tea.KeyTab), runes("10.0.0.9"))
+	send(m, special(tea.KeyTab), runes("3128"))
+	send(m, special(tea.KeyTab), runes("dave-jk")) // 含 d/j/k：输入框内不应被快捷键吞掉
+	send(m, special(tea.KeyTab), runes("super-secret-pass"))
 	send(m, special(tea.KeyEnter))
 
-	if gotType != "socks5" || gotAddr != "127.0.0.1:1080" || gotUser != "proxy-user" {
-		t.Fatalf("代理回调错误: type=%q addr=%q user=%q", gotType, gotAddr, gotUser)
+	want := savedProxy{id: "", proxyType: "http", addr: "10.0.0.9", port: "3128", user: "dave-jk", pass: "super-secret-pass"}
+	if saved != want {
+		t.Fatalf("保存回调错误: got=%+v want=%+v", saved, want)
 	}
-	if gotPass != "super-secret-pass" {
-		t.Fatalf("代理密码应来自本地草稿: %q", gotPass)
+	if strings.Contains(fmt.Sprintf("%+v", m.state), "super-secret-pass") {
+		t.Fatal("代理密码不应进入 view.State")
 	}
 	if strings.Contains(buf.String(), "super-secret-pass") {
 		t.Fatal("代理密码不应写入日志")
 	}
-	if strings.Contains(m.state.ProxyType, "super-secret-pass") || strings.Contains(m.state.ProxyUser, "super-secret-pass") {
-		t.Fatal("代理密码不应进入 view.State")
-	}
 	if m.proxyPass.EchoMode != 1 { // textinput.EchoPassword
 		t.Fatal("代理密码输入应使用掩码")
+	}
+	if m.proxyPass.Value() != "" {
+		t.Fatal("保存后应清空本地密码草稿")
+	}
+}
+
+func TestProxyEditCancelAndDelete(t *testing.T) {
+	closed := 0
+	cancelled := 0
+	saved := false
+	var deleted string
+	h := view.Callbacks{
+		OnProxyCloseFn:      func() { closed++ },
+		OnProxyCancelEditFn: func() { cancelled++ },
+		OnSaveProxyFn:       func(string, string, string, string, string, string) { saved = true },
+		OnDeleteProxyFn:     func(id string) { deleted = id },
+	}
+	state := view.State{
+		Screen:       view.ScreenSettings,
+		ProxyPanel:   true,
+		ProxyEditing: &view.ProxyEdit{ID: "p1", Type: "socks5", Addr: "1.2.3.4", Port: "1080"},
+	}
+	m := New(state, h)
+	m.Update(stateMsg{state: state})
+	m.focusActive()
+
+	send(m, special(tea.KeyTab), special(tea.KeyTab), special(tea.KeyTab), special(tea.KeyTab), runes("draft-pass"))
+	send(m, special(tea.KeyEsc))
+	if cancelled != 1 || closed != 0 || saved {
+		t.Fatalf("Esc 应取消编辑并返回列表而非关闭面板或保存: cancel=%d close=%d save=%v",
+			cancelled, closed, saved)
+	}
+	if m.proxyEdit || m.proxyEditID != "" || m.proxyPass.Value() != "" {
+		t.Fatal("取消后应退出编辑态并丢弃密码草稿")
+	}
+
+	// 重新进入编辑后，类型行聚焦时 D 删除当前条目。
+	m.Update(stateMsg{state: view.State{Screen: view.ScreenSettings, ProxyPanel: true}})
+	m.Update(stateMsg{state: state})
+	send(m, runes("d"))
+	if deleted != "p1" {
+		t.Fatalf("删除回调错误: id=%q", deleted)
+	}
+}
+
+func TestSettingsEmbedsProxySummary(t *testing.T) {
+	state := view.State{
+		Screen:       view.ScreenSettings,
+		ProxyEnabled: true,
+		Proxies: []view.ProxyRow{
+			{ID: "p1", Addr: "127.0.0.1", Port: "1080", Selected: true},
+			{ID: "p2", Addr: "10.0.0.1", Port: "8080"},
+		},
+	}
+	m := New(state, view.Callbacks{})
+	m.Update(stateMsg{state: state})
+	out := m.View()
+	for _, part := range []string{"网络代理: on", "(x) 127.0.0.1:1080", "( ) 10.0.0.1:8080"} {
+		if !strings.Contains(out, part) {
+			t.Fatalf("设置页缺少内嵌代理摘要 %q", part)
+		}
+	}
+}
+
+func TestSettingsProxySwitch(t *testing.T) {
+	var enabledCalls []bool
+	h := view.Callbacks{OnProxyEnabledFn: func(enabled bool) { enabledCalls = append(enabledCalls, enabled) }}
+	state := view.State{Screen: view.ScreenSettings, ProxyEnabled: false}
+	m := New(state, h)
+	m.Update(stateMsg{state: state})
+
+	send(m, special(tea.KeyRight))
+	pushState(m, func(state *view.State) { state.ProxyEnabled = true })
+	send(m, special(tea.KeyLeft))
+	if len(enabledCalls) != 2 || !enabledCalls[0] || enabledCalls[1] {
+		t.Fatalf("设置页总开关回调错误: %v", enabledCalls)
 	}
 }
 

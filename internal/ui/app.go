@@ -23,8 +23,10 @@ type drafts struct {
 	message        string
 
 	// 代理输入草稿：密码只在这里，绝不写入 State 或日志。
-	proxyType, proxyAddr, proxyUser, proxyPass string
-	proxyIndex                                 int // ui.Segmented 需要 *int
+	proxyEnabledIndex                          int // 0 = off, 1 = on
+	proxyTypeIndex                             int // 0 = socks5, 1 = http
+	proxyAddr, proxyPort, proxyUser, proxyPass string
+	proxyEditingKey                            string // 避免每次 SetState 覆盖正在输入的内容
 }
 
 // App 持有一个 State 快照与事件处理器，并把 view 暴露给 mygo 窗口。
@@ -44,8 +46,7 @@ func New(state State, handler EventHandler) *App {
 		handler = Callbacks{}
 	}
 	a := &App{state: state, handler: handler}
-	a.d.proxyType, a.d.proxyAddr, a.d.proxyUser = state.ProxyType, state.ProxyAddr, state.ProxyUser
-	a.d.proxyIndex = proxyTypeIndex(state.ProxyType)
+	a.syncProxyDraft(state)
 	slog.Info("ui app created", "screen", state.Screen, "theme", state.Theme)
 	return a
 }
@@ -66,11 +67,41 @@ func (a *App) BindWindow(w *mygo.Window) {
 // State 返回当前状态快照的拷贝。
 func (a *App) State() State { return a.state }
 
+// syncProxyDraft 在面板刚打开或切换编辑条目时填入草稿，不覆盖正在输入的内容。
+func (a *App) syncProxyDraft(s State) {
+	if s.ProxyEnabled {
+		a.d.proxyEnabledIndex = 1
+	} else {
+		a.d.proxyEnabledIndex = 0
+	}
+	if s.ProxyEditing == nil {
+		a.d.proxyEditingKey = ""
+		return
+	}
+	editingKey := s.ProxyEditing.ID
+	if s.ProxyEditing.IsNew {
+		editingKey = "new"
+	}
+	if editingKey == a.d.proxyEditingKey {
+		return
+	}
+	a.d.proxyEditingKey = editingKey
+	a.d.proxyTypeIndex = 0
+	if s.ProxyEditing.Type == "http" {
+		a.d.proxyTypeIndex = 1
+	}
+	a.d.proxyAddr = s.ProxyEditing.Addr
+	a.d.proxyPort = s.ProxyEditing.Port
+	a.d.proxyUser = s.ProxyEditing.User
+	a.d.proxyPass = ""
+}
+
 // SetState 用新快照替换当前状态并请求重绘。可从任意 goroutine 调用。
 func (a *App) SetState(s State) {
 	apply := func() {
 		a.logTransition(a.state, s)
 		a.state = s
+		a.syncProxyDraft(s)
 	}
 	if a.win != nil {
 		a.win.Update(apply)
@@ -88,6 +119,7 @@ func (a *App) Update(fn func(*State)) {
 		old := a.state
 		fn(&a.state)
 		a.logTransition(old, a.state)
+		a.syncProxyDraft(a.state)
 	}
 	if a.win != nil {
 		a.win.Update(apply)
@@ -125,6 +157,10 @@ func (a *App) view(c *ui.Context) {
 		c.SetTheme(ui.LightTheme())
 	}
 	t := c.Theme()
+	if a.state.ProxyPanel {
+		a.proxyPanel(c)
+		return
+	}
 	ui.Column(c).Fill().Background(t.Background).Children(func() {
 		switch a.state.Screen {
 		case ScreenCredentials:

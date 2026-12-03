@@ -427,18 +427,21 @@ func TestProxySettingsFromStoreToStateAndOptions(t *testing.T) {
 	st := newFakeStore()
 	st.settings = domain.Settings{
 		APIID: 1, APIHash: "0123456789abcdef",
-		ProxyType: "socks5", ProxyAddr: "127.0.0.1:10808",
-		ProxyUser: "proxyuser", ProxyPass: "secretpass",
+		ProxyEnabled: true,
+		ProxyList: []domain.ProxyEntry{{
+			ID: "p1", Type: "socks5", Addr: "127.0.0.1", Port: "10808",
+			User: "proxyuser", Pass: "secretpass", Selected: true,
+		}},
 	}
 	c := &fakeClient{}
 	a := newTestApp(t, st, c)
 
 	s := a.State()
-	if s.ProxyType != "socks5" || s.ProxyAddr != "127.0.0.1:10808" {
-		t.Fatalf("初始 State 代理字段错误: type=%q addr=%q", s.ProxyType, s.ProxyAddr)
+	if !s.ProxyEnabled || len(s.Proxies) != 1 {
+		t.Fatalf("初始 State 代理字段错误: %+v", s.Proxies)
 	}
-	if s.ProxyUser != maskSecret("proxyuser") {
-		t.Fatalf("代理用户名必须脱敏: %q", s.ProxyUser)
+	if s.Proxies[0].Addr != "127.0.0.1" || s.Proxies[0].Port != "10808" || !s.Proxies[0].Selected {
+		t.Fatalf("代理摘要错误: %+v", s.Proxies[0])
 	}
 	if strings.Contains(fmt.Sprint(s), "secretpass") {
 		t.Fatal("代理密码泄漏到 view.State")
@@ -450,57 +453,79 @@ func TestProxySettingsFromStoreToStateAndOptions(t *testing.T) {
 	proxy := c.options().Proxy
 	if proxy.Type != "socks5" || proxy.Addr != "127.0.0.1:10808" ||
 		proxy.User != "proxyuser" || proxy.Pass != "secretpass" {
-		t.Fatalf("代理未传给 telegram.Options: %+v", proxy)
+		t.Fatalf("选中的代理未传给 telegram.Options: %+v", proxy)
 	}
 }
 
-func TestProxyChangedPersistsAndMasks(t *testing.T) {
+func TestProxySavePersistsAndMasks(t *testing.T) {
 	st := newFakeStore()
 	st.settings = domain.Settings{APIID: 1, APIHash: "0123456789abcdef"}
 	a := newTestApp(t, st, &fakeClient{})
 
-	a.OnProxyChanged("http", "127.0.0.1:7890", "alice", "s3cr3t")
+	a.OnProxyEnabled(true)
+	a.OnSaveProxy("", "http", "127.0.0.1", "7890", "alice", "s3cr3t")
 	got, err := st.Settings()
 	if err != nil {
 		t.Fatalf("Settings: %v", err)
 	}
-	if got.ProxyType != "http" || got.ProxyAddr != "127.0.0.1:7890" ||
-		got.ProxyUser != "alice" || got.ProxyPass != "s3cr3t" {
-		t.Fatalf("代理设置未持久化: %+v", got)
+	if !got.ProxyEnabled || len(got.ProxyList) != 1 {
+		t.Fatalf("代理未持久化: %+v", got)
+	}
+	entry := got.ProxyList[0]
+	if entry.Type != "http" || entry.Addr != "127.0.0.1" || entry.Port != "7890" ||
+		entry.User != "alice" || entry.Pass != "s3cr3t" || !entry.Selected {
+		t.Fatalf("代理条目错误: %+v", entry)
 	}
 	s := a.State()
-	if s.ProxyType != "http" || s.ProxyAddr != "127.0.0.1:7890" ||
-		s.ProxyUser != maskSecret("alice") {
-		t.Fatalf("代理 State 未刷新或未脱敏: type=%q addr=%q user=%q",
-			s.ProxyType, s.ProxyAddr, s.ProxyUser)
+	if len(s.Proxies) != 1 || s.Proxies[0].Addr != "127.0.0.1" || s.Proxies[0].Port != "7890" {
+		t.Fatalf("代理 State 未刷新: %+v", s.Proxies)
 	}
 	if strings.Contains(fmt.Sprint(s), "s3cr3t") {
 		t.Fatal("代理密码泄漏到 view.State")
 	}
-	if !strings.Contains(s.Error, "重启") {
-		t.Fatalf("应提示重启生效: %q", s.Error)
-	}
 
-	a.OnProxyChanged("none", "127.0.0.1:7890", "alice", "s3cr3t")
+	a.OnProxyEnabled(false)
 	got, _ = st.Settings()
-	if got.ProxyType != "none" || got.ProxyAddr != "" || got.ProxyUser != "" || got.ProxyPass != "" {
-		t.Fatalf("关闭代理时应清除代理字段: %+v", got)
+	if got.ProxyEnabled || len(got.ProxyList) != 1 {
+		t.Fatalf("关闭总开关不应删除列表: %+v", got)
 	}
 }
 
-func TestProxyChangedRejectsMissingAddr(t *testing.T) {
+func TestProxySaveRejectsInvalidPort(t *testing.T) {
 	st := newFakeStore()
 	a := newTestApp(t, st, &fakeClient{})
-	a.OnProxyChanged("socks5", "", "user", "pass")
+	a.OnSaveProxy("", "socks5", "127.0.0.1", "", "user", "pass")
 	got, err := st.Settings()
 	if err != nil {
 		t.Fatalf("Settings: %v", err)
 	}
-	if got.ProxyType != "" || got.ProxyAddr != "" {
+	if len(got.ProxyList) != 0 {
 		t.Fatalf("无效代理不应落库: %+v", got)
 	}
-	if !strings.Contains(a.State().Error, "代理地址") {
-		t.Fatalf("应提示代理地址缺失: %q", a.State().Error)
+	if !strings.Contains(a.State().Error, "端口") {
+		t.Fatalf("应提示端口错误: %q", a.State().Error)
+	}
+}
+
+func TestProxySelectAndDelete(t *testing.T) {
+	st := newFakeStore()
+	st.settings = domain.Settings{
+		ProxyEnabled: true,
+		ProxyList: []domain.ProxyEntry{
+			{ID: "p1", Type: "socks5", Addr: "127.0.0.1", Port: "10808", Selected: true},
+			{ID: "p2", Type: "http", Addr: "proxy.example.com", Port: "8080"},
+		},
+	}
+	a := newTestApp(t, st, &fakeClient{})
+	a.OnProxySelected("p2")
+	got, _ := st.Settings()
+	if !got.ProxyList[1].Selected || got.ProxyList[0].Selected {
+		t.Fatalf("单选切换失败: %+v", got.ProxyList)
+	}
+	a.OnDeleteProxy("p2")
+	got, _ = st.Settings()
+	if len(got.ProxyList) != 1 || !got.ProxyList[0].Selected {
+		t.Fatalf("删除后应自动选中剩余条目: %+v", got.ProxyList)
 	}
 }
 

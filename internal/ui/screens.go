@@ -34,6 +34,7 @@ func (a *App) credentials(c *ui.Context) {
 			}
 
 			ui.Row(c).Justify(ui.End).Gap(10).Margin(16, 0, 0, 0).Children(func() {
+				a.proxyButton(c)
 				if ui.Button(c, "取消").Disabled(a.state.Busy).Clicked() {
 					logAction("credentials_cancel")
 					a.handler.OnCancelCredentials()
@@ -98,6 +99,7 @@ func (a *App) login(c *ui.Context) {
 			}
 
 			ui.Row(c).Justify(ui.End).Gap(10).Margin(16, 0, 0, 0).Children(func() {
+				a.proxyButton(c)
 				if ui.Button(c, "返回").Disabled(a.state.Busy).Clicked() {
 					logAction("login_back", "step", a.state.LoginStep)
 					a.handler.OnLoginBack()

@@ -6,6 +6,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -24,13 +25,10 @@ const (
 	keyNotifications     = "notifications_enabled"
 	keyAPIID             = "api_id"
 	keyAPIHash           = "api_hash"
-	keyProxyType         = "proxy_type"
-	keyProxyAddr         = "proxy_addr"
-	keyProxyUser         = "proxy_user"
-	keyProxyPass         = "proxy_pass"
+	keyProxyEnabled      = "proxy_enabled"
+	keyProxyList         = "proxy_list"
 	defaultTheme         = "light"
-	defaultProxyType     = "none"
-	settingsKeyCount     = 8
+	settingsKeyCount     = 6
 	defaultPageSize      = 20
 	defaultBusyTimeoutMS = 5000
 )
@@ -175,7 +173,7 @@ func (s *sqliteStore) Settings() (settings domain.Settings, err error) {
 	settings = domain.Settings{
 		Theme:                defaultTheme,
 		NotificationsEnabled: true,
-		ProxyType:            defaultProxyType,
+		ProxyList:            []domain.ProxyEntry{},
 	}
 	rows, err := s.db.Query(`SELECT key, value FROM state`)
 	if err != nil {
@@ -206,14 +204,21 @@ func (s *sqliteStore) Settings() (settings domain.Settings, err error) {
 			settings.APIID = id
 		case keyAPIHash:
 			settings.APIHash = value
-		case keyProxyType:
-			settings.ProxyType = value
-		case keyProxyAddr:
-			settings.ProxyAddr = value
-		case keyProxyUser:
-			settings.ProxyUser = value
-		case keyProxyPass:
-			settings.ProxyPass = value
+		case keyProxyEnabled:
+			enabled, parseErr := strconv.ParseBool(value)
+			if parseErr != nil {
+				return settings, logError(actionSettings, "解析代理开关失败", parseErr, "key", key)
+			}
+			settings.ProxyEnabled = enabled
+		case keyProxyList:
+			var list []domain.ProxyEntry
+			if parseErr := json.Unmarshal([]byte(value), &list); parseErr != nil {
+				return settings, logError(actionSettings, "解析代理列表失败", parseErr, "key", key)
+			}
+			if list == nil {
+				list = []domain.ProxyEntry{}
+			}
+			settings.ProxyList = list
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -243,15 +248,17 @@ func (s *sqliteStore) SaveSettings(settings domain.Settings) (err error) {
 		return logError(actionSaveSettings, "准备保存设置语句失败", err)
 	}
 	defer stmt.Close()
+	proxyJSON, err := json.Marshal(settings.ProxyList)
+	if err != nil {
+		return logError(actionSaveSettings, "序列化代理列表失败", err)
+	}
 	entries := [][2]string{
 		{keyTheme, settings.Theme},
 		{keyNotifications, strconv.FormatBool(settings.NotificationsEnabled)},
 		{keyAPIID, strconv.FormatInt(settings.APIID, 10)},
 		{keyAPIHash, settings.APIHash},
-		{keyProxyType, settings.ProxyType},
-		{keyProxyAddr, settings.ProxyAddr},
-		{keyProxyUser, settings.ProxyUser},
-		{keyProxyPass, settings.ProxyPass},
+		{keyProxyEnabled, strconv.FormatBool(settings.ProxyEnabled)},
+		{keyProxyList, string(proxyJSON)},
 	}
 	for _, entry := range entries {
 		if _, err := stmt.Exec(entry[0], entry[1]); err != nil {

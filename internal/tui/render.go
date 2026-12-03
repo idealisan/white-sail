@@ -76,7 +76,7 @@ func (m *Model) renderHeader() string {
 	case view.ConnectionOffline:
 		connStyle = connStyle.Foreground(p.error)
 	}
-	parts := []string{title, connStyle.Render("["+connText+"]")}
+	parts := []string{title, connStyle.Render("[" + connText + "]")}
 	if m.accountLabel() != "" {
 		parts = append(parts, lipgloss.NewStyle().Foreground(p.muted).Render(m.accountLabel()))
 	}
@@ -105,19 +105,28 @@ func (m *Model) accountLabel() string {
 }
 
 func (m *Model) renderFooter() string {
+	if m.state.ProxyPanel {
+		if m.proxyEdit {
+			return m.proxyEditFooter()
+		}
+		return "↑↓ 选择  Enter 编辑  A 添加  ←→ 开关  Esc 关闭"
+	}
 	switch m.state.Screen {
 	case view.ScreenCredentials:
 		return "Tab 切换字段  Enter 提交  Esc 取消  Ctrl+C 退出"
 	case view.ScreenLogin:
 		return "Enter 提交  Esc 返回  Ctrl+C 退出"
 	case view.ScreenSettings:
-		return "Tab/↑↓ 选择  ←→ 代理类型  Enter 应用  T 主题  N 通知  C 凭据  X 退出登录  Esc 返回"
+		return "←→ 代理开关  G 代理设置  T 主题  N 通知  C 凭据  X 退出登录  Esc 返回"
 	default:
 		return "Tab 切换栏  ↑↓ 选择  Enter 确认  / 搜索  1/2/3 过滤  Ctrl+P 更早  Ctrl+C 退出"
 	}
 }
 
 func (m *Model) renderBody() string {
+	if m.state.ProxyPanel {
+		return m.renderProxyPanel()
+	}
 	switch m.state.Screen {
 	case view.ScreenCredentials:
 		return m.renderCredentials()
@@ -156,6 +165,7 @@ func (m *Model) renderCredentials() string {
 		hint,
 		"",
 		lipgloss.NewStyle().Foreground(p.muted).Render("凭据只保存在本地 SQLite，不会上传（AC-11）"),
+		lipgloss.NewStyle().Foreground(p.accent).Render("G 网络代理（可选）"),
 	)
 }
 
@@ -194,6 +204,7 @@ func (m *Model) renderLogin() string {
 		"",
 		input,
 		extra,
+		lipgloss.NewStyle().Foreground(p.accent).Render("G 网络代理（可选）"),
 	)
 }
 
@@ -301,13 +312,6 @@ func (m *Model) renderMessages() string {
 
 func (m *Model) renderSettings() string {
 	p := m.colors()
-	label := func(index int, text string) string {
-		prefix := "  "
-		if m.settingIndex == index && m.focus == focusSettings {
-			prefix = "> "
-		}
-		return prefix + text
-	}
 	theme := "浅色"
 	if m.state.Theme == view.ThemeDark {
 		theme = "深色"
@@ -316,22 +320,78 @@ func (m *Model) renderSettings() string {
 	if m.state.NotificationsEnabled {
 		notif = "开启"
 	}
+	proxyEnabled := "off"
+	if m.state.ProxyEnabled {
+		proxyEnabled = "on"
+	}
 	lines := []string{
 		lipgloss.NewStyle().Bold(true).Foreground(p.accent).Render("设置"),
 		"",
-		label(0, "代理类型: "+proxyTypes[m.proxyType]+"   (← → 切换)"),
-		label(1, m.proxyAddr.View()),
-		label(2, m.proxyUser.View()),
-		label(3, m.proxyPass.View()),
-		"",
 		"主题: " + theme + "  [T]    通知: " + notif + "  [N]",
-		"修改凭据 [C]    退出登录 [X]    返回 [Esc]",
+		"网络代理: " + proxyEnabled + "  [← →]  配置 [G]",
 	}
-	if m.proxyHint != "" {
-		lines = append(lines, lipgloss.NewStyle().Foreground(p.muted).
-			Render("已保存代理用户: "+m.proxyHint+"（如需修改请重新输入）"))
+	if len(m.state.Proxies) == 0 {
+		lines = append(lines, "  暂无代理配置")
 	}
+	for _, row := range m.state.Proxies {
+		mark := "( )"
+		if row.Selected {
+			mark = "(x)"
+		}
+		lines = append(lines, "  "+mark+" "+row.Addr+":"+row.Port)
+	}
+	lines = append(lines, "", "修改凭据 [C]    退出登录 [X]    返回 [Esc]")
 	return strings.Join(lines, "\n")
+}
+
+// proxyEditFooter 只显示当前编辑表单实际可用的操作。
+func (m *Model) proxyEditFooter() string {
+	if m.proxyEditID != "" {
+		return "Tab 切换字段  ←→ 类型  Enter 保存  D 删除  Esc 取消"
+	}
+	return "Tab 切换字段  ←→ 类型  Enter 保存  Esc 取消"
+}
+
+// renderProxyPanel 渲染登录前 / 登录后共用的独立代理面板。
+func (m *Model) renderProxyPanel() string {
+	p := m.colors()
+	title := lipgloss.NewStyle().Bold(true).Foreground(p.accent).Render("网络代理")
+	if m.proxyEdit {
+		typeLabel := proxyTypes[m.proxyType]
+		lines := []string{
+			title,
+			"",
+			"类型: " + typeLabel + "   (← → 切换)",
+			m.proxyAddr.View(),
+			m.proxyPort.View(),
+			m.proxyUser.View(),
+			m.proxyPass.View(),
+			"",
+			m.proxyEditFooter(),
+		}
+		return m.renderCard(lines...)
+	}
+	enabled := "off"
+	if m.state.ProxyEnabled {
+		enabled = "on"
+	}
+	lines := []string{title, "", "使用代理: " + enabled + "   (← → 切换)", ""}
+	if len(m.state.Proxies) == 0 {
+		lines = append(lines, "  暂无代理配置")
+	}
+	for i, row := range m.state.Proxies {
+		mark := "( )"
+		if row.Selected {
+			mark = "(x)"
+		}
+		line := "  " + mark + " " + row.Addr + ":" + row.Port
+		if i == m.proxyCursor {
+			line = lipgloss.NewStyle().Foreground(p.accent).Render(line)
+		}
+		lines = append(lines, line)
+	}
+	lines = append(lines, "", "Enter 编辑   A 添加   Esc 关闭")
+	return m.renderCard(lines...)
 }
 
 func truncate(s string, width int) string {

@@ -101,6 +101,24 @@ type MessageRow struct {
 	DateLabel string
 }
 
+// ProxyRow 是代理列表中的一行：只展示选中状态与 IP:端口摘要。
+type ProxyRow struct {
+	ID       string
+	Addr     string
+	Port     string
+	Selected bool
+}
+
+// ProxyEdit 是代理编辑表单的草稿。Pass 永不放入 State，由视图本地草稿持有。
+type ProxyEdit struct {
+	ID    string
+	Type  string // socks5 | http
+	Addr  string
+	Port  string
+	User  string
+	IsNew bool
+}
+
 // State 是视图渲染所需的全部应用状态快照。此类型不含任何客户端引用，
 // 由 app 层从领域状态与 SQLite 缓存组装后传给 Renderer.SetState。
 type State struct {
@@ -131,11 +149,11 @@ type State struct {
 	NotificationsEnabled bool
 	Version              string
 
-	// 代理展示字段。ProxyPass 绝不放入 State：密码只存在于视图本地草稿，
-	// 避免渲染与日志泄漏（AC-22）。
-	ProxyType string // "none" | "socks5" | "http"
-	ProxyAddr string // host:port
-	ProxyUser string // 代理用户名
+	// 代理展示字段。密码绝不进入 State，只在视图本地草稿中存在（AC-22）。
+	ProxyEnabled bool
+	Proxies      []ProxyRow
+	ProxyEditing *ProxyEdit
+	ProxyPanel   bool // 是否显示独立代理面板（登录前 / 登录后共用）
 }
 
 // EventHandler 接收视图抛出的用户意图。上层 app 实现此接口，
@@ -157,8 +175,16 @@ type EventHandler interface {
 	OnEditCredentials()
 	OnLogout()
 	OnNavigate(screen Screen)
-	// OnProxyChanged 的 pass 来自视图本地草稿，上层应写入 SQLite 且绝不入日志。
-	OnProxyChanged(proxyType, addr, user, pass string)
+	OnProxyOpen()
+	OnProxyEnabled(enabled bool)
+	OnProxySelected(id string)
+	OnAddProxy()
+	OnEditProxy(id string)
+	OnDeleteProxy(id string)
+	OnProxyClose()
+	OnProxyCancelEdit()
+	// OnSaveProxy 的 pass 来自视图本地草稿，上层应写入 SQLite 且绝不入日志。
+	OnSaveProxy(id, proxyType, addr, port, user, pass string)
 }
 
 // Callbacks 是 EventHandler 的函数字段适配器：未设置的字段被忽略，
@@ -180,7 +206,15 @@ type Callbacks struct {
 	OnEditCredentialsFn      func()
 	OnLogoutFn               func()
 	OnNavigateFn             func(screen Screen)
-	OnProxyChangedFn         func(proxyType, addr, user, pass string)
+	OnProxyOpenFn            func()
+	OnProxyEnabledFn         func(enabled bool)
+	OnProxySelectedFn        func(id string)
+	OnAddProxyFn             func()
+	OnEditProxyFn            func(id string)
+	OnDeleteProxyFn          func(id string)
+	OnProxyCloseFn           func()
+	OnProxyCancelEditFn      func()
+	OnSaveProxyFn            func(id, proxyType, addr, port, user, pass string)
 }
 
 func (c Callbacks) OnSubmitCredentials(apiID, apiHash string) {
@@ -263,8 +297,48 @@ func (c Callbacks) OnNavigate(screen Screen) {
 		c.OnNavigateFn(screen)
 	}
 }
-func (c Callbacks) OnProxyChanged(proxyType, addr, user, pass string) {
-	if c.OnProxyChangedFn != nil {
-		c.OnProxyChangedFn(proxyType, addr, user, pass)
+func (c Callbacks) OnProxyOpen() {
+	if c.OnProxyOpenFn != nil {
+		c.OnProxyOpenFn()
+	}
+}
+func (c Callbacks) OnProxyEnabled(enabled bool) {
+	if c.OnProxyEnabledFn != nil {
+		c.OnProxyEnabledFn(enabled)
+	}
+}
+func (c Callbacks) OnProxySelected(id string) {
+	if c.OnProxySelectedFn != nil {
+		c.OnProxySelectedFn(id)
+	}
+}
+func (c Callbacks) OnAddProxy() {
+	if c.OnAddProxyFn != nil {
+		c.OnAddProxyFn()
+	}
+}
+func (c Callbacks) OnEditProxy(id string) {
+	if c.OnEditProxyFn != nil {
+		c.OnEditProxyFn(id)
+	}
+}
+func (c Callbacks) OnDeleteProxy(id string) {
+	if c.OnDeleteProxyFn != nil {
+		c.OnDeleteProxyFn(id)
+	}
+}
+func (c Callbacks) OnProxyClose() {
+	if c.OnProxyCloseFn != nil {
+		c.OnProxyCloseFn()
+	}
+}
+func (c Callbacks) OnProxyCancelEdit() {
+	if c.OnProxyCancelEditFn != nil {
+		c.OnProxyCancelEditFn()
+	}
+}
+func (c Callbacks) OnSaveProxy(id, proxyType, addr, port, user, pass string) {
+	if c.OnSaveProxyFn != nil {
+		c.OnSaveProxyFn(id, proxyType, addr, port, user, pass)
 	}
 }

@@ -29,7 +29,7 @@ const (
 	stateBufSize  = 128
 )
 
-var proxyTypes = []string{"none", "socks5", "http"}
+var proxyTypes = []string{"socks5", "http"}
 
 // stateMsg 是从外部 goroutine 投递到事件循环的状态更新。
 type stateMsg struct{ state view.State }
@@ -68,7 +68,6 @@ type Model struct {
 	focus        focusArea
 	chatCursor   int
 	filter       view.ChatFilter
-	settingIndex int
 	credField    int
 	searchActive bool
 	localError   string
@@ -82,13 +81,18 @@ type Model struct {
 	message  textinput.Model
 
 	proxyAddr textinput.Model
+	proxyPort textinput.Model
 	proxyUser textinput.Model
 	proxyPass textinput.Model
 	proxyType int
 
-	// state.APIHash / state.ProxyUser 是脱敏值，只作为占位提示，绝不当作草稿值回填。
-	hashHint  string
-	proxyHint string
+	proxyEdit    bool
+	proxyCursor  int
+	proxyEditID  string
+	proxyLastKey string // 避免状态刷新覆盖正在编辑的条目
+
+	// state.APIHash 是脱敏值，只作为占位提示，绝不当作草稿值回填。
+	hashHint string
 
 	messages viewport.Model
 }
@@ -113,19 +117,18 @@ func New(state view.State, handler view.EventHandler) *Model {
 		password:  newInput("密码: ", "两步验证密码"),
 		search:    newInput("搜索: ", "输入关键词过滤会话"),
 		message:   newInput("消息: ", "输入文本，回车发送"),
-		proxyAddr: newInput("地址: ", "host:port"),
+		proxyAddr: newInput("地址: ", "127.0.0.1"),
+		proxyPort: newInput("端口: ", "10808"),
 		proxyUser: newInput("用户: ", "代理用户名（可选）"),
 		proxyPass: newInput("密码: ", "代理密码（可选）"),
 		hashHint:  state.APIHash,
-		proxyHint: state.ProxyUser,
 		messages:  viewport.New(defaultWidth, defaultHeight),
 	}
 	m.apiHash.EchoMode = textinput.EchoPassword
 	m.password.EchoMode = textinput.EchoPassword
 	m.proxyPass.EchoMode = textinput.EchoPassword
 	m.apiID.SetValue(state.APIID)
-	m.proxyAddr.SetValue(state.ProxyAddr)
-	m.proxyType = proxyTypeIndex(state.ProxyType)
+	m.proxyType = 0
 
 	slog.Info("tui model created", "action", "tui.New", "screen", state.Screen,
 		"login_step", state.LoginStep)
@@ -217,11 +220,27 @@ func (m *Model) blurAll() {
 func (m *Model) allInputs() []*textinput.Model {
 	return []*textinput.Model{
 		&m.apiID, &m.apiHash, &m.phone, &m.code, &m.password,
-		&m.search, &m.message, &m.proxyAddr, &m.proxyUser, &m.proxyPass,
+		&m.search, &m.message, &m.proxyAddr, &m.proxyPort, &m.proxyUser, &m.proxyPass,
 	}
 }
 
 func (m *Model) activeInput() *textinput.Model {
+	if m.state.ProxyPanel {
+		if !m.proxyEdit {
+			return nil
+		}
+		switch m.proxyCursor {
+		case 1:
+			return &m.proxyAddr
+		case 2:
+			return &m.proxyPort
+		case 3:
+			return &m.proxyUser
+		case 4:
+			return &m.proxyPass
+		}
+		return nil
+	}
 	switch m.state.Screen {
 	case view.ScreenCredentials:
 		if m.credField == 0 {
@@ -245,14 +264,7 @@ func (m *Model) activeInput() *textinput.Model {
 			return &m.search
 		}
 	case view.ScreenSettings:
-		switch m.settingIndex {
-		case 1:
-			return &m.proxyAddr
-		case 2:
-			return &m.proxyUser
-		case 3:
-			return &m.proxyPass
-		}
+		return nil
 	}
 	return nil
 }
@@ -302,8 +314,33 @@ func (m *Model) applyState(s view.State) tea.Cmd {
 	m.logTransition(old, s)
 	m.chatCursor = clamp(m.chatCursor, 0, max(0, len(s.Chats)-1))
 	m.rebuildMessages()
+	editKey := ""
+	if s.ProxyEditing != nil {
+		editKey = s.ProxyEditing.ID
+		if s.ProxyEditing.IsNew {
+			editKey = "new"
+		}
+	}
+	if editKey != m.proxyLastKey {
+		m.proxyLastKey = editKey
+		m.proxyCursor = 0
+		m.proxyEditID = ""
+		if s.ProxyEditing != nil {
+			m.proxyType = proxyTypeIndex(s.ProxyEditing.Type)
+			m.proxyEditID = s.ProxyEditing.ID
+			m.proxyAddr.SetValue(s.ProxyEditing.Addr)
+			m.proxyPort.SetValue(s.ProxyEditing.Port)
+			m.proxyUser.SetValue(s.ProxyEditing.User)
+			m.proxyPass.SetValue("")
+		}
+	}
+	// 编辑态以状态快照为准，草稿只在编辑条目变化时刷新。
+	m.proxyEdit = s.ProxyEditing != nil
+	if !m.proxyEdit {
+		m.proxyCursor = clamp(m.proxyCursor, 0, max(0, len(s.Proxies)-1))
+	}
 
-	if old.Screen != s.Screen || old.LoginStep != s.LoginStep {
+	if old.Screen != s.Screen || old.LoginStep != s.LoginStep || old.ProxyPanel != s.ProxyPanel {
 		m.localError = ""
 		return m.focusActive()
 	}
@@ -337,6 +374,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 	if m.closed.Load() {
 		return nil
 	}
+	if m.state.ProxyPanel {
+		return m.handleProxyKey(msg)
+	}
 	switch m.state.Screen {
 	case view.ScreenCredentials:
 		return m.handleCredentialsKey(msg)
@@ -369,6 +409,11 @@ func (m *Model) handleCredentialsKey(msg tea.KeyMsg) tea.Cmd {
 		slog.Info("tui credentials submitted", "action", "tui.credentials", "api_id_set", true)
 		m.handler.OnSubmitCredentials(apiID, apiHash)
 		return nil
+	case "g", "G":
+		slog.Info("tui proxy panel opened", "action", "tui.proxy")
+		m.handler.OnProxyOpen()
+		m.proxyCursor = 0
+		return m.focusActive()
 	case "esc":
 		slog.Info("tui credentials cancelled", "action", "tui.credentials")
 		m.handler.OnCancelCredentials()
@@ -379,6 +424,11 @@ func (m *Model) handleCredentialsKey(msg tea.KeyMsg) tea.Cmd {
 
 func (m *Model) handleLoginKey(msg tea.KeyMsg) tea.Cmd {
 	switch msg.String() {
+	case "g", "G":
+		slog.Info("tui proxy panel opened", "action", "tui.proxy")
+		m.handler.OnProxyOpen()
+		m.proxyCursor = 0
+		return m.focusActive()
 	case "esc":
 		slog.Info("tui login back", "action", "tui.login", "step", m.state.LoginStep)
 		m.handler.OnLoginBack()
@@ -522,30 +572,13 @@ func (m *Model) handleSettingsKey(msg tea.KeyMsg) tea.Cmd {
 		slog.Info("tui leave settings", "action", "tui.settings")
 		m.handler.OnNavigate(view.ScreenMain)
 		return nil
-	case "tab", "down", "j":
-		m.settingIndex = (m.settingIndex + 1) % 4
-		return m.focusActive()
-	case "up", "k":
-		m.settingIndex = (m.settingIndex + 3) % 4
+	case "g", "G", "a", "A":
+		slog.Info("tui proxy panel opened", "action", "tui.proxy")
+		m.handler.OnProxyOpen()
+		m.proxyCursor = 0
 		return m.focusActive()
 	case "left", "right", "h", "l":
-		if m.settingIndex == 0 {
-			delta := -1
-			if key == "right" || key == "l" {
-				delta = 1
-			}
-			m.proxyType = clamp(m.proxyType+delta, 0, len(proxyTypes)-1)
-			m.applyProxy()
-			return nil
-		}
-	case "enter":
-		if m.settingIndex == 0 {
-			m.applyProxy()
-			return nil
-		}
-		if in := m.activeInput(); in != nil {
-			m.applyProxy()
-		}
+		m.handler.OnProxyEnabled(!m.state.ProxyEnabled)
 		return nil
 	case "t", "T":
 		theme := view.ThemeLight
@@ -569,17 +602,92 @@ func (m *Model) handleSettingsKey(msg tea.KeyMsg) tea.Cmd {
 		m.handler.OnLogout()
 		return nil
 	}
+	return nil
+}
+
+// handleProxyKey 处理代理面板的列表 / 编辑两种模式。
+func (m *Model) handleProxyKey(msg tea.KeyMsg) tea.Cmd {
+	key := msg.String()
+	if key == "esc" {
+		if m.proxyEdit {
+			slog.Info("tui proxy edit cancelled", "action", "tui.proxy")
+			m.leaveProxyEdit()
+			m.handler.OnProxyCancelEdit()
+			return m.focusActive()
+		}
+		slog.Info("tui proxy panel closed", "action", "tui.proxy")
+		m.leaveProxyEdit()
+		m.handler.OnProxyClose()
+		return m.focusActive()
+	}
+	if !m.proxyEdit {
+		switch key {
+		case "up", "k":
+			m.proxyCursor = clamp(m.proxyCursor-1, 0, max(0, len(m.state.Proxies)-1))
+		case "down", "j":
+			m.proxyCursor = clamp(m.proxyCursor+1, 0, max(0, len(m.state.Proxies)-1))
+		case "left", "right", "h", "l":
+			m.handler.OnProxyEnabled(!m.state.ProxyEnabled)
+		case "a", "A", "enter":
+			if key == "enter" && len(m.state.Proxies) > 0 {
+				row := m.state.Proxies[m.proxyCursor]
+				m.proxyEditID = row.ID
+				m.handler.OnProxySelected(row.ID)
+				m.handler.OnEditProxy(row.ID)
+			} else {
+				m.proxyEditID = ""
+				m.handler.OnAddProxy()
+			}
+			m.proxyEdit = true
+			m.proxyCursor = 0
+			return m.focusActive()
+		}
+		return nil
+	}
+	switch key {
+	case "tab", "down":
+		m.proxyCursor = (m.proxyCursor + 1) % 5
+		return m.focusActive()
+	case "shift+tab", "up":
+		m.proxyCursor = (m.proxyCursor + 4) % 5
+		return m.focusActive()
+	case "left", "right":
+		// 只在类型行切换类型；输入框内保留方向键给 textinput 移动光标。
+		if m.proxyCursor == 0 {
+			delta := -1
+			if key == "right" {
+				delta = 1
+			}
+			m.proxyType = clamp(m.proxyType+delta, 0, len(proxyTypes)-1)
+			return nil
+		}
+	case "d", "D":
+		// 输入框内 d 是普通字符，只有类型行聚焦时才是删除快捷键。
+		if m.proxyCursor == 0 && m.proxyEditID != "" {
+			m.handler.OnDeleteProxy(m.proxyEditID)
+			m.leaveProxyEdit()
+			return m.focusActive()
+		}
+	case "enter":
+		m.saveProxy()
+		return m.focusActive()
+	}
 	return m.updateActiveKey(msg)
 }
 
-// applyProxy 只把本地草稿中的代理配置上抛；密码绝不进入 State 或日志。
-func (m *Model) applyProxy() {
-	typ := proxyTypes[m.proxyType]
-	pass := m.proxyPass.Value()
-	slog.Info("tui proxy changed", "action", "tui.settings", "proxy_type", typ,
-		"has_addr", m.proxyAddr.Value() != "", "has_user", m.proxyUser.Value() != "",
-		"has_pass", pass != "")
-	m.handler.OnProxyChanged(typ, m.proxyAddr.Value(), m.proxyUser.Value(), pass)
+// leaveProxyEdit 退出编辑态并丢弃本地密码草稿。
+func (m *Model) leaveProxyEdit() {
+	m.proxyEdit = false
+	m.proxyEditID = ""
+	m.proxyPass.SetValue("")
+}
+
+// saveProxy 把编辑草稿经回调交给 app，密码只走回调不入 State、不写日志。
+func (m *Model) saveProxy() {
+	slog.Info("tui proxy saved", "action", "tui.proxy", "proxy_type", proxyTypes[m.proxyType])
+	m.handler.OnSaveProxy(m.proxyEditID, proxyTypes[m.proxyType], m.proxyAddr.Value(),
+		m.proxyPort.Value(), m.proxyUser.Value(), m.proxyPass.Value())
+	m.leaveProxyEdit()
 }
 
 func (m *Model) updateActiveKey(msg tea.KeyMsg) tea.Cmd {

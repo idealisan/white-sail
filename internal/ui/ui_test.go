@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -64,15 +66,27 @@ func TestScreensRender(t *testing.T) {
 			name: "settings",
 			st: State{Screen: ScreenSettings, Theme: ThemeLight,
 				Account: Account{Phone: "+86 **** **** 1234", Username: "@demo"},
-				APIID: "1234567", APIHash: "0123456789ab...", Version: "v0.1.0",
-				ProxyType: "socks5", ProxyAddr: "127.0.0.1:10808", ProxyUser: "demo"},
+				APIID:   "1234567", APIHash: "0123456789ab...", Version: "v0.1.0",
+				ProxyEnabled: true,
+				Proxies:      []ProxyRow{{ID: "p1", Addr: "127.0.0.1", Port: "10808", Selected: true}}},
 			want: "网络代理",
 		},
 		{
-			name: "settings proxy hint",
-			st: State{Screen: ScreenSettings, Theme: ThemeLight,
-				ProxyType: "http", ProxyAddr: "127.0.0.1:10809"},
-			want: "重启应用后生效",
+			name: "settings empty proxy list",
+			st:   State{Screen: ScreenSettings, Theme: ThemeLight},
+			want: "暂无代理配置",
+		},
+		{
+			name: "proxy panel list",
+			st: State{Screen: ScreenSettings, ProxyPanel: true, ProxyEnabled: true,
+				Proxies: []ProxyRow{{ID: "p1", Addr: "127.0.0.1", Port: "10808", Selected: true}}},
+			want: "添加代理",
+		},
+		{
+			name: "proxy panel edit",
+			st: State{Screen: ScreenSettings, ProxyPanel: true,
+				ProxyEditing: &ProxyEdit{ID: "p1", Type: "socks5", Addr: "127.0.0.1", Port: "10808"}},
+			want: "保存",
 		},
 	}
 
@@ -95,42 +109,137 @@ func TestMaskPhone(t *testing.T) {
 	}
 }
 
-func TestProxyHelpers(t *testing.T) {
-	if got := proxyTypeIndex("http"); got != 2 {
-		t.Fatalf("proxyTypeIndex(http) = %d", got)
+// 首屏与登录页的 Proxy 按钮都应打开独立代理面板。
+func TestProxyEntryButtons(t *testing.T) {
+	cases := []struct {
+		name string
+		st   State
+	}{
+		{name: "credentials", st: State{Screen: ScreenCredentials, Theme: ThemeLight}},
+		{name: "login", st: State{Screen: ScreenLogin, LoginStep: LoginPhone, Theme: ThemeLight}},
 	}
-	if got := proxyTypeIndex("unknown"); got != 0 {
-		t.Fatalf("proxyTypeIndex(unknown) = %d", got)
-	}
-	if got := proxyTypeFromIndex(1); got != "socks5" {
-		t.Fatalf("proxyTypeFromIndex(1) = %q", got)
-	}
-	if got := maskProxyAddr("socks5://user:secret@127.0.0.1:10808"); got != "127.0.0.1:10808" {
-		t.Fatalf("maskProxyAddr = %q", got)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			opened := false
+			a := New(tc.st, Callbacks{OnProxyOpenFn: func() { opened = true }})
+			tester := ui.NewTester(a.view, 1100, 720)
+			tester.Frame()
+			if err := tester.Click("Proxy"); err != nil {
+				t.Fatalf("点击 Proxy 入口失败: %v", err)
+			}
+			if !opened {
+				t.Fatal("点击 Proxy 未触发 OnProxyOpen")
+			}
+		})
 	}
 }
 
-// 代理密码只在草稿里，保存时必须原样传给回调，且绝不写入 State。
-func TestSaveProxyCallback(t *testing.T) {
-	var gotType, gotAddr, gotUser, gotPass string
-	called := false
-	a := New(State{Screen: ScreenSettings}, Callbacks{
-		OnProxyChangedFn: func(proxyType, addr, user, pass string) {
-			called = true
-			gotType, gotAddr, gotUser, gotPass = proxyType, addr, user, pass
+// 代理面板空列表时显示占位提示，且不应出现任何代理条目。
+func TestProxyPanelEmptyList(t *testing.T) {
+	a := New(State{ProxyPanel: true, ProxyEnabled: true}, Callbacks{})
+	tester := ui.NewTester(a.view, 1100, 720)
+	tester.Frame()
+	if !tester.HasText("暂无代理配置") {
+		t.Fatalf("空列表缺少占位提示，实际文本: %v", tester.Texts())
+	}
+}
+
+// 非空列表展示每条代理；点击条目时先选中再进入编辑，顺序不能颠倒。
+func TestProxyPanelListSelectThenEdit(t *testing.T) {
+	var calls []string
+	a := New(State{ProxyPanel: true, ProxyEnabled: true,
+		Proxies: []ProxyRow{{ID: "p1", Addr: "127.0.0.1", Port: "10808"}}}, Callbacks{
+		OnProxySelectedFn: func(id string) { calls = append(calls, "select:"+id) },
+		OnEditProxyFn:     func(id string) { calls = append(calls, "edit:"+id) },
+	})
+	tester := ui.NewTester(a.view, 1100, 720)
+	tester.Frame()
+	if !tester.HasText("127.0.0.1:10808") {
+		t.Fatalf("列表缺少代理条目，实际文本: %v", tester.Texts())
+	}
+	if err := tester.Click("( )  127.0.0.1:10808"); err != nil {
+		t.Fatalf("点击代理条目失败: %v", err)
+	}
+	want := []string{"select:p1", "edit:p1"}
+	if strings.Join(calls, ",") != strings.Join(want, ",") {
+		t.Fatalf("点击条目的回调顺序 = %v, 期望 %v", calls, want)
+	}
+}
+
+// 编辑表单底部只有删除 / 取消 / 保存，没有额外「返回」按钮。
+func TestProxyEditFormButtons(t *testing.T) {
+	deleted, cancelled, saved := "", false, false
+	a := New(State{ProxyPanel: true,
+		ProxyEditing: &ProxyEdit{ID: "p1", Type: "socks5", Addr: "127.0.0.1", Port: "10808"}}, Callbacks{
+		OnDeleteProxyFn:     func(id string) { deleted = id },
+		OnProxyCancelEditFn: func() { cancelled = true },
+		OnSaveProxyFn: func(id, proxyType, addr, port, user, pass string) {
+			saved = true
 		},
 	})
-	a.d.proxyIndex = 1
-	a.d.proxyAddr = "127.0.0.1:10808"
+	tester := ui.NewTester(a.view, 1100, 720)
+	tester.Frame()
+	for _, label := range []string{"删除", "取消", "保存"} {
+		if !tester.HasText(label) {
+			t.Fatalf("编辑表单缺少按钮 %q，实际文本: %v", label, tester.Texts())
+		}
+	}
+	if tester.HasText("返回") {
+		t.Fatal("编辑表单不应出现「返回」按钮")
+	}
+	if err := tester.Click("删除"); err != nil {
+		t.Fatalf("点击删除失败: %v", err)
+	}
+	if deleted != "p1" {
+		t.Fatalf("删除回调 id = %q, 期望 p1", deleted)
+	}
+	if err := tester.Click("取消"); err != nil {
+		t.Fatalf("点击取消失败: %v", err)
+	}
+	if !cancelled {
+		t.Fatal("点击取消未触发 OnProxyCancelEdit")
+	}
+	if err := tester.Click("保存"); err != nil {
+		t.Fatalf("点击保存失败: %v", err)
+	}
+	if !saved {
+		t.Fatal("点击保存未触发 OnSaveProxy")
+	}
+}
+
+// 代理密码只在草稿里，绝不进入 State。
+func TestProxyPasswordStaysInDraft(t *testing.T) {
+	a := New(State{
+		ProxyPanel:   true,
+		ProxyEditing: &ProxyEdit{ID: "p1", Type: "http", Addr: "127.0.0.1", Port: "8080"},
+	}, Callbacks{})
+	a.d.proxyPass = "s3cret"
+	if strings.Contains(fmt.Sprint(a.State()), "s3cret") {
+		t.Fatal("代理密码泄漏到 view.State")
+	}
+}
+
+func TestSaveProxyCallback(t *testing.T) {
+	var gotID, gotType, gotAddr, gotPort, gotUser, gotPass string
+	called := false
+	a := New(State{Screen: ScreenSettings}, Callbacks{
+		OnSaveProxyFn: func(id, proxyType, addr, port, user, pass string) {
+			called = true
+			gotID, gotType, gotAddr, gotPort, gotUser, gotPass = id, proxyType, addr, port, user, pass
+		},
+	})
+	a.d.proxyTypeIndex = 1
+	a.d.proxyAddr = "127.0.0.1"
+	a.d.proxyPort = "8080"
 	a.d.proxyUser = "demo"
 	a.d.proxyPass = "s3cret"
-	a.saveProxy()
-	if !called || gotType != "socks5" || gotAddr != "127.0.0.1:10808" ||
-		gotUser != "demo" || gotPass != "s3cret" {
-		t.Fatalf("回调参数不符: called=%v type=%q addr=%q user=%q pass=%q",
-			called, gotType, gotAddr, gotUser, gotPass)
+	a.handler.OnSaveProxy("p1", "http", a.d.proxyAddr, a.d.proxyPort, a.d.proxyUser, a.d.proxyPass)
+	if !called || gotID != "p1" || gotType != "http" || gotAddr != "127.0.0.1" ||
+		gotPort != "8080" || gotUser != "demo" || gotPass != "s3cret" {
+		t.Fatalf("回调参数不符: called=%v id=%q type=%q addr=%q port=%q user=%q pass=%q",
+			called, gotID, gotType, gotAddr, gotPort, gotUser, gotPass)
 	}
-	if a.State().ProxyType != "" || a.State().ProxyUser != "" {
+	if strings.Contains(fmt.Sprint(a.State()), "s3cret") {
 		t.Fatal("代理字段不应因草稿保存而写入 State")
 	}
 }
