@@ -262,7 +262,7 @@ func connectionLabel(s ConnectionState) string {
 	}
 }
 
-// messages 渲染消息虚拟列表，向上滚动可加载更早消息（AC-04）。
+// messages 渲染消息虚拟列表；向上滚动到头部自动加载更早消息（AC-04）。
 func (a *App) messages(c *ui.Context) {
 	t := c.Theme()
 	a.messageList.Key = func(i int) any {
@@ -272,26 +272,34 @@ func (a *App) messages(c *ui.Context) {
 		return i
 	}
 	a.messageList.FollowEnd = true
-	ui.Column(c).Grow(1).Background(ui.RGBA(248, 249, 251, 1)).Children(func() {
-		if a.state.HasMoreMessages {
-			if ui.Button(c, "↑ 加载更早消息").Clicked() {
-				logAction("messages_load_earlier", "chat_id", a.state.SelectedChatID)
+
+	autoscroll := ui.List(c, &a.messageList, len(a.state.Messages), func(i int) {
+		if i >= len(a.state.Messages) {
+			return
+		}
+		msg := a.state.Messages[i]
+		if msg.DateLabel != "" {
+			ui.Row(c).Justify(ui.Center).Padding(8, 0, 4, 0).Children(func() {
+				ui.Text(c, msg.DateLabel).FontSize(11).TextColor(t.TextMuted)
+			})
+		}
+		a.messageBubble(c, msg)
+	}).Grow(1).Padding(10, 24).Gap(10)
+	autoscroll.TrackScroll(&a.messageScroll)
+	if a.state.HasMoreMessages {
+		if a.messageScroll.Y <= messageLoadEarlierDIPs {
+			if !a.loadEarlierArmed {
+				a.loadEarlierArmed = true
+				logAction("messages_load_earlier", "chat_id", a.state.SelectedChatID,
+					"scroll_y", a.messageScroll.Y)
 				a.handler.OnLoadEarlier(a.state.SelectedChatID)
 			}
+		} else {
+			a.loadEarlierArmed = false
 		}
-		ui.List(c, &a.messageList, len(a.state.Messages), func(i int) {
-			if i >= len(a.state.Messages) {
-				return
-			}
-			msg := a.state.Messages[i]
-			if msg.DateLabel != "" {
-				ui.Row(c).Justify(ui.Center).Padding(8, 0, 4, 0).Children(func() {
-					ui.Text(c, msg.DateLabel).FontSize(11).TextColor(t.TextMuted)
-				})
-			}
-			a.messageBubble(c, msg)
-		}).Grow(1).Padding(10, 24).Gap(10)
-	})
+	} else {
+		a.loadEarlierArmed = false
+	}
 }
 
 func (a *App) messageBubble(c *ui.Context, msg MessageRow) {

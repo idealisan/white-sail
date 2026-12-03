@@ -12,6 +12,9 @@ import (
 // 编译期确认 mygo 实现满足中立视图契约，TUI 实现也实现同一接口。
 var _ view.Renderer = (*App)(nil)
 
+// messageLoadEarlierDIPs 是消息列表顶部触发加载更早消息的距离。
+const messageLoadEarlierDIPs = 120
+
 // drafts 是视图本地的临时输入状态，不属于应用状态。把它们放在 App 而不是
 // State 里，可以让上层替换 State 快照时不丢失用户正在输入的内容。
 type drafts struct {
@@ -39,6 +42,11 @@ type App struct {
 	chatList    ui.ListState
 	contactList ui.ListState
 	messageList ui.ListState
+
+	// messageScroll 跟踪消息列表滚动位置，用于到顶自动加载更早消息。
+	messageScroll ui.ScrollState
+	// loadEarlierArmed 防止同一滚动位置每帧重复触发加载。
+	loadEarlierArmed bool
 }
 
 // New 创建 UI 控制器。handler 通常为上层 app 的实现，也可传 Callbacks。

@@ -85,15 +85,17 @@ func (a *App) proxyListView(c *ui.Context) {
 func proxyRow(c *ui.Context, proxyEntry ProxyRow, width float32, onClick func()) {
 	t := c.Theme()
 	mark := "( )"
-	background := ui.RGBA(246, 248, 250, 1)
+	background := t.Surface
+	textColor := t.Text
 	if proxyEntry.Selected {
 		mark = "(x)"
-		background = ui.RGBA(232, 241, 253, 1)
+		background = t.Accent
+		textColor = t.AccentText
 	}
 	box := ui.Box(c).Width(width).Padding(10, 12).Radius(8).
 		Cursor(ui.CursorPointer).Background(background)
 	box.Children(func() {
-		ui.Text(c, mark+"  "+proxyEntry.Addr+":"+proxyEntry.Port).FontSize(13).TextColor(t.Text)
+		ui.Text(c, mark+"  "+proxyEntry.Addr+":"+proxyEntry.Port).FontSize(13).TextColor(textColor)
 	})
 	if box.Clicked() {
 		onClick()
