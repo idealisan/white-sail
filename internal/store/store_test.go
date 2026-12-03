@@ -59,15 +59,23 @@ func TestLogsDoNotLeakCredentials(t *testing.T) {
 	defer s.Close()
 	secretID := int64(987654321012345)
 	secretHash := "SECRET_HASH_SHOULD_NOT_APPEAR_IN_LOG"
-	if err := s.SaveSettings(domain.Settings{APIID: secretID, APIHash: secretHash}); err != nil {
+	secretProxyUser := "SECRET_PROXY_USER_SHOULD_NOT_APPEAR_IN_LOG"
+	secretProxyPass := "SECRET_PROXY_PASS_SHOULD_NOT_APPEAR_IN_LOG"
+	if err := s.SaveSettings(domain.Settings{
+		APIID: secretID, APIHash: secretHash,
+		ProxyType: "socks5", ProxyAddr: "127.0.0.1:10808",
+		ProxyUser: secretProxyUser, ProxyPass: secretProxyPass,
+	}); err != nil {
 		t.Fatalf("保存设置失败: %v", err)
 	}
 	if _, err := s.Settings(); err != nil {
 		t.Fatalf("读取设置失败: %v", err)
 	}
 	output := buf.String()
-	if strings.Contains(output, secretHash) || strings.Contains(output, fmt.Sprint(secretID)) {
-		t.Fatalf("日志中泄露了凭据: %s", output)
+	for _, secret := range []string{secretHash, fmt.Sprint(secretID), secretProxyUser, secretProxyPass} {
+		if strings.Contains(output, secret) {
+			t.Fatalf("日志中泄露了凭据 %q: %s", secret, output)
+		}
 	}
 	if !strings.Contains(output, "duration_ms=") {
 		t.Fatalf("日志缺少耗时字段: %s", output)
@@ -144,6 +152,74 @@ func TestSettingsRoundTrip(t *testing.T) {
 	}
 	if got != want {
 		t.Fatalf("重新打开后设置不一致: got %+v, want %+v", got, want)
+	}
+}
+
+func TestProxySettingsRoundTrip(t *testing.T) {
+	s, path := openTestStore(t)
+
+	// 缺失代理键时给默认值。
+	got, err := s.Settings()
+	if err != nil {
+		t.Fatalf("读取默认代理设置失败: %v", err)
+	}
+	if got.ProxyType != "none" || got.ProxyAddr != "" || got.ProxyUser != "" || got.ProxyPass != "" {
+		t.Fatalf("默认代理设置不符合预期: %+v", got)
+	}
+
+	want := domain.Settings{
+		Theme:                "dark",
+		NotificationsEnabled: true,
+		APIID:                42,
+		APIHash:              "hash",
+		ProxyType:            "socks5",
+		ProxyAddr:            "127.0.0.1:10808",
+		ProxyUser:            "proxy-user",
+		ProxyPass:            "proxy-password",
+	}
+	if err := s.SaveSettings(want); err != nil {
+		t.Fatalf("保存代理设置失败: %v", err)
+	}
+	got, err = s.Settings()
+	if err != nil {
+		t.Fatalf("读取代理设置失败: %v", err)
+	}
+	if got != want {
+		t.Fatalf("代理设置往返不一致: got %+v, want %+v", got, want)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("关闭数据库失败: %v", err)
+	}
+
+	// 重开数据库验证代理设置已持久化到 state 表。
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatalf("重新打开数据库失败: %v", err)
+	}
+	defer s2.Close()
+	got, err = s2.Settings()
+	if err != nil {
+		t.Fatalf("重新打开后读取代理设置失败: %v", err)
+	}
+	if got != want {
+		t.Fatalf("重新打开后代理设置不一致: got %+v, want %+v", got, want)
+	}
+
+	// 切回 http 代理并清空凭据，确认 upsert 生效。
+	updated := want
+	updated.ProxyType = "http"
+	updated.ProxyAddr = "127.0.0.1:8080"
+	updated.ProxyUser = ""
+	updated.ProxyPass = ""
+	if err := s2.SaveSettings(updated); err != nil {
+		t.Fatalf("更新代理设置失败: %v", err)
+	}
+	got, err = s2.Settings()
+	if err != nil {
+		t.Fatalf("更新后读取代理设置失败: %v", err)
+	}
+	if got != updated {
+		t.Fatalf("代理设置更新不一致: got %+v, want %+v", got, updated)
 	}
 }
 

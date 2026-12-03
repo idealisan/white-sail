@@ -53,9 +53,14 @@ type Message struct {
 }
 
 // Settings 用户设置，全部持久化到 SQLite 的 state 表，不生成配置文件。
+// ProxyType 取 none / socks5 / http；ProxyUser / ProxyPass 属于敏感信息，禁止写入日志。
 type Settings struct {
 	Theme                string
 	NotificationsEnabled bool
 	APIID                int64
 	APIHash              string
+	ProxyType            string
+	ProxyAddr            string
+	ProxyUser            string
+	ProxyPass            string
 }

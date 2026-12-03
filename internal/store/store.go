@@ -24,7 +24,13 @@ const (
 	keyNotifications     = "notifications_enabled"
 	keyAPIID             = "api_id"
 	keyAPIHash           = "api_hash"
+	keyProxyType         = "proxy_type"
+	keyProxyAddr         = "proxy_addr"
+	keyProxyUser         = "proxy_user"
+	keyProxyPass         = "proxy_pass"
 	defaultTheme         = "light"
+	defaultProxyType     = "none"
+	settingsKeyCount     = 8
 	defaultPageSize      = 20
 	defaultBusyTimeoutMS = 5000
 )
@@ -166,7 +172,11 @@ func (s *sqliteStore) Settings() (settings domain.Settings, err error) {
 		slog.Default().Info("设置读取完成", "action", actionSettings,
 			"duration_ms", time.Since(start).Milliseconds(), "err", err)
 	}()
-	settings = domain.Settings{Theme: defaultTheme, NotificationsEnabled: true}
+	settings = domain.Settings{
+		Theme:                defaultTheme,
+		NotificationsEnabled: true,
+		ProxyType:            defaultProxyType,
+	}
 	rows, err := s.db.Query(`SELECT key, value FROM state`)
 	if err != nil {
 		return settings, logError(actionSettings, "读取设置失败", err)
@@ -196,6 +206,14 @@ func (s *sqliteStore) Settings() (settings domain.Settings, err error) {
 			settings.APIID = id
 		case keyAPIHash:
 			settings.APIHash = value
+		case keyProxyType:
+			settings.ProxyType = value
+		case keyProxyAddr:
+			settings.ProxyAddr = value
+		case keyProxyUser:
+			settings.ProxyUser = value
+		case keyProxyPass:
+			settings.ProxyPass = value
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -209,9 +227,9 @@ func (s *sqliteStore) Settings() (settings domain.Settings, err error) {
 func (s *sqliteStore) SaveSettings(settings domain.Settings) (err error) {
 	start := time.Now()
 	// 只记录键名与数量，绝不记录 api_id / api_hash 的值。
-	slog.Default().Debug("保存设置", "action", actionSaveSettings, "keys_count", 4)
+	slog.Default().Debug("保存设置", "action", actionSaveSettings, "keys_count", settingsKeyCount)
 	defer func() {
-		slog.Default().Info("设置保存完成", "action", actionSaveSettings, "keys_count", 4,
+		slog.Default().Info("设置保存完成", "action", actionSaveSettings, "keys_count", settingsKeyCount,
 			"duration_ms", time.Since(start).Milliseconds(), "err", err)
 	}()
 	tx, err := s.db.Begin()
@@ -230,6 +248,10 @@ func (s *sqliteStore) SaveSettings(settings domain.Settings) (err error) {
 		{keyNotifications, strconv.FormatBool(settings.NotificationsEnabled)},
 		{keyAPIID, strconv.FormatInt(settings.APIID, 10)},
 		{keyAPIHash, settings.APIHash},
+		{keyProxyType, settings.ProxyType},
+		{keyProxyAddr, settings.ProxyAddr},
+		{keyProxyUser, settings.ProxyUser},
+		{keyProxyPass, settings.ProxyPass},
 	}
 	for _, entry := range entries {
 		if _, err := stmt.Exec(entry[0], entry[1]); err != nil {
