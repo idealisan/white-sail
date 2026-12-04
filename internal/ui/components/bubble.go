@@ -1,0 +1,91 @@
+package components
+
+import (
+	"github.com/egoist/mygo/ui"
+)
+
+// Bubble 渲染真正的气泡区域（从 messageBubble 的气泡 Column 提炼，docs/019 §5-1）：
+// 气泡 + 尖角是同一条路径（BubbleShape），填充和描边各一次，边框沿尖角连续，
+// 不会断。outgoing 气泡右 padding 从 14 加到 34，给内部右下角的状态勾留出
+// 空间，避免遮挡正文；正文 13 DIP 可选中。
+func Bubble(c *ui.Context, p BubbleProps) {
+	t := c.Theme()
+	bubbleBackground := t.Surface
+	bubbleBorder := t.Border
+	if p.Outgoing {
+		if t.Dark {
+			bubbleBackground = ui.RGB(43, 82, 120)
+			bubbleBorder = ui.RGB(58, 104, 148)
+		} else {
+			bubbleBackground = ui.RGBA(220, 240, 255, 1)
+			bubbleBorder = ui.RGB(185, 217, 245)
+		}
+	}
+
+	padR := float32(14)
+	if p.Outgoing {
+		padR = 34
+	}
+	bubble := ui.Column(c).MaxWidth(460).Padding(9, padR, 9, 14).Radius(10)
+	bubble.Draw(func(painter *ui.Painter, r ui.Rect) {
+		shape := BubbleShape(r, 10, p.Outgoing)
+		painter.FillPath(shape, bubbleBackground)
+		painter.StrokePath(shape, 1, bubbleBorder)
+	})
+	bubble.Children(func() {
+		ui.Text(c, p.Text).FontSize(13).Selectable().TextColor(t.Text)
+		StatusTicks(c, StatusTicksProps{Outgoing: p.Outgoing, Status: p.Status, Dark: t.Dark})
+	})
+}
+
+// BubbleShape 生成“圆角矩形 + 指向头像的尖角”的单一路径（从 mainwindow.go 的
+// bubbleShape 原样提炼，docs/019 §5-1）。
+// 尖角在朝向头像的竖边上（outgoing 为右边，否则左边），其中心与头像
+// 中心平齐：头像 34×34 且顶部对齐（AlignItems Start），故尖角中心在
+// y+17。尖端水平伸出 tip（落在 10 DIP 头像间隔内，与头像留 4 DIP 缝隙），
+// 底边沿竖边高 2*half。路径整体闭合，FillPath 填充、StrokePath 描边后
+// 边框沿尖角连续不断。
+//
+// 注意：edge（尖角侧竖边）和 far（远侧竖边）必须同时随 outgoing 镜像。
+// 017 事故：此前只镜像了 edge，incoming 的顶边/底边/远侧竖边坐标仍按
+// 「尖角在右」计算，整条路径塌陷成左缘一条带+尖角，Fill/Stroke 只画出
+// 尖角三角、气泡主体完全透明（像素实测见 docs/017）。
+func BubbleShape(r ui.Rect, radius float32, outgoing bool) *ui.Path {
+	const (
+		tip  = 6 // 尖角伸出长度（行内 Gap 10，与头像留 4 DIP 缝隙）
+		half = 5 // 尖角底边半高（整高 10）
+	)
+	x, y, w, h := r.X, r.Y, r.W, r.H
+	edge, far := x+w, x // edge = 朝向头像的竖边，far = 远离头像的竖边
+	sign := float32(1)
+	if !outgoing {
+		edge, far = x, x+w
+		sign = -1
+	}
+	dir := float32(-1) // far 处圆角切线方向（far 在右侧时向左画）
+	if far == x {
+		dir = 1
+	}
+	startX := far + dir*radius
+	cy := y + 17 // 头像中心高度
+	// 气泡太矮时尖角底边压到下角，收敛到底边圆角之上。
+	baseLo, baseHi := cy-half, cy+half
+	if baseHi > y+h-radius {
+		baseHi = y + h - radius
+	}
+	path := new(ui.Path)
+	path.MoveTo(startX, y).
+		LineTo(edge-sign*radius, y)
+	path.QuadTo(edge, y, edge, y+radius).
+		LineTo(edge, baseLo).
+		LineTo(edge+sign*tip, cy). // 尖端，与头像中心平齐
+		LineTo(edge, baseHi).
+		LineTo(edge, y+h-radius)
+	path.QuadTo(edge, y+h, edge-sign*radius, y+h).
+		LineTo(startX, y+h)
+	path.QuadTo(far, y+h, far, y+h-radius).
+		LineTo(far, y+radius)
+	path.QuadTo(far, y, startX, y).
+		Close()
+	return path
+}
