@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>016 - 消息气泡形状规范（尖角与头像中心平齐）</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa; --accent:#0969da; --warn:#9a6700; --warn-bg:#fff8c5; --ok:#1a7f37; --ok-bg:#dafbe1; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 1rem 4rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:1000px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .3rem; font-size:1.9rem; }
+  header.doc-head .sub { color:var(--muted); }
+  h2 { margin-top:2.4rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.35rem; }
+  h3 { margin-top:1.6rem; font-size:1.1rem; }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code { font-size:.88em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.1em .35em; font-family:Consolas,"Courier New",monospace; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  figure { margin:1.2rem 0; border:1px solid var(--border); border-radius:8px; padding:1rem; background:#fbfcfd; }
+  figcaption { color:var(--muted); font-size:.86rem; margin-top:.5rem; }
+  svg.wire { width:100%; height:auto; display:block; }
+  .box { fill:#fff; stroke:#c8d1da; }
+  .bubble-in { fill:#fff; stroke:#b9c4cf; }
+  .bubble-out { fill:#dcf0ff; stroke:#b9d9f5; }
+  .avatar { fill:#4a90d9; }
+  .svg-t { fill:#1f2328; }
+  .svg-m { fill:#656d76; }
+  .center { stroke:#cf222e; stroke-width:1; stroke-dasharray:4 3; fill:none; }
+  .badge { display:inline-block; font-size:.78rem; padding:.05rem .45rem; border-radius:999px; background:var(--code-bg); border:1px solid var(--border); color:var(--muted); }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>016 — 消息气泡形状规范</h1>
+  <div class="sub">气泡 + 尖角为单一路径整体；尖角在朝向头像的竖边上，与头像中心平齐，水平指向头像</div>
+</header>
+
+<table>
+  <tr><th style="width:18%">文档编号</th><td>016</td></tr>
+  <tr><th>状态</th><td><span class="badge">已实现</span>（2026-12-04，<code>internal/ui/mainwindow.go</code> 的 <code>bubbleShape</code>）</td></tr>
+  <tr><th>日期</th><td>2026-12-04</td></tr>
+  <tr><th>相关</th><td>001 产品设计（消息区）、002 线框图规范、对照预览 <code>TMP/uigen/bubble-shape.html</code></td></tr>
+</table>
+
+<h2>1. 形状约定</h2>
+<ul>
+  <li><strong>单一路径整体</strong>：气泡圆角矩形 + 尖角是<strong>一条闭合路径</strong>，渲染时一次 <code>FillPath</code>（底色）+ 一次 <code>StrokePath</code>（1 DIP 边框）。不要用单独的填充三角形去覆盖边框——那样会把边框蹭掉（早期版本的问题）。</li>
+  <li><strong>头像位置</strong>：对方消息头像在气泡左侧，自己的消息头像在气泡右侧；行内 <code>AlignItems(Start)</code>，头像 34×34，与气泡顶边对齐，因此头像中心距气泡顶 <strong>17 DIP</strong>，气泡与头像间隔 <strong>8 DIP</strong>。</li>
+  <li><strong>尖角位置</strong>：在<strong>朝向头像的竖边</strong>上（对方 = 左边，自己 = 右边），尖角中心与<strong>头像中心平齐</strong>（即气泡顶 +17 DIP），尖端水平伸出 <strong>7 DIP</strong>，正好落在 8 DIP 间隔里、指向头像中心。</li>
+  <li><strong>尖角尺寸</strong>：底边沿竖边高 <strong>10 DIP</strong>（中心 ±5），尖端伸出 7 DIP。</li>
+  <li><strong>气泡本体</strong>：圆角 <code>Radius(10)</code>，最大宽 460 DIP，内边距 <code>Padding(9, 14)</code>；底色描边：对方 <code>Surface</code>/<code>Border</code>，自己浅色 <code>#dcf0ff</code>/<code>#b9d9f5</code>、深色 <code>rgb(43,82,120)</code>/<code>rgb(58,104,148)</code>。</li>
+  <li><strong>矮气泡保护</strong>：气泡高度不足时尖角底边收敛到下角圆角之上，不与圆角相交。</li>
+  <li>群组 / 频道消息省略头像但保留 34×34 空位，尖角仍指向该空位。</li>
+</ul>
+
+<h2>2. 线框图</h2>
+<figure>
+<svg class="wire" viewBox="0 0 1160 260" role="img" aria-label="气泡尖角与头像中心平齐">
+  <!-- 对方消息 -->
+  <line class="center" x1="20" y1="77" x2="560" y2="77"/>
+  <circle class="avatar" cx="57" cy="77" r="17"/>
+  <text x="57" y="82" font-size="13" text-anchor="middle" fill="#fff">林</text>
+  <path class="bubble-in" stroke-width="1.5" d="M 102 60
+    L 308 60 Q 318 60 318 70
+    L 318 126 Q 318 136 308 136
+    L 102 136 Q 92 136 92 126
+    L 92 84 L 84 77 L 92 70
+    Q 92 60 102 60 Z"/>
+  <text class="svg-t" x="106" y="94" font-size="13">你好，这是对方的消息</text>
+  <text class="svg-m" x="308" y="126" font-size="11" text-anchor="end">13:55 ✓✓</text>
+  <text class="svg-m" x="20" y="30" font-size="12">对方消息：尖角在左竖边，中心 y=77 与头像中心平齐</text>
+
+  <!-- 我的消息 -->
+  <line class="center" x1="600" y1="77" x2="1140" y2="77"/>
+  <path class="bubble-out" stroke-width="1.5" d="M 690 60
+    L 896 60 Q 906 60 906 70
+    L 916 77 L 906 84
+    L 906 126 Q 906 136 896 136
+    L 700 136 Q 690 136 690 126
+    L 690 70 Q 690 60 700 60 Z"/>
+  <text class="svg-t" x="700" y="94" font-size="13">这是我的消息</text>
+  <text class="svg-m" x="896" y="126" font-size="11" text-anchor="end">13:58 ✓✓</text>
+  <circle class="avatar" cx="1083" cy="77" r="17"/>
+  <text x="1083" y="82" font-size="13" text-anchor="middle" fill="#fff">我</text>
+  <text class="svg-m" x="600" y="30" font-size="12">我的消息：尖角在右竖边，中心同样与头像中心平齐</text>
+</svg>
+<figcaption>图 1 — 红色虚线为头像中心线；尖角尖端落在该线上、水平指向头像中心。气泡左边 x=92、尖端 x=84（伸出 8 格示意，实际 7 DIP）。</figcaption>
+</figure>
+
+<h2>3. 实现要点</h2>
+<ul>
+  <li><code>bubbleShape(r, radius, outgoing) *ui.Path</code> 生成整条闭合路径；<code>messageBubble</code> 里 <code>Draw</code> 回调中 <code>FillPath</code> + <code>StrokePath</code> 各调一次。</li>
+  <li><code>Draw</code> 回调不裁剪到元素矩形内，尖端伸出气泡 7 DIP 是安全的。</li>
+  <li>路径走向（outgoing 为例）：从左上角圆角出发沿顶边 → 右上角圆角 → 右竖边到尖角底边上端 → 尖端 → 底边下端 → 右竖边到右下角 → 底边 → 左下角 → 左竖边 → 闭合；incoming 镜像。</li>
+</ul>
+
+<footer>White Sail · 016 消息气泡形状规范 · 2026-12-04 · 已实现</footer>
+</div>
+</body>
+</html>
