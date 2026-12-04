@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>020 - 更换应用图标与 v* tag 发布 Release 流程</title>
+<style>
+  :root { --border:#d9dee4; --code-bg:#f2f4f7; --muted:#656d76; --warn:#9a6700; --warn-bg:#fff8e6; --ok:#1a7f37; --ok-bg:#e8f7ee; }
+  body { font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; max-width:960px; margin:2rem auto; padding:0 1rem; line-height:1.7; color:#1f2328; }
+  h1 { font-size:1.5rem; } h2 { font-size:1.15rem; margin-top:2rem; border-bottom:1px solid var(--border); padding-bottom:.3rem; }
+  code { background:var(--code-bg); padding:.1em .35em; border-radius:4px; font-size:.88em; }
+  pre { background:var(--code-bg); padding:.8rem 1rem; border-radius:8px; overflow:auto; font-size:.85rem; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .ok { border-left:4px solid var(--ok); background:var(--ok-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .sub { color:var(--muted); }
+  footer { margin-top:3rem; color:var(--muted); font-size:.85rem; border-top:1px solid var(--border); padding-top:1rem; }
+</style>
+</head>
+<body>
+<div>
+<h1>020 - 更换应用图标 + v* tag 发布 Release</h1>
+<div class="sub">日期：2026-12-04 · 状态：已实施（首个 tag v0.1.0）· 相关：012 macOS 图标、018/019 待办</div>
+
+<h2>1. 换图标（2026-12-04 用户提供新图）</h2>
+<p>用户提供的新图标为位图（原文件落在 <code>docs/icon.png</code>，1254×1254，白色画布上一块<strong>自带圆角的蓝色帆船图案</strong>）。处理方式：</p>
+<ul>
+  <li>四角 <code>floodfill</code> 近白色（thresh 12）转成透明 alpha——圆角形状保留在蓝色块内，四周白边变透明，露出系统背景 / macOS 玻璃底；</li>
+  <li>按 alpha 包围盒裁掉四周白边，让蓝色圆角块<strong>满幅</strong>（否则图标内容偏小）；</li>
+  <li>由处理后的透明版派生全部产物（生成脚本在 <code>TMP/uigen/gen_icon.py</code>，临时不进版本库）；</li>
+  <li>用户提供的两个原始资源文件也一并纳入版本库：<code>docs/icon.png</code>（白底圆角版，1254px，即本次派生所用源）与 <code>docs/icon-original.png</code>（满幅无圆角原图），供日后重新派生。</li>
+</ul>
+<table>
+  <thead><tr><th>文件</th><th>内容</th><th>消费方</th></tr></thead>
+  <tbody>
+    <tr><td><code>assets/icon-source.png</code></td><td>透明版源图（1254，RGBA）</td><td>重新生成其他尺寸的唯一源头</td></tr>
+    <tr><td><code>assets/icon-1024.png</code></td><td>1024×1024 RGBA</td><td>通用位图引用</td></tr>
+    <tr><td><code>assets/icon.ico</code></td><td>16/24/32/48/64/128/256 多尺寸</td><td>CI 用 go-winres 嵌进 Windows exe（ci.yml build job）</td></tr>
+    <tr><td><code>assets/icon.icns</code></td><td>png-based ICNS（ic07–ic14 共 8 档）</td><td>macOS 12–25 回退图标（Info.plist CFBundleIconFile）</td></tr>
+    <tr><td><code>assets/icon.svg</code> / <code>assets/AppIcon.icon/Assets/foreground.svg</code></td><td>内嵌 base64 PNG 的 SVG（位图源，无法再保持矢量）</td><td>Icon Composer 前景层</td></tr>
+    <tr><td><code>assets/Assets.car</code></td><td><strong>未在本次重新编译</strong>（actool 只有 macOS 26+ / Xcode 可用，本机是 Windows）</td><td>macOS 26+ Liquid Glass 图标</td></tr>
+  </tbody>
+</table>
+<div class="note"><strong>待办（需在 macOS 上执行）</strong>：按 012 §4 用 <code>xcrun actool assets/AppIcon.icon --compile ... --app-icon AppIcon ...</code> 重新生成 <code>assets/Assets.car</code> 并提交，否则 macOS 26+ 仍显示旧图标。注意：新图标内容自带透明圆角，放进系统 squircle 后透明角会露出玻璃底——这是用户指定图样的预期效果（012 里「不要手工预留圆角」的旧约定以本次用户明确指令为准）。</div>
+
+<h2>2. Release 发布流程（v* tag 触发）</h2>
+<p>此前仓库没有 tag / release 机制。本次在 <code>.github/workflows/ci.yml</code> 增加：</p>
+<ul>
+  <li><code>on.push.tags: ['v*']</code>：推送 v* tag 时除原有 check / build / package-macos 外，触发独立的 <code>release</code> job；</li>
+  <li>全局 <code>permissions</code> 保持 <code>contents: read</code>，<strong>写权限只在 release job 内授予</strong>（<code>contents: write</code>），release 只由该 job 创建；</li>
+  <li>release job 断言（AGENTS.md 规则）：
+    <ul>
+      <li><code>versionName</code>（<code>internal/app/app.go</code> 的 <code>defaultVersion</code>）必须等于 <code>github.ref_name</code>，且 winres <code>--product-version</code> 等于去掉 v 前缀的版本号；</li>
+      <li><code>versionCode</code>（ci.yml 的 <code>CFBundleVersion</code>）必须大于上一个 v* tag 对应值（首个 tag 跳过），避免已安装用户收不到更新；</li>
+    </ul>
+  </li>
+  <li>下载全部 build / package 产物 artifact，平铺重命名（避免各 target 的 <code>SHA256SUMS</code> 重名覆盖），用 <code>softprops/action-gh-release@v2</code> 创建 Release 并上传。</li>
+</ul>
+<h3>发版命令</h3>
+<pre># 1. 确认 versionName（internal/app/app.go defaultVersion）与 versionCode（ci.yml CFBundleVersion）已按需递增
+# 2. 提交并推送 main，然后打 tag 并推送（触发 CI → release）
+git push origin main
+git tag v0.1.0
+git push origin v0.1.0</pre>
+<p class="sub">首个 tag 为 <code>v0.1.0</code>（对应当前 defaultVersion v0.1.0、CFBundleVersion 1、winres 0.1.0），CI 断言全部通过。</p>
+
+<footer>White Sail · 020 换图标与 Release 流程 · 2026-12-04</footer>
+</div>
+</body>
+</html>

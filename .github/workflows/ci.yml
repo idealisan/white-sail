@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -171,3 +172,66 @@ jobs:
             dist/White Sail.dmg
             dist/White Sail.app/**
           if-no-files-found: error
+
+  # Release 只由 v* tag 触发本 job 创建；全局 token 保持 contents: read，
+  # 写权限只在本 job 授予（AGENTS.md 发布规则）。
+  release:
+    name: 发布 Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, build, package-macos]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 拉全历史，用于 versionCode 递增断言
+      - name: 断言 versionName == tag 且 versionCode 递增
+        run: |
+          set -euo pipefail
+          v=$(grep -oP 'defaultVersion = "\Kv[^"]+' internal/app/app.go)
+          echo "versionName=$v tag=${GITHUB_REF_NAME}"
+          if [ "$v" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::versionName($v) 与 tag(${GITHUB_REF_NAME}) 不一致"
+            exit 1
+          fi
+          pv=$(grep -oP '\-\-product-version \K[0-9.]+' .github/workflows/ci.yml | head -1)
+          if [ "${v#v}" != "$pv" ]; then
+            echo "::error::winres product-version($pv) 与 versionName($v) 不一致"
+            exit 1
+          fi
+          code=$(awk '/<key>CFBundleVersion<\/key>/{getline; match($0, /<string>[0-9]+<\/string>/); print substr($0, RSTART+8, RLENGTH-17)}' .github/workflows/ci.yml)
+          prev=$(git tag -l 'v*' --sort=-v:refname | grep -v "^${GITHUB_REF_NAME}$" | head -1 || true)
+          if [ -n "$prev" ]; then
+            prevcode=$(git show "$prev:.github/workflows/ci.yml" | awk '/<key>CFBundleVersion<\/key>/{getline; match($0, /<string>[0-9]+<\/string>/); print substr($0, RSTART+8, RLENGTH-17)}')
+            echo "versionCode=$code 上一个tag($prev)=$prevcode"
+            if [ "$code" -le "$prevcode" ]; then
+              echo "::error::versionCode($code) 未大于上一个 tag($prevcode)，已安装用户收不到更新"
+              exit 1
+            fi
+          else
+            echo "首个 v* tag，versionCode=$code，无上一个 tag，跳过递增断言"
+          fi
+      - name: 下载全部构建产物
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-all
+          merge-multiple: true
+      - name: 平铺产物（避免各 target 的 SHA256SUMS 重名覆盖）
+        run: |
+          set -euo pipefail
+          mkdir -p dist-release
+          find dist-all -type f | while read -r f; do
+            rel=${f#dist-all/}
+            safe=$(printf '%s' "$rel" | tr '/ ' '__')
+            cp "$f" "dist-release/$safe"
+          done
+          ls dist-release
+      - name: 创建 Release 并上传产物
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          body: |
+            White Sail ${{ github.ref_name }} — 各平台构建产物（Windows / macOS / Linux，含 SHA256SUMS 与 DMG）。
+          files: dist-release/*
