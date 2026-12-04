@@ -893,8 +893,8 @@ Config(存 SQLite) { theme(light|dark), notificationsEnabled, apiID, apiHash }</
     <tr><td>AC-30</td><td>第一列为窄导航，第二列随导航切换为会话列表、联系人列表或设置菜单，第三列为对应内容区</td><td>UI 测试检查三列位置与切换后的文本</td></tr>
     <tr><td>AC-31</td><td>点击联系人只显示第三列联系人详情，不自动打开会话；点击「发消息」才进入或创建会话</td><td>回调测试 <code>OnSelectContact</code> 与 <code>OnSelectChat</code> 的触发时机</td></tr>
     <tr><td>AC-32</td><td>设置第二列为菜单，第三列只显示当前设置项内容，切换设置项不改变左侧导航选中态</td><td>状态测试检查 <code>SettingsSection</code> 对应内容</td></tr>
-    <tr><td>AC-33</td><td>第四列为覆盖第三列右侧的详情层，默认隐藏，打开时不挤压前两列与内容区</td><td>UI 测试检查默认隐藏与打开后的位置</td></tr>
-    <tr><td>AC-34</td><td>第二列宽度大于第一列且固定，第三列自适应；第四列宽度固定并贴窗口右侧</td><td>UI 测试检查列宽与右边缘位置</td></tr>
+    <tr><td>AC-33</td><td>（已由 013 修订为 AC-37~AC-40）第四列详情层改为自适应布局：宽屏 W ≥ 1112 四列并排、第三列收窄；772 ≤ W < 1112 第四列覆盖第三列；W < 772 栈式覆盖，默认隐藏</td><td>UI 测试见 013 的 AC-37~AC-40（TestChatInfoPanel* 系列）</td></tr>
+    <tr><td>AC-34</td><td>（已由 013 修订）第一列固定 72；第二列宽屏固定 340、窄屏占满剩余宽度；第三列宽屏自适应（最小 360）、窄屏为覆盖页；第四列宽屏固定 340 贴右、窄屏为全宽覆盖页</td><td>UI 测试见 013 的 AC-37~AC-40（TestLayoutModeThresholdsAndHysteresis 等）</td></tr>
   </tbody>
 </table>
 
