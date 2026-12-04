@@ -2,55 +2,38 @@ package ui
 
 import (
 	"github.com/egoist/mygo/ui"
+
+	"github.com/idealisan/white-sail/internal/ui/components"
 )
+
+// 本文件从 019 §5 起只做「接线」：渲染逻辑搬到 internal/ui/components 的纯函数组件，
+// 这里的 App 方法保留为薄包装器，负责从 State/草稿组装 props、把 OnXxx 回调接到
+// handler 与日志（像素行为不变）。
+
+// onSettingsSectionSelect 点击设置菜单项：只切换第三列内容，不改变左侧导航选中态（AC-32）；
+// 窄屏下第三列作为覆盖页滑入（013）。
+func (a *App) onSettingsSectionSelect(item SettingsSection) {
+	logAction("settings_section", "section", item)
+	a.handler.OnSettingsSection(item)
+	if a.d.mode == modeNarrow {
+		a.d.stackContent = true
+	}
+}
 
 // settingsPane 渲染第二列设置菜单；第三列只显示选中项的具体内容。
 func (a *App) settingsPane(c *ui.Context, width float32) {
-	t := c.Theme()
-	section := a.currentSettingsSection()
-	ui.Column(c).Width(width).FillHeight().Background(t.Background).
-		BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
-		ui.Column(c).Padding(16, 18).Gap(3).Children(func() {
-			ui.Text(c, "设置").FontSize(18).FontWeight(600).TextColor(t.Text)
-			ui.Text(c, "选择要查看或修改的设置项").FontSize(11).TextColor(t.TextMuted)
-		})
-		ui.Column(c).Padding(8, 8).Gap(2).Children(func() {
-			a.settingsMenuItem(c, "账号", SettingsAccount, section)
-			a.settingsMenuItem(c, "外观", SettingsAppearance, section)
-			a.settingsMenuItem(c, "通知", SettingsNotifications, section)
-			a.settingsMenuItem(c, "Telegram API 凭据", SettingsCredentials, section)
-			a.settingsMenuItem(c, "网络代理", SettingsProxy, section)
-			a.settingsMenuItem(c, "关于", SettingsAbout, section)
-		})
+	components.SettingsPanel(c, components.SettingsPanelProps{
+		Width:    width,
+		Section:  a.currentSettingsSection(),
+		OnSelect: a.onSettingsSectionSelect,
 	})
 }
 
 func (a *App) settingsMenuItem(c *ui.Context, label string, item, active SettingsSection) {
-	t := c.Theme()
-	selected := item == active
-	row := ui.Box(c).Height(38).Padding(8, 12).Radius(8).Cursor(ui.CursorPointer).
-		Label(label)
-	if selected {
-		row.Background(t.Accent)
-	} else if row.Hovered() {
-		row.Background(t.SurfaceHover)
-	}
-	row.Children(func() {
-		textColor := t.Text
-		if selected {
-			textColor = t.AccentText
-		}
-		ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(textColor)
+	components.SettingsMenuItem(c, components.SettingsMenuItemProps{
+		Label: label, Item: item, Active: active,
+		OnSelect: a.onSettingsSectionSelect,
 	})
-	if row.Clicked() {
-		logAction("settings_section", "section", item)
-		// 设置项只切换第三列内容，不改变左侧导航选中态（AC-32）。
-		a.handler.OnSettingsSection(item)
-		// 窄屏下第三列作为覆盖页滑入（013）。
-		if a.d.mode == modeNarrow {
-			a.d.stackContent = true
-		}
-	}
 }
 
 func (a *App) currentSettingsSection() SettingsSection {
@@ -66,119 +49,89 @@ func (a *App) currentSettingsSection() SettingsSection {
 // settingsContent 渲染第三列：当前设置项的详细内容。
 // stacked 为 true 时是窄屏覆盖页，顶部显示返回箭头（AC-39）。
 func (a *App) settingsContent(c *ui.Context, stacked bool) {
-	t := c.Theme()
-	section := a.currentSettingsSection()
-	ui.Scroll(c).Grow(1).Scrollbars(true).Children(func() {
-		ui.Column(c).Fill().Padding(28, 32).Gap(12).Children(func() {
-			if stacked {
-				ui.Row(c).AlignItems(ui.Center).Children(func() {
-					a.stackBackButton(c, "返回设置", "content")
-				})
-			}
-			ui.Text(c, settingsTitle(section)).FontSize(20).FontWeight(600).TextColor(t.Text)
+	s := a.state
+	components.SettingsContent(c, components.SettingsContentProps{
+		Section:    a.currentSettingsSection(),
+		Stacked:    stacked,
+		BackButton: func(c *ui.Context) { a.stackBackButton(c, "返回设置", "content") },
 
-			switch section {
-			case SettingsAppearance:
-				a.settingsAppearance(c)
-			case SettingsNotifications:
-				a.settingsNotifications(c)
-			case SettingsCredentials:
-				a.settingsCredentials(c)
-			case SettingsProxy:
-				a.settingsProxy(c)
-			case SettingsAbout:
-				a.settingsAbout(c)
-			default:
-				a.settingsAccount(c)
-			}
-		})
+		AccountPhone: s.Account.Phone, AccountUsername: s.Account.Username,
+		OnLogout: func() {
+			logAction("settings_logout")
+			a.handler.OnLogout()
+		},
+
+		NotificationsEnabled: s.NotificationsEnabled,
+		OnNotificationsChanged: func(enabled bool) {
+			logAction("settings_notifications", "enabled", enabled)
+			a.handler.OnNotificationsChanged(enabled)
+		},
+
+		APIID: s.APIID, APIHash: s.APIHash,
+		OnEditCredentials: func(field string) {
+			logAction("settings_edit_credentials", "field", field)
+			a.handler.OnEditCredentials()
+		},
+
+		// 代理区与登录前面板共用同一套 proxySection（015 AC-44），这里只包装。
+		ProxySection: a.proxySection,
+
+		Version: s.Version,
 	})
 }
 
 func settingsTitle(section SettingsSection) string {
-	switch section {
-	case SettingsAppearance:
-		return "外观"
-	case SettingsNotifications:
-		return "通知"
-	case SettingsCredentials:
-		return "Telegram API 凭据"
-	case SettingsProxy:
-		return "网络代理"
-	case SettingsAbout:
-		return "关于"
-	default:
-		return "账号"
-	}
+	return components.SettingsTitle(section)
 }
 
 func (a *App) settingsAccount(c *ui.Context) {
-	settingRow(c, "手机号", a.state.Account.Phone)
-	settingRow(c, "用户名", a.state.Account.Username)
-	if ui.Button(c, "退出登录").Margin(6, 0, 0, 0).Clicked() {
-		logAction("settings_logout")
-		a.handler.OnLogout()
-	}
+	components.AccountSection(c, components.AccountSectionProps{
+		Phone: a.state.Account.Phone, Username: a.state.Account.Username,
+		OnLogout: func() {
+			logAction("settings_logout")
+			a.handler.OnLogout()
+		},
+	})
 }
 
 func (a *App) settingsAppearance(c *ui.Context) {
-	t := c.Theme()
-	settingRow(c, "主题", "跟随系统")
-	ui.Text(c, "浅色 / 深色外观由系统设置决定。").
-		FontSize(12).TextColor(t.TextMuted).Margin(6, 0, 0, 0)
+	components.AppearanceSection(c)
 }
 
 func (a *App) settingsNotifications(c *ui.Context) {
-	notify := a.state.NotificationsEnabled
-	ui.Checkbox(c, &notify, "允许新消息系统通知").OnChange(func() {
-		logAction("settings_notifications", "enabled", notify)
-		a.handler.OnNotificationsChanged(notify)
+	components.NotificationsSection(c, components.NotificationsSectionProps{
+		Enabled: a.state.NotificationsEnabled,
+		OnChanged: func(enabled bool) {
+			logAction("settings_notifications", "enabled", enabled)
+			a.handler.OnNotificationsChanged(enabled)
+		},
 	})
 }
 
 func (a *App) settingsCredentials(c *ui.Context) {
-	settingRowWithEdit(c, "api_id", a.state.APIID, func() {
-		logAction("settings_edit_credentials", "field", "api_id")
-		a.handler.OnEditCredentials()
-	})
-	settingRowWithEdit(c, "api_hash", a.state.APIHash, func() {
-		logAction("settings_edit_credentials", "field", "api_hash")
-		a.handler.OnEditCredentials()
+	components.CredentialsSection(c, components.CredentialsSectionProps{
+		APIID: a.state.APIID, APIHash: a.state.APIHash,
+		OnEdit: func(field string) {
+			logAction("settings_edit_credentials", "field", field)
+			a.handler.OnEditCredentials()
+		},
 	})
 }
 
 // settingsProxy 渲染设置 → 网络代理第三列（015 AC-44）：与登录前面板共用同一套 proxySection，
 // 保证两个入口的列表 / 编辑双视图表现完全一致。
 func (a *App) settingsProxy(c *ui.Context) {
-	a.proxySection(c)
+	components.ProxySection(c, a.proxySection)
 }
 
 func (a *App) settingsAbout(c *ui.Context) {
-	t := c.Theme()
-	version := a.state.Version
-	if version == "" {
-		version = "v0.1.0"
-	}
-	ui.Text(c, "White Sail "+version).FontSize(13).TextColor(t.Text)
-	ui.Text(c, "基于 mygo 原生 UI；设置与缓存仅保存在本机 SQLite。").
-		FontSize(12).TextColor(t.TextMuted).Margin(6, 0, 0, 0)
+	components.AboutSection(c, components.AboutSectionProps{Version: a.state.Version})
 }
 
 func settingRow(c *ui.Context, label, value string) {
-	t := c.Theme()
-	ui.Row(c).Gap(16).Children(func() {
-		ui.Text(c, label).FontSize(13).TextColor(t.TextMuted).Width(90)
-		ui.Text(c, value).FontSize(13).TextColor(t.Text)
-	})
+	components.SettingRow(c, components.SettingRowProps{Label: label, Value: value})
 }
 
 func settingRowWithEdit(c *ui.Context, label, value string, onEdit func()) {
-	t := c.Theme()
-	ui.Row(c).Gap(16).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).FontSize(13).TextColor(t.TextMuted).Width(90)
-		ui.Text(c, value).FontSize(13).TextColor(t.Text).Grow(1)
-		if ui.Button(c, "修改").Clicked() {
-			onEdit()
-		}
-	})
+	components.SettingRow(c, components.SettingRowProps{Label: label, Value: value, OnEdit: onEdit})
 }
