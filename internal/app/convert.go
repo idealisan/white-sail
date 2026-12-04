@@ -328,6 +328,9 @@ func (a *App) messageRows(msgs []*tg.Message, statuses map[int]view.MessageStatu
 			Kind:          kindToView(kind),
 			Media:         viewMediaFromTG(m),
 			DateLabel:     dateLabelStr,
+			Date:          date,
+			DayKey:        domain.DayKey(m, time.Local),
+			DayLabel:      domain.DayLabel(m, time.Local),
 		})
 		previous = date
 	}

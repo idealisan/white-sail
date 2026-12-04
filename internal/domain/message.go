@@ -97,6 +97,28 @@ func ChatTimeLabel(m *tg.Message, now time.Time, loc *time.Location) string {
 	return d.Format("2006-01-02")
 }
 
+// DayKey 返回消息所在日期的键 "2006-01-02"（用于判断是否同一天）。
+func DayKey(m *tg.Message, loc *time.Location) string {
+	if m == nil || m.Date <= 0 {
+		return ""
+	}
+	return time.Unix(int64(m.Date), 0).In(loc).Format("2006-01-02")
+}
+
+// DayLabel 返回悬浮日期胶囊文案："2026年12月3日"；今年内省略年份更简洁？保留完整年月日。
+func DayLabel(m *tg.Message, loc *time.Location) string {
+	if m == nil || m.Date <= 0 {
+		return ""
+	}
+	d := time.Unix(int64(m.Date), 0).In(loc)
+	return d.Format("2006年1月2日")
+}
+
+// TodayKey 返回 now 当天的日期键。
+func TodayKey(now time.Time, loc *time.Location) string {
+	return now.In(loc).Format("2006-01-02")
+}
+
 // DateKey 返回 "2006-01-02"，用于日期分隔行判定。
 func DateKey(m *tg.Message, loc *time.Location) string {
 	if m == nil || m.Date <= 0 {

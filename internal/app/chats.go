@@ -417,6 +417,7 @@ func (a *App) refreshMessages(chatID int64) {
 		s.Messages = rows
 		s.HasMoreMessages = hasMore
 		s.HasMoreNewer = hasMoreNewer
+		s.TodayKey = domain.TodayKey(time.Now(), time.Local)
 	})
 }
 

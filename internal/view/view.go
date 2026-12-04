@@ -197,6 +197,12 @@ type MessageRow struct {
 	Media *MessageMedia
 	// DateLabel 非空时在该消息前插入日期分隔（如「今天」）。
 	DateLabel string
+	// Date 是消息时间（Unix 秒）。
+	Date int64
+	// DayKey / DayLabel 是消息所在日期的键与「2026年12月3日」文案，
+	// 用于顶部悬浮日期胶囊判断「可视区最新消息是否今天」。
+	DayKey   string
+	DayLabel string
 }
 
 // ProxyRow 是代理列表中的一行：只展示选中状态、类型与 IP:端口摘要（015）。
@@ -272,7 +278,9 @@ type State struct {
 	// MessagesLoading 为真时消息区显示加载态（不渲染旧数据），
 	// 用于按服务端已读位置打开会话、首屏尚未就绪时避免闪现最新页。
 	MessagesLoading bool
-	ChatInfoPanel   bool
+	// TodayKey 是当前日期键 "2006-01-02"，UI 用它判断可视区最新消息是否今天。
+	TodayKey      string
+	ChatInfoPanel bool
 
 	// 设置页
 	SettingsSection      SettingsSection

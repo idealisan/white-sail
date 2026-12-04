@@ -351,7 +351,11 @@ func (a *App) conversation(c *ui.Context, stacked bool) {
 				ui.Text(c, "发送第一条消息吧").FontSize(13).TextColor(t.TextMuted)
 			})
 		} else {
-			a.messages(c)
+			// 消息区 + 顶部悬浮日期胶囊叠加。
+			ui.Column(c).Grow(1).Children(func() {
+				a.messages(c)
+				a.floatDateCapsule(c)
+			})
 		}
 		a.composer(c)
 	})
@@ -451,6 +455,44 @@ func (a *App) readPositionOf(chatID int64) int64 {
 		}
 	}
 	return 0
+}
+
+// floatDateCapsule 在消息区顶部悬浮一个日期胶囊：当可视区「最新一条完整可见
+// 的消息」不是今天时，显示它的年月日。让用户在回看历史时知道自己在哪一天。
+func (a *App) floatDateCapsule(c *ui.Context) {
+	label := a.visibleLatestDayLabel()
+	if label == "" {
+		return
+	}
+	t := c.Theme()
+	ui.Row(c).Absolute().Top(8).Left(0).Right(0).Justify(ui.Center).Children(func() {
+		ui.Box(c).Padding(3, 12).Radius(11).Background(t.SurfaceHover).
+			Border(1, t.Border).Children(func() {
+			ui.Text(c, label).FontSize(11).TextColor(t.TextMuted)
+		})
+	})
+}
+
+// visibleLatestDayLabel 返回可视区最新一条完整可见消息的日期文案；若它是今天则返回空串。
+func (a *App) visibleLatestDayLabel() string {
+	first, last := a.messageList.Visible()
+	msgs := a.state.Messages
+	if last < first || last < 0 || last >= len(msgs) {
+		return ""
+	}
+	// 取「完整可见」的最新一条：从 last 往回找，跳过底部未完整显示的行。
+	row := last
+	for row >= first && row >= 0 && row < len(msgs) {
+		m := msgs[row]
+		if m.DayKey != "" && m.DayKey != a.state.TodayKey {
+			return m.DayLabel
+		}
+		if m.DayKey != "" {
+			return "" // 完整可见的最新一条是今天，不显示胶囊
+		}
+		row--
+	}
+	return ""
 }
 
 // rowOfMessage 返回消息 ID 在列表中的行号；找不到返回 -1。
