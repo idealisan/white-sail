@@ -182,8 +182,6 @@ func stackBackButton(c *ui.Context, label string, onClose func()) {
 	}
 }
 
-// 向左返回箭头（折线 SVG，不用字符），与 internal/ui layout.go 的 backArrowSVG 相同。
-var backArrowSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>`))
 
 // settingRow 渲染「标签 + 值」行，与 internal/ui settings.go 的 settingRow 像素一致。
 func settingRow(c *ui.Context, label, value string) {
