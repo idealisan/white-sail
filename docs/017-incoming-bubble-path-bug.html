@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>017 - 对方消息气泡路径塌陷问题分析（像素实测）</title>
+<style>
+  :root { --border:#d9dee4; --code-bg:#f2f4f7; --muted:#656d76; --warn:#9a6700; --warn-bg:#fff8e6; --ok:#1a7f37; --ok-bg:#e8f7ee; }
+  body { font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; max-width:960px; margin:2rem auto; padding:0 1rem; line-height:1.7; color:#1f2328; }
+  h1 { font-size:1.5rem; } h2 { font-size:1.15rem; margin-top:2rem; border-bottom:1px solid var(--border); padding-bottom:.3rem; }
+  code { background:var(--code-bg); padding:.1em .35em; border-radius:4px; font-size:.88em; }
+  pre { background:var(--code-bg); padding:.8rem 1rem; border-radius:8px; overflow:auto; font-size:.85rem; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .ok { border-left:4px solid var(--ok); background:var(--ok-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .sub { color:var(--muted); }
+  .badge { display:inline-block; font-size:.78rem; padding:.05rem .45rem; border-radius:999px; background:var(--code-bg); border:1px solid var(--border); }
+  .bug { color:#cf222e; font-weight:600; }
+  footer { margin-top:3rem; color:var(--muted); font-size:.85rem; border-top:1px solid var(--border); padding-top:1rem; }
+  code.sw { padding:0 .2em; border-radius:3px; font-family:ui-monospace,monospace; }
+</style>
+</head>
+<body>
+<div>
+<h1>017 - 对方消息气泡「只有尖角被画出来」的根因分析</h1>
+<div class="sub">状态：<span class="badge">分析文档，待用户确认后再修复</span> · 2026-12-04 · 相关：016 气泡形状规范、<code>internal/ui/mainwindow.go</code> 的 <code>bubbleShape</code></div>
+
+<div class="note"><strong>结论先行</strong>：这不是配色问题。用 mygo tester 对渲染结果逐像素取色实测发现：<strong>对方（incoming）消息的气泡矩形主体根本没有被填充、也没有被描边，只有尖角三角那一小块被画了出来</strong>——所以视觉上尖角像一个「额外贴上去的三角形」，气泡主体颜色与窗口背景完全一致。自己的（outgoing）消息路径正确，一切正常。根因在 <code>bubbleShape</code>：incoming 分支只镜像了尖角侧竖边（<code>edge</code>/<code>sign</code>），远侧竖边的坐标没有镜像，导致整条路径塌陷成「左缘一条带 + 尖角」。</div>
+
+<h2>1. 实测方法</h2>
+<ul>
+  <li>不凭目测：写了一个诊断探针（放在 <code>TMP/uigen/shots/zz_probe_test.go</code>，经 <code>-overlay</code> 注入 <code>internal/ui</code> 包，不进版本控制），用 <code>ui.NewTesterWith</code> 渲染 900×700、<code>SetScale(2)</code>，再用 <code>tester.Image().RGBAAt()</code> 对气泡填充中心、尖角内、尖角外、竖边、顶边和背景空白点逐点取色。</li>
+  <li>合成数据：一条对方消息「对方消息一」+ 一条自己的消息「我的消息二」，浅色 / 深色主题各跑一轮。</li>
+  <li>气泡几何按代码推算：内边距 <code>Padding(9, 14)</code>，尖角中心在气泡顶 +17 DIP、向头像侧伸出 6 DIP。</li>
+</ul>
+
+<h2>2. 实测像素数据</h2>
+<table>
+  <thead><tr><th>取样点</th><th>浅色主题</th><th>深色主题</th><th>应有颜色（按 016 规范）</th></tr></thead>
+  <tbody>
+    <tr><td>消息区背景（空白处）</td><td><code class="sw" style="background:#ffffff">#ffffff</code></td><td><code class="sw" style="background:#18181b;color:#fff">#18181b</code></td><td>Background</td></tr>
+    <tr><td class="bug">incoming 气泡填充中心</td><td class="bug">#ffffff（= 背景）</td><td class="bug">#18181b（= 背景）</td><td>Surface：#f4f4f5 / #27272a</td></tr>
+    <tr><td class="bug">incoming 左竖边（边缘内 0.5 / 2 DIP）</td><td class="bug">#ffffff / #ffffff，无描边</td><td class="bug">#18181b / #18181b，无描边</td><td>填充 + 1 DIP Border 描边</td></tr>
+    <tr><td class="bug">incoming 气泡顶边内</td><td class="bug">#ffffff，无描边</td><td class="bug">#18181b，无描边</td><td>同上</td></tr>
+    <tr><td>incoming 尖角内（左缘外 3 DIP、中心高）</td><td>#f4f4f5（Surface）</td><td>#27272a（Surface）</td><td>Surface —— <strong>这块是唯一被正确画出的部分</strong></td></tr>
+    <tr><td>outgoing 气泡填充中心</td><td>#dcf0ff</td><td>#2b5278</td><td>浅蓝 / 深蓝 —— 正常</td></tr>
+    <tr><td>outgoing 尖角内（右缘外 3 DIP）</td><td>#dcf0ff（与气泡一体）</td><td>#2b5278（一体）</td><td>同气泡底色 —— 正常</td></tr>
+    <tr><td>outgoing 右竖边</td><td>#dcf0ff</td><td>#2b5278</td><td>正常</td></tr>
+  </tbody>
+</table>
+<p class="sub">「尖角外」取样点落在头像上（#4a90d9），因头像间隔只有 10 DIP、尖端伸出 6 DIP，该点无诊断意义，已剔除。</p>
+
+<h2>3. 根因：bubbleShape 的 incoming 分支路径塌陷</h2>
+<p>现行 <code>bubbleShape(r, radius, outgoing)</code> 里只有尖角侧的竖边做了镜像：</p>
+<pre>edge := x + w; sign := 1
+if !outgoing { edge = x; sign = -1 }</pre>
+<p>但路径里远离头像那一侧的坐标仍按「尖角在右边」写死——顶边 <code>LineTo(edge-sign*radius, y)</code> 对 incoming 只画到 <code>x+radius</code>（应到 <code>x+w-radius</code>），底边 <code>LineTo(x+radius, y+h)</code> 同理只到左端，接着又错误地 <code>QuadTo(x, y+h, x, y+h-radius)</code> 折回左缘。于是 incoming 的整条闭合路径退化成：左上角 → 左缘（含尖角凸起）→ 左下角 → 底边一小段 → 折返 → 闭合，<strong>右半边的顶边 / 右边 / 大段底边根本不在路径里</strong>。</p>
+<p>效果：<code>FillPath</code> 只填充了塌陷路径包围的小区域（实测就是尖角三角那块 Surface 色），<code>StrokePath</code> 也只描了那条塌陷轮廓——所以用户实测「气泡主体和背景完全一样颜色」「尖角像额外的三角形」。outgoing 分支的几何恰好与写死坐标一致，所以自己的消息一切正常，掩盖了这个问题。</p>
+
+<h2>4. 修复方案（待确认）</h2>
+<p>重写 <code>bubbleShape</code>，让「远侧竖边」也随 <code>outgoing</code> 镜像，路径统一为一圈完整轮廓：</p>
+<pre>edge  = 尖角侧竖边（outgoing: x+w；incoming: x）
+far   = 远侧竖边（outgoing: x；incoming: x+w），dir = far 相对 x 的方向（±1）
+startX = far + dir*radius
+
+MoveTo(startX, y)
+  → LineTo(edge-sign*radius, y)          // 顶边（完整）
+  → QuadTo(edge, y, edge, y+radius)      // 尖角侧上圆角
+  → LineTo(edge, baseLo) → LineTo(edge+sign*tip, cy) → LineTo(edge, baseHi)  // 尖角
+  → LineTo(edge, y+h-radius)
+  → QuadTo(edge, y+h, edge-sign*radius, y+h)  // 尖角侧下圆角
+  → LineTo(startX, y+h)                   // 底边（完整）
+  → QuadTo(far, y+h, far, y+h-radius)    // 远侧下圆角
+  → LineTo(far, y+radius)
+  → QuadTo(far, y, startX, y)            // 远侧上圆角
+  → Close()</pre>
+<ul>
+  <li>outgoing 代入后与现行路径逐段一致（行为不变，现有截图/测试不受影响）；incoming 代入后得到完整的「矩形 + 左尖角」闭合路径，填充与描边一次成型，真正落实 016 的「单一路径、边框沿尖角连续不断」。</li>
+  <li>矮气泡保护（<code>baseHi</code> 收敛）逻辑不变。</li>
+  <li>回归手段：把上面的像素探针固化为正式测试——断言 incoming 气泡填充中心 = Surface、尖角内 = Surface、尖角外（间隔内、头像外）= 背景、竖边处有 Border 描边色；outgoing 同理。这样「路径塌陷」这类肉眼难辨的 bug 以后能被测试拦住。</li>
+  <li>016 文档同步修订：补充「incoming 路径曾塌陷」的事故记录和修正后的路径走向；气泡配色（Surface vs Background 对比度偏低）作为<strong>另一个独立事项</strong>单独讨论，本次不混在一起改。</li>
+</ul>
+
+<h2>5. 影响范围</h2>
+<ul>
+  <li>受影响：所有对方（incoming）消息气泡，浅色 / 深色主题均如此；群组消息的尖角空位同理。</li>
+  <li>不受影响：自己的消息（outgoing）、会话列表、头部、输入区等其他区域。</li>
+  <li>016 文档里「单一路径、一次 FillPath + 一次 StrokePath」的<strong>意图</strong>是对的，只是 incoming 分支的实现没有达成，本分析文档补记这一事实。</li>
+</ul>
+
+<footer>White Sail · 017 对方气泡路径塌陷分析 · 2026-12-04 · 待用户确认修复方案</footer>
+</div>
+</body>
+</html>
