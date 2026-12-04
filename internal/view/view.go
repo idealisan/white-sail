@@ -128,16 +128,50 @@ type ContactRow struct {
 	IsGroup     bool
 }
 
+// MessageKind 是消息内容类型（018 任务 B 富媒体，docs/019 §7 契约）。
+// 渲染层（GUI components / TUI）按 Kind 分支；KindText 保持原有纯文本气泡。
+type MessageKind string
+
+const (
+	KindText  MessageKind = "text"  // 纯文本（Media 为 nil）
+	KindPhoto MessageKind = "photo" // 图片
+	KindAudio MessageKind = "audio" // 语音 / 音频文件
+	KindVideo MessageKind = "video" // 视频
+	KindFile  MessageKind = "file"  // 普通文件
+	KindLink  MessageKind = "link"  // 网页链接预览（webpage）
+	KindOther MessageKind = "other" // 其他媒体（贴纸、地理位置等），用占位文案兜底
+)
+
+// MessageMedia 是富媒体消息的展示元数据（018-B）。只含渲染所需的纯文本/数值，
+// 不含任何下载路径、access hash、凭据；图片缩略图的实际下载是后续任务，
+// 当前 ThumbHint 仅作占位文案（如 "320×240"）。
+type MessageMedia struct {
+	FileName    string // 文件名（音频/视频/文件）
+	MimeType    string
+	SizeBytes   int64  // 文件大小（字节）
+	DurationSec int    // 音频/视频时长（秒）
+	Width       int    // 图片/视频画面宽（px，未知为 0）
+	Height      int    // 图片/视频画面高（px，未知为 0）
+	URL         string // 链接预览的目标地址
+	Title       string // 链接预览标题
+	Description string // 链接预览描述（截断由渲染层负责）
+	ThumbHint   string // 缩略图占位文案，如 "📷 320×240"
+}
+
 // MessageRow 是消息区的一条消息。
 type MessageRow struct {
 	ID         int64
 	ChatID     int64
 	SenderID   int64
 	SenderName string
-	Text       string
+	Text       string // 纯文本；媒体消息的 caption 也放这里
 	TimeLabel  string
 	Outgoing   bool
 	Status     MessageStatus
+	// Kind 是内容类型，零值视为 KindText（兼容旧数据）。
+	Kind MessageKind
+	// Media 非 nil 时表示富媒体消息；Text 可同时非空（caption）。
+	Media *MessageMedia
 	// DateLabel 非空时在该消息前插入日期分隔（如「今天」）。
 	DateLabel string
 }
