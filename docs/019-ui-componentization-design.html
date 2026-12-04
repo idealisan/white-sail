@@ -36,7 +36,7 @@
 
 <h2>2. 设计原则</h2>
 <ul>
-  <li><strong>组件 = 纯函数</strong>：<code>func MessageBubble(c *ui.Context, p MessageBubbleProps)</code>。props 是不可变数据（来自 <code>view.State</code> 的 Row）+ 回调（<code>OnOpenImage func()</code> 之类），主题从 <code>c.Theme()</code> 取。组件<strong>不持有、不依赖 <code>*App</code></strong>，只通过 props 收发。</li>
+  <li><strong>组件 = 纯函数</strong>：<code>func MessageItem(c *ui.Context, p MessageItemProps)</code>。props 是不可变数据（来自 <code>view.State</code> 的 Row）+ 回调（<code>OnOpenImage func()</code> 之类），主题从 <code>c.Theme()</code> 取。组件<strong>不持有、不依赖 <code>*App</code></strong>，只通过 props 收发。</li>
   <li><strong>数据单向流动</strong>：<code>State</code> → <code>App.view</code> → 页面级组件 → 列表组件 → item 组件；用户事件通过 props 里的回调向上冒泡到 <code>App</code>，再走现有的 <code>Callbacks</code>/<code>EventHandler</code>，<strong>不改变 <code>internal/view</code> 的数据层和回调层</strong>。</li>
   <li><strong>展示与容器分离</strong>：item 组件（纯展示 + 少量回调）和 panel 组件（含列表、滚动、空态）分开，item 可被任何容器复用。</li>
   <li><strong>像素级不变</strong>：组件化是重构，不改任何视觉；每步迁移后跑全量测试 + 18 张截图对比（<code>TMP/uigen/gui</code>，200% DPI）。</li>
@@ -78,13 +78,13 @@ root 窗口 C — 主窗口（ScreenMain / ScreenContacts / ScreenSettings 共�
    ├─ ▣ ContentColumn                      第三列（contentColumn / 窄屏为覆盖页 contentStackPage）
    │  ├─ ▣ Conversation                    会话页（conversation）
    │  │  ├─ ▣ ConversationHeader           标题 + 连接状态 + 菜单按钮；窄屏覆盖页加返回箭头
-   │  │  ├─ ▣ MessageList                  （messages）= List → ▣ MessageBubble ×N
-   │  │  │  └─ ▣ MessageBubble             （messageBubble，016 第二轮布局）
+   │  │  ├─ ▣ MessageList                  （messages）= List → ▣ MessageItem ×N
+   │  │  │  └─ ▣ MessageItem             整条消息 = 一个长方形区域（现函数 messageBubble，016 第二轮布局）
    │  │  │     ├─ ▣ Avatar
-   │  │  │     ├─ 气泡（bubbleShape 一体路径 + 正文文本）
+   │  │  │     ├─ ▣ Bubble                  内部真正的气泡区域（bubbleShape 一体路径 + 正文文本）
    │  │  │     ├─ ▣ TimeLabel             时间外置：气泡外、下对齐（对方在气泡右 / 自己在气泡左）
    │  │  │     └─ ▣ StatusTicks           仅 outgoing，气泡内部右下角（双勾重叠 1/2）
-   │  │  └─ ▣ Composer                     （composer）= TextInput + 发送 Button
+   │  │  └─ ▣ InputPanel                  输入面板（现函数 composer）= TextInput + 发送 Button
    │  ├─ ▣ ContactInfoPanel                联系人详情（contactDetail，contacts.go）
    │  └─ ▣ SettingsContent                 设置内容页（settingsContent，settings.go）= 各 Section
    └─ ▣ ChatInfoPanel                      第四列会话信息：宽屏 chatInfoColumn 并排参与布局；
@@ -104,18 +104,19 @@ root 窗口 D — 代理面板（State.ProxyPanel=true 时独占全窗覆盖 →
 <table>
   <thead><tr><th style="width:16%">组件</th><th style="width:30%">props（数据 + 回调）</th><th style="width:22%">当前代码</th><th>复用场景</th></tr></thead>
   <tbody>
-    <tr><td><code>MessageBubble</code></td><td><code>Msg MessageRow</code>；<code>Dark bool</code> 由主题得；未来：<code>OnOpenMedia func(id)</code> 等</td><td><code>messageBubble</code> + <code>messageAvatar</code> + <code>bubbleShape</code>（mainwindow.go）</td><td>聊天列表、转发预览、搜索结果、富媒体消息（018-B 按 <code>Msg.Kind</code> 分支）</td></tr>
+    <tr><td><code>MessageItem</code></td><td><code>Msg MessageRow</code>；<code>Dark bool</code> 由主题得；未来：<code>OnOpenMedia func(id)</code> 等</td><td><code>messageBubble</code> + <code>messageAvatar</code>（mainwindow.go）</td><td>聊天列表、转发预览、搜索结果、富媒体消息（018-B 按 <code>Msg.Kind</code> 分支）。命名注意：Item 是整条消息的长方形区域（列表内容），内部真正的气泡叫 <code>Bubble</code>，勿混淆</td></tr>
+    <tr><td>├ <code>Bubble</code></td><td><code>Text string</code>、<code>Outgoing bool</code>、气泡底色/边框色</td><td><code>bubbleShape</code> + 气泡内正文（mainwindow.go）</td><td>仅在 MessageItem 内部使用（016：气泡+尖角一体路径）</td></tr>
     <tr><td>├ <code>Avatar</code></td><td><code>Initial string</code>、<code>Color ui.Color</code>、<code>Size float32</code></td><td><code>messageAvatar</code> / 各处头像</td><td>消息、chat 行、联系人、导航栏、信息面板</td></tr>
     <tr><td>├ <code>StatusTicks</code></td><td><code>Status MessageStatus</code>、<code>Dark bool</code></td><td>messageBubble 内的勾逻辑</td><td>消息气泡右下角（016 修订）</td></tr>
     <tr><td>└ <code>TimeLabel</code></td><td><code>Text string</code></td><td>气泡外时间（016 第二轮）</td><td>消息行外侧、chat 行右侧</td></tr>
-    <tr><td><code>MessageList</code></td><td><code>Msgs []MessageRow</code>、<code>OnSend func(text string)</code></td><td><code>messages</code> + <code>composer</code> 所在的 conversation 右栏</td><td>聊天页 = MessageList + Composer</td></tr>
+    <tr><td><code>MessageList</code></td><td><code>Msgs []MessageRow</code>、<code>OnSend func(text string)</code></td><td><code>messages</code> + <code>composer</code> 所在的 conversation 右栏</td><td>聊天页 = MessageList + InputPanel</td></tr>
     <tr><td><code>ChatListItem</code></td><td><code>Chat ChatRow</code>、<code>Selected bool</code>、<code>OnSelect func(id int64)</code></td><td><code>chatRow</code> + <code>mutedIcon</code></td><td>会话列表、搜索结果、最近会话</td></tr>
     <tr><td><code>ChatListPanel</code></td><td><code>Chats []ChatRow</code>、<code>SelectedID</code>、<code>Query *string</code>、<code>Filter *int</code>、回调若干</td><td><code>chatPane</code>（搜索框 + 段 + 列表）</td><td>第二列</td></tr>
     <tr><td><code>ContactListItem</code></td><td><code>Contact ContactRow</code>、<code>Selected bool</code>、<code>OnSelect func(id)</code></td><td><code>contactRow</code></td><td>联系人列表</td></tr>
     <tr><td><code>ContactInfoPanel</code> / <code>ChatInfoPanel</code></td><td><code>Contact / Chat</code>、<code>OnClose func()</code>、<code>OnSendMessage func()</code></td><td><code>contactDetail</code> / <code>chatInfoBody</code>（已被宽屏列与窄屏覆盖页共用，组件化后更干净）</td><td>第四列、窄屏覆盖页、未来「从搜索打开详情」</td></tr>
     <tr><td><code>ProxyListItem</code> / <code>ProxyEditForm</code></td><td><code>Entry ProxyRow</code>、编辑草稿指针、回调（select/edit/delete/test/save/cancel）</td><td><code>proxyRow</code> / <code>proxyEditForm</code></td><td>设置页代理列表、登录前代理面板（015）</td></tr>
     <tr><td><code>NavBar</code> / <code>NavItem</code></td><td><code>Items []NavItemProps</code>（label/active/OnClick）</td><td><code>navBar</code> / <code>navItem</code></td><td>主导航（014）</td></tr>
-    <tr><td><code>Composer</code></td><td><code>Value *string</code>、<code>OnSend func(string)</code></td><td><code>composer</code></td><td>聊天输入区、未来私聊快捷回复</td></tr>
+    <tr><td><code>InputPanel</code></td><td><code>Value *string</code>、<code>OnSend func(string)</code></td><td><code>composer</code></td><td>聊天输入区、未来私聊快捷回复</td></tr>
     <tr><td><code>ConversationHeader</code></td><td><code>Title</code>、<code>Subtitle</code>、<code>Conn ConnectionState</code>、<code>OnBack/OnMenu func()</code></td><td><code>conversation</code> 头部</td><td>对话页头部、窄屏覆盖页头部</td></tr>
   </tbody>
 </table>
@@ -128,13 +129,13 @@ root 窗口 D — 代理面板（State.ProxyPanel=true 时独占全窗覆盖 →
   mainwindow.go     页面级组装：main/sidePane/contentColumn（瘦身为「组装」）
   screens.go        登录/凭据页（保留）
   components/
-    message.go      MessageBubble / MessageList / Avatar / StatusTicks / TimeLabel / bubbleShape
+    message.go      MessageItem / MessageList / Avatar / StatusTicks / TimeLabel / bubbleShape
     chatlist.go     ChatListPanel / ChatListItem / SearchBar
     contacts.go     ContactListItem / ContactInfoPanel
     chatinfo.go     ChatInfoPanel（chatInfoBody 抽出）
     proxy.go        ProxyListItem / ProxyEditForm / ProxyPanel
     navbar.go       NavBar / NavItem
-    composer.go     Composer / ConversationHeader
+    inputpanel.go     InputPanel / ConversationHeader
     props.go        各组件的 Props 结构体集中定义
   ui_test.go        整页回归测试（保留）
   components/*_test.go   组件级测试（新增，可单独 NewTesterWith 渲染一个组件）</pre>
@@ -145,24 +146,24 @@ root 窗口 D — 代理面板（State.ProxyPanel=true 时独占全窗覆盖 →
   <thead><tr><th style="width:8%">步</th><th>内容</th><th>验证</th></tr></thead>
   <tbody>
     <tr><td>1</td><td>建 <code>components/</code> 包骨架 + <code>props.go</code>；先搬纯展示的小件：<code>Avatar</code>、<code>StatusTicks</code>、<code>TimeLabel</code>、<code>bubbleShape</code>（无 App 依赖的部分）。</td><td>build + 全量测试 + 截图对比</td></tr>
-    <tr><td>2</td><td>搬 <code>MessageBubble</code>（含头像/气泡/时间/勾）成组件，<code>messages</code> 改为渲染 <code>[]MessageBubble</code> 列表。</td><td>像素回归测试（TestBubblePathFilledAndStroked / TestReadTicksOverlap / TestTimeOutsideBubbleBottomAligned）搬到组件级，整页截图对比</td></tr>
+    <tr><td>2</td><td>搬 <code>MessageItem</code>（含头像/气泡/时间/勾）成组件，<code>messages</code> 改为渲染 <code>[]MessageItem</code> 列表。</td><td>像素回归测试（TestBubblePathFilledAndStroked / TestReadTicksOverlap / TestTimeOutsideBubbleBottomAligned）搬到组件级，整页截图对比</td></tr>
     <tr><td>3</td><td>搬 <code>ChatListItem</code> + <code>ChatListPanel</code>（搜索框/过滤段内嵌）。</td><td>TestChatRowMetaStacking 等 + 截图对比</td></tr>
     <tr><td>4</td><td>搬 <code>ContactListItem</code> / <code>ContactInfoPanel</code> / <code>ChatInfoPanel</code>（宽屏列与覆盖页共用面板组件）。</td><td>TestChatInfoPanel* 系列 + TestChatInfoColumnNoTopLine + 截图对比</td></tr>
-    <tr><td>5</td><td>搬 <code>NavBar</code>、<code>Composer</code>、<code>ConversationHeader</code>、代理组件。</td><td>TestComposerInputAndSendAligned / TestSendArrowCentered / 代理测试 + 截图对比</td></tr>
+    <tr><td>5</td><td>搬 <code>NavBar</code>、<code>InputPanel</code>、<code>ConversationHeader</code>、代理组件。</td><td>TestComposerInputAndSendAligned / TestSendArrowCentered / 代理测试 + 截图对比</td></tr>
     <tr><td>6</td><td>清理：mainwindow.go 瘦身为页面组装；删除重复代码；gofmt；补 docs/019 实施记录。</td><td>全绿 + 18 张截图像素级一致 + 工作区干净</td></tr>
   </tbody>
 </table>
 
 <h2>6. 测试与截图策略</h2>
 <ul>
-  <li>组件级测试：每个组件可单独 <code>ui.NewTesterWith(func(c){ MessageBubble(c, props) }, w, h, ...)</code> 渲染，像素断言（已有 <code>scanPixels</code>/<code>colorDist</code> 工具可搬进 components 测试包）。</li>
+  <li>组件级测试：每个组件可单独 <code>ui.NewTesterWith(func(c){ MessageItem(c, props) }, w, h, ...)</code> 渲染，像素断言（已有 <code>scanPixels</code>/<code>colorDist</code> 工具可搬进 components 测试包）。</li>
   <li>整页回归：现有 <code>ui_test.go</code> 全部保留不动，另加 18 张截图（<code>TMP/uigen</code> 的 overlay 机制不变）做迁移前后像素对比。</li>
   <li>数据一律用合成数据，不碰真实会话（AGENTS.md 铁律）。</li>
 </ul>
 
 <h2>7. 与任务 B（富媒体消息，018）的衔接</h2>
 <ul>
-  <li>组件化完成后，<code>MessageBubble</code> 内部按 <code>Msg.Kind</code>（text/image/audio/video/file/link…）switch 到各子组件，消息列表本身不用改——这就是先做组件化的原因。</li>
+  <li>组件化完成后，<code>MessageItem</code> 内部按 <code>Msg.Kind</code>（text/image/audio/video/file/link…）switch 到各子组件，消息列表本身不用改——这就是先做组件化的原因。</li>
   <li>view 层扩展 <code>MessageRow</code> 增加 Kind + 媒体元数据字段；渲染层新增 <code>components/media.go</code>（图片缩略图、音频条、视频封面、文件卡片、链接预览卡片）。</li>
   <li>每种类型用合成数据写组件级像素/几何回归测试。</li>
 </ul>

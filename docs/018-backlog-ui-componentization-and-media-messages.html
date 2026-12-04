@@ -52,7 +52,7 @@
 <table>
   <thead><tr><th>现有代码</th><th>文件</th><th>拟抽成的组件</th></tr></thead>
   <tbody>
-    <tr><td><code>messageBubble</code> / <code>messageAvatar</code> / <code>bubbleShape</code>（约 150 行，含气泡路径、时间外置、勾）</td><td><code>mainwindow.go</code></td><td><code>MessageBubble</code>（内含 Avatar / 气泡 / 时间 / StatusTicks）</td></tr>
+    <tr><td><code>messageBubble</code> / <code>messageAvatar</code> / <code>bubbleShape</code>（约 150 行，含气泡路径、时间外置、勾）</td><td><code>mainwindow.go</code></td><td><code>MessageItem</code>（整条消息的长方形区域，内含 Avatar / Bubble 真气泡 / 时间 / StatusTicks；019 §3 命名约定）</td></tr>
     <tr><td><code>messages</code> 虚拟列表</td><td><code>mainwindow.go</code></td><td><code>MessageList</code> = 消息组件的列表</td></tr>
     <tr><td><code>chatRow</code> + 未读徽标 + 免打扰图标</td><td><code>mainwindow.go</code></td><td><code>ChatListItem</code></td></tr>
     <tr><td><code>chatPane</code>（搜索框 + 过滤段 + 列表）</td><td><code>mainwindow.go</code></td><td><code>ChatListPanel</code>（内含 <code>SearchBar</code>、SegmentedFilter）</td></tr>
@@ -60,7 +60,7 @@
     <tr><td><code>chatInfoColumn</code> / <code>chatInfoStackPage</code> / <code>chatInfoBody</code></td><td><code>mainwindow.go</code></td><td><code>ChatInfoPanel</code>（宽屏列与窄屏覆盖页共用面板本体）</td></tr>
     <tr><td><code>proxyRow</code> / <code>proxyEditForm</code> / <code>proxySection</code> 等</td><td><code>proxy.go</code></td><td><code>ProxyListItem</code> / <code>ProxyEditForm</code> 组件</td></tr>
     <tr><td><code>navBar</code> / <code>navItem</code> / <code>navAvatar</code></td><td><code>mainwindow.go</code></td><td><code>NavBar</code> / <code>NavItem</code></td></tr>
-    <tr><td><code>composer</code>（输入框 + 发送键）</td><td><code>mainwindow.go</code></td><td><code>Composer</code></td></tr>
+    <tr><td><code>composer</code>（输入框 + 发送键）</td><td><code>mainwindow.go</code></td><td><code>InputPanel</code>（输入面板，019 §3 命名）</td></tr>
     <tr><td><code>conversation</code> 头部（标题 + 连接状态）</td><td><code>mainwindow.go</code></td><td><code>ConversationHeader</code></td></tr>
   </tbody>
 </table>
