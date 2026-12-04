@@ -99,7 +99,7 @@
       <li>左侧 20×20 圆形单选标记：未选中为空心圆（1.5 DIP <code>Border</code> 描边），选中为 <code>Accent</code> 圆环 + 中心实心点（用 SVG 或两次绘制，不用字符）。</li>
       <li>中间：第一行「地址:端口」（13 DIP），第二行类型徽标「SOCKS5 / HTTP」（11 DIP 小胶囊，<code>SurfaceHover</code> 底）。</li>
       <li>右侧：「编辑」图标按钮（铅笔 SVG，28×28，悬停 <code>SurfaceHover</code>），只它触发 <code>OnEditProxy</code>。</li>
-      <li>选中行底色：<code>SurfaceHover</code> 级别的淡色 + 左侧 3 DIP <code>Accent</code> 竖条，<strong>不整行填满 Accent</strong>。</li>
+      <li>选中行底色：<code>SurfaceHover</code> 级别的淡色 + 填充 radio，<strong>不整行填满 Accent</strong>；左侧 Accent 竖条已按 2026-12-04 用户反馈去掉（见 8.8）。</li>
     </ul>
   </li>
   <li>空状态（无代理）：居中一行说明「还没有代理配置」+ 副说明「添加一个 SOCKS5 或 HTTP 代理」，下方「添加代理」主按钮居中。</li>
@@ -143,9 +143,8 @@
   <circle cx="58" cy="84" r="8" class="svg-tw"/>
   <text class="svg-t" x="80" y="89" font-size="13">启用代理</text>
   <text class="svg-m" x="552" y="89" font-size="11" text-anchor="end">流量将经过所选代理</text>
-  <!-- 代理行 1（选中） -->
+  <!-- 代理行 1（选中）：淡色底 + 填充 radio，无左侧竖条（8.8） -->
   <rect x="24" y="120" width="528" height="56" rx="8" fill="#eef4fd"/>
-  <rect x="24" y="120" width="3" height="56" class="accent-solid"/>
   <circle cx="48" cy="148" r="9" fill="none" stroke="#2563eb" stroke-width="2"/>
   <circle cx="48" cy="148" r="4" class="accent-solid"/>
   <text class="svg-t" x="70" y="144" font-size="13">127.0.0.1:10808</text>
@@ -221,7 +220,7 @@
   <tbody>
     <tr><td>AC-44</td><td>登录后只有「设置 → 网络代理」一个代理入口，内容为共享 <code>proxySection</code>；登录前面板与其渲染同一控件。</td><td>代码审查 + 两处渲染对照截图。</td></tr>
     <tr><td>AC-45</td><td>代理行左侧为圆形单选标记（非字符），点行身只触发选中；编辑按钮单独触发编辑。</td><td>UI 测试：点击行身断言只回调 <code>OnProxySelected</code>。</td></tr>
-    <tr><td>AC-46</td><td>选中行样式为淡色底 + 左侧 3 DIP Accent 竖条，不整行 Accent 填充。</td><td>渲染截图对照。</td></tr>
+    <tr><td>AC-46</td><td>选中行样式为淡色底 + 填充 radio，不整行 Accent 填充，左侧无 Accent 竖条（2026-12-04 用户反馈去掉）。</td><td>渲染截图对照。</td></tr>
     <tr><td>AC-47</td><td>编辑视图在同一容器内切换：返回箭头 + Esc 回列表；标题区分新增/编辑；删除按钮在标题行右侧且有二次确认。</td><td>UI 测试：<code>ProxyEditing</code> 非空时渲染表单，Esc 触发 <code>OnProxyCancelEdit</code>。</td></tr>
     <tr><td>AC-48</td><td>表单即时校验：地址为空、端口非 1–65535 整数时，字段下方显示错误且「保存」禁用。</td><td>UI 测试：非法端口下 <code>HasText("端口应为 1–65535")</code> 且保存按钮 Disabled。</td></tr>
     <tr><td>AC-49</td><td>地址+端口同一行（地址 Grow、端口固定 90）；用户名、密码各占一行整宽（不同一行排版）；不再纵向堆叠大 Margin。</td><td>布局测试：地址与端口 Y 坐标相同；用户名与密码 Y 坐标不同且输入框等宽。</td></tr>
@@ -237,7 +236,8 @@
   <tbody>
     <tr><td>8.1 登录前是否也并入设置页？</td><td>不并入（登录前没有主窗口三列），保留独立面板但共用控件并自适应宽度。</td></tr>
     <tr><td>8.2 「测试连接」按钮</td><td>本期加入；行为见 3.5——经所填代理测到 Telegram 服务器的连通性（10s 超时），新增 <code>OnTestProxy(type, addr, port, user, pass)</code> 回调与 <code>State.ProxyTest</code> 结果状态。</td></tr>
-    <tr><td>8.3 选中行是否保留 Accent 竖条？</td><td>保留 3 DIP 竖条 + 淡色底，不整行 Accent 填充。</td></tr>
+    <tr><td>8.3 选中行是否保留 Accent 竖条？</td><td>原草案保留；2026-12-04 用户确认去掉，见 8.8。</td></tr>
+    <tr><td>8.8 选中行左侧的 Accent 竖条</td><td>去掉（2026-12-04 用户反馈「有点别扭」），选中行只保留淡色底 + 填充 radio。</td></tr>
     <tr><td>8.4 删除确认方式</td><td>按钮变「确认删除？」二次点击（3 秒窗口），不弹模态。</td></tr>
     <tr><td>8.5 类型徽标位置</td><td>放在地址下方的小胶囊（图 1）。</td></tr>
     <tr><td>8.6 开关 vs 单选的分工</td><td>「启用代理」用 <code>ui.Switch</code>（开/关）；代理行用圆形 radio（多选一、互斥），不用 checkbox。</td></tr>

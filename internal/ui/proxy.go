@@ -8,6 +8,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// globeSVG 是代理入口按钮的地球图标（圆 + 赤道 + 经线椭圆）。
+var globeSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`))
+
 // proxyButton 是凭据页 / 登录页的代理入口按钮（015：打开共享控件的自适应面板）。
 func (a *App) proxyButton(c *ui.Context) {
 	t := c.Theme()
@@ -15,10 +18,7 @@ func (a *App) proxyButton(c *ui.Context) {
 		Cursor(ui.CursorPointer).Label("Proxy")
 	button.Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-			ui.Box(c).Size(16, 16).Radius(8).Border(1, t.TextMuted).
-				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, "G").FontSize(9).TextColor(t.TextMuted)
-			})
+			ui.Icon(c, globeSVG).Size(16, 16).TextColor(t.TextMuted)
 			ui.Text(c, "Proxy").FontSize(12).TextColor(t.Text)
 		})
 	})
@@ -113,7 +113,7 @@ func (a *App) proxyListView(c *ui.Context) {
 
 // proxyRow 代理行（015 AC-45/AC-46）：左侧圆形单选标记，中间地址+类型徽标，
 // 右侧编辑按钮。点行身只触发 OnProxySelected，点编辑按钮才触发 OnEditProxy。
-// 选中行：淡色底 + 左侧 3 DIP Accent 竖条。
+// 选中行：淡色底 + 填充 radio（2026-12-04 用户反馈：去掉左侧 Accent 竖条）。
 func (a *App) proxyRow(c *ui.Context, proxyEntry ProxyRow) {
 	t := c.Theme()
 	row := ui.Row(c).Height(56).Padding(0, 12).Gap(10).AlignItems(ui.Center).
@@ -125,9 +125,6 @@ func (a *App) proxyRow(c *ui.Context, proxyEntry ProxyRow) {
 	}
 	edited := false
 	row.Children(func() {
-		if proxyEntry.Selected {
-			ui.Box(c).Width(3).FillHeight().Background(t.Accent).Shrink(0)
-		}
 		proxyRadio(c, proxyEntry.Selected)
 		ui.Column(c).Gap(2).Grow(1).Children(func() {
 			ui.Text(c, proxyEntry.Addr+":"+proxyEntry.Port).FontSize(13).TextColor(t.Text)
@@ -135,7 +132,10 @@ func (a *App) proxyRow(c *ui.Context, proxyEntry ProxyRow) {
 			if typ == "" {
 				typ = "SOCKS5"
 			}
-			ui.Box(c).Padding(2, 8).Radius(8).Background(t.SurfaceHover).Children(func() {
+			// 小胶囊徽标：只包裹文本宽度，不随列拉伸（AC-45 / 8.5）；
+			// 底色用 Background，选中行（SurfaceHover 底）上也能区分。
+			ui.Box(c).Padding(2, 8).Radius(8).Background(t.Background).AlignSelf(ui.Start).
+				Label("类型徽标 " + typ).Children(func() {
 				ui.Text(c, typ).FontSize(10).TextColor(t.TextMuted)
 			})
 		})

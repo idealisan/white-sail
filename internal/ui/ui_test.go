@@ -543,6 +543,22 @@ func TestProxyEditFormButtons(t *testing.T) {
 	}
 }
 
+// 015 AC-45/8.5：类型徽标是包裹文本的小胶囊，宽度远小于代理行。
+func TestProxyRowTypeBadgeIsPill(t *testing.T) {
+	a := New(State{ProxyPanel: true, ProxyEnabled: true,
+		Proxies: []ProxyRow{{ID: "p1", Type: "http", Addr: "10.0.0.8", Port: "7890"}}}, Callbacks{})
+	tester := ui.NewTester(a.view, 1100, 720)
+	tester.Frame()
+	badge, ok1 := tester.Find("类型徽标 HTTP")
+	row, ok2 := tester.Find("代理 10.0.0.8:7890")
+	if !ok1 || !ok2 {
+		t.Fatalf("缺少徽标或代理行标签，实际文本: %v", tester.Texts())
+	}
+	if badge.W >= row.W/3 {
+		t.Fatalf("类型徽标应为小胶囊: badge.W=%v, row.W=%v", badge.W, row.W)
+	}
+}
+
 // 015 AC-49：地址与端口同一行（端口更窄），用户名、密码各占一行且等宽。
 func TestProxyEditFormLayout(t *testing.T) {
 	a := New(State{ProxyPanel: true,
