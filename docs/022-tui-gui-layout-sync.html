@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>022 - TUI 与 GUI 布局对齐清单</title>
+<style>
+  :root { --border:#d9dee4; --code-bg:#f2f4f7; --muted:#656d76; --warn:#9a6700; --warn-bg:#fff8e6; --ok:#1a7f37; --ok-bg:#e8f7ee; }
+  body { font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; max-width:960px; margin:2rem auto; padding:0 1rem; line-height:1.7; color:#1f2328; }
+  h1 { font-size:1.5rem; } h2 { font-size:1.15rem; margin-top:2rem; border-bottom:1px solid var(--border); padding-bottom:.3rem; }
+  code { background:var(--code-bg); padding:.1em .35em; border-radius:4px; font-size:.88em; }
+  pre { background:var(--code-bg); padding:.8rem 1rem; border-radius:8px; overflow:auto; font-size:.85rem; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .ok { border-left:4px solid var(--ok); background:var(--ok-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .sub { color:var(--muted); }
+  footer { margin-top:3rem; color:var(--muted); font-size:.85rem; border-top:1px solid var(--border); padding-top:1rem; }
+</style>
+</head>
+<body>
+<div>
+<h1>022 - TUI 与 GUI 布局对齐清单</h1>
+<div class="sub">日期：2026-12-04 · 分支：<code>taskT/ws6-tui</code> · 范围：<code>internal/tui/**</code>、<code>cmd/whitesail-tui/**</code>（<code>internal/ui</code>、<code>internal/view</code>、<code>internal/app</code> 只读当规格）</div>
+
+<div class="ok">目标：把 TUI（Bubble Tea）的布局与交互对齐 GUI（Fyne，<code>internal/ui</code>）在 docs 008–017 中定义的规格；逐项映射到 AC 编号，终端无法 1:1 还原的地方记录等价决策，<code>view.State</code> 缺字段的记入 §4 待办。</div>
+
+<h2>1. 对齐清单（GUI 规格 → TUI 实现）</h2>
+<table>
+  <thead><tr><th style="width:16%">项目</th><th style="width:20%">GUI 规格 / AC</th><th style="width:38%">TUI 实现（internal/tui）</th><th>状态 / 备注</th></tr></thead>
+  <tbody>
+    <tr><td>三栏主布局 + 全宽导航</td><td>011 AC-30~34、014 AC-41~43</td><td><code>render.go</code>：左导航列（会话/联系人/设置，选中行整行 accent 底，高亮跟随当前屏幕）+ 会话列表列 + 内容列；底栏 2 行（快捷键 + 错误/状态）</td><td>已对齐；列宽见 §2 等价决策</td></tr>
+    <tr><td>会话列表行</td><td>010 AC-27~29</td><td><code>panes.go</code> <code>chatRowLines</code>：每条 2 行（头像+标题 / 预览），右列未读胶囊在上、时间在下；静音用 <code>⊘</code>（不用「静音」文字）、置顶 <code>▲</code>、群 <code>群</code>；未读胶囊 <code>formatCount</code> 紧凑格式（1200→<code>1.2K</code>），静音时灰底否则红底；选中行整行 accent 底</td><td>已对齐，断言 <code>TestChatListRowLayout</code></td></tr>
+    <tr><td>消息气泡</td><td>016 形状约定、017 incoming 路径 bug</td><td><code>bubbles.go</code>：圆角方框气泡，尾部 <code>◖</code>/<code>◗</code> 画在头像侧中线；时间在气泡<b>外</b>底部对齐（incoming 右 / outgoing 左）；状态勾在 outgoing 气泡<b>内</b>右下（<code>…</code>/<code>✓</code>/<code>✓✓</code> 绿/<code>!</code> 红）；日期标签居中；最大宽 <code>clamp(w-12,12,48)</code>（460px 的终端等价）</td><td>已对齐，断言 <code>TestMessageBubbleLayout</code>；宽度一律按显示单元格（中文 2 格）计算</td></tr>
+    <tr><td>会话信息面板</td><td>013 AC-33/34/37~40</td><td><code>panes.go</code> + <code>model.go</code>：<code>i</code> 打开（<code>OnOpenChatInfo</code>）、<code>Esc</code> 关闭（<code>OnCloseChatInfo</code>）；宽度 ≥110 时并排第四列，否则覆盖内容列</td><td>已对齐，断言 <code>TestChatInfoPanel</code>；面板内容目前仅会话元数据（见 §4）</td></tr>
+    <tr><td>设置页</td><td>011 三栏、015</td><td><code>panes.go</code>：第二列菜单，<code>↑↓</code>/<code>k j</code> 切换 section（<code>OnSettingsSection</code>）；第三列始终内嵌代理摘要（含 <code>网络代理: on</code> 与 <code>(x) addr:port</code> 行）</td><td>已对齐，断言 <code>TestSettingsEmbedsProxySummary</code>、<code>TestSettingsSectionKeys</code></td></tr>
+    <tr><td>代理面板 / 编辑</td><td>008 AC-19~23（§4.4）、015 AC-44~52</td><td><code>screens.go</code>：列表单选 <code>(x)</code>/<code>( )</code> + 类型徽标 + <code>✎</code> 编辑标记；编辑表单 5 字段（类型/地址/端口/用户/密码，Tab 顺序固定）；<code>d</code> 仅类型行删除；<code>T</code> 仅类型行测试连接（AC-52），渲染 <code>State.ProxyTest</code>；保存前原位校验（地址空/端口空/端口非数字 → 表单内错误行，阻止保存）</td><td>已对齐，断言 <code>TestProxyListRadioGlyphs</code>、<code>TestProxyEditValidationAndTest</code>、<code>TestProxyTestResultRendered</code>；密码只走回调不入 State/日志（AC-22），<code>TestProxyEditSaveKeepsPasswordOutOfStateAndLogs</code> 保持绿色</td></tr>
+    <tr><td>登录页验证码渠道</td><td>009 AC-24~26</td><td><code>screens.go</code>：渲染 <code>CodeHint</code>（渠道提示）、脱敏的 <code>CodeSentTo</code>、<code>CodeTimeout</code> 秒数提示</td><td>已对齐</td></tr>
+    <tr><td>输入框形态</td><td>用户要求（2026-12-04）：静态截图也能看清输入框与光标</td><td><code>input.go</code> <code>inputView</code>：所有文本输入框渲染为方括号形式 <code>[内容|光标]</code>，空输入聚焦时 <code>[|]</code>；密码框（EchoPassword）显示 <code>•</code>；光标位置用 <code>textinput.Position()</code> 插入 <code>|</code></td><td>已对齐，断言 <code>TestInputBracketCursor</code>、<code>TestPasswordInputMasked</code>；登录/凭据/代理表单/搜索框/消息输入框全部走同一渲染</td></tr>
+    <tr><td>api_hash 显示</td><td>用户确认（2026-12-04）：不做脱敏改造，保持当前行为</td><td><code>screens.go</code> 凭据页原样显示 <code>State.APIHash</code>；日志仍不打印真实凭据</td><td>按用户确认保持现状，断言 <code>TestCredentialsShowsAPIHashAsIs</code></td></tr>
+    <tr><td>主题配色</td><td>GUI colors</td><td><code>palette.go</code>：浅/深色两套配色、头像彩色 <code>avatarColor</code>、账号首字母 <code>accountInitial</code></td><td>已对齐（01-main-light / 02-main-dark 截图）</td></tr>
+  </tbody>
+</table>
+
+<h2>2. 终端等价决策（无法 1:1 的地方）</h2>
+<table>
+  <thead><tr><th style="width:24%">项</th><th style="width:38%">GUI 做法</th><th>终端等价决策</th></tr></thead>
+  <tbody>
+    <tr><td>导航列宽</td><td>NAV_W = 72px</td><td><code>navW = 10</code> 列</td></tr>
+    <tr><td>会话列表宽</td><td>列表列自适应</td><td><code>listW = clamp(width-navW-contentMin-2, 22, 36)</code>，<code>contentMin = 36</code></td></tr>
+    <tr><td>信息面板</td><td>DETAIL_W = 340px 覆盖/收缩</td><td><code>infoW = 26</code>；宽度 ≥ <code>wideInfoCols = 110</code> 且 <code>ChatInfoPanel</code> 时并排第四列，否则覆盖内容列</td></tr>
+    <tr><td>底栏</td><td>状态栏</td><td>2 行：快捷键行 + 错误行；窄终端提示行按显示宽度截断，保证不超宽</td></tr>
+    <tr><td>会话头 / 输入框</td><td>头部 + Composer</td><td>会话头 3 行（头像+标题+副标题）、输入框 2 行</td></tr>
+    <tr><td>代理单选字形</td><td>015 GUI 侧用 ○/◉</td><td>TUI 沿用 008 §4.4 的 <code>( )</code>/<code>(x)</code> 文本字形，避免破坏既有断言 <code>(x) 127.0.0.1:1080</code>；差异有意为之</td></tr>
+    <tr><td>图标字形</td><td>图标字体</td><td>静音 <code>⊘</code>、置顶 <code>▲</code>、群 <code>群</code>、尾部 <code>◖</code>/<code>◗</code>、勾 <code>✓ ✓✓</code></td></tr>
+    <tr><td>气泡最大宽</td><td>460px</td><td><code>clamp(w-12, 12, 48)</code> 格，为头像+尾部+气泡外时间留位，避免视口裁行</td></tr>
+    <tr><td>宽度计算</td><td>像素</td><td>一律按显示单元格（<code>lipgloss.Width</code>，中文 2 格）计算截断/填充/折行/居中，CJK 头像固定 3 格</td></tr>
+  </tbody>
+</table>
+
+<h2>3. 截图对比结论</h2>
+<p>夹具 <code>TMP/uigen</code>（12 个画面，全部合成数据）：改造前基线 <code>TMP/uigen/out-base</code>，改造后 <code>TMP/uigen/out-after</code>，均用 <code>ansi2png.py</code> 转 PNG。逐屏文本 diff 结论：</p>
+<ul>
+  <li><b>01/02 main（120 列）</b>：纯文本消息列表 → 圆角气泡（尾部、勾在气泡内、时间在气泡外底部）；会话行从 <code>[3]</code>/<code>[置顶]</code>/<code>[静音]</code> 文字改为胶囊数字、<code>▲</code>、<code>⊘</code>；右列未读在上/时间在下。</li>
+  <li><b>09/10 main 80x24</b>：改造前 46 行溢出终端（超宽换行），改造后恰好 24 行、最大宽 80，不再溢出。</li>
+  <li><b>11 main 140x40 + 信息面板</b>：恰好 40 行、宽 140，信息面板并排第四列。</li>
+  <li><b>06 登录验证码 / 08 凭据</b>：输入框从无边框文本改为 <code>[|]</code>、<code>[12345678|]</code>，光标在静态截图可见；新增「发送至」脱敏手机号与超时提示（009）；api_hash 原样显示。</li>
+  <li><b>07 代理面板 / 12 设置</b>：代理行加 <code>✎</code> 编辑标记；底栏提示补全（G 网络代理、连接状态右对齐）。</li>
+</ul>
+
+<h2>4. 待办（view.State 缺字段，TUI 暂无法渲染）</h2>
+<table>
+  <thead><tr><th style="width:26%">缺失</th><th style="width:20%">影响</th><th>备注</th></tr></thead>
+  <tbody>
+    <tr><td>消息媒体类型（图片/音频/视频/文件/链接预览）</td><td><code>MessageRow</code> 只有 <code>Text</code></td><td>依赖 docs/018、019 与 021 T4（富媒体），落地后 <code>bubbles.go</code> 按 Kind 分支</td></tr>
+    <tr><td>回复引用 / 编辑标记 / @ 提及</td><td>同上</td><td>GUI 侧同样待 019 组件化</td></tr>
+    <tr><td>会话/联系人头像图片</td><td>只有 <code>Initial</code> + <code>AvatarColor</code></td><td>TUI 用彩色首字母块（固定 3 格）等价</td></tr>
+    <tr><td>信息面板详情（群成员列表、媒体网格、完整会话元数据）</td><td><code>State</code> 只有 <code>ChatInfoPanel</code> 开关 + <code>ChatRow</code> 元数据</td><td>目前面板渲染「仅展示会话元数据」占位；待 <code>view.State</code> 增加字段</td></tr>
+    <tr><td>联系人详情</td><td><code>ContactRow</code> 只有 ID/Title/Initial/AvatarColor/IsGroup</td><td>第三列暂无详情页</td></tr>
+    <tr><td>设置各 section 内容页</td><td>除代理摘要外无内容</td><td>菜单可切换（<code>OnSettingsSection</code>），内容待 <code>view.State</code> 补充</td></tr>
+  </tbody>
+</table>
+
+<h2>5. 验证</h2>
+<pre>go build ./...          # 通过
+go vet ./...            # 通过
+gofmt -l internal/tui/  # 仅剩仓库基线 CRLF 标记（model.go/model_test.go/render.go 改动前即如此）
+$env:GOGC="25"; go test ./...   # 全绿，internal/tui 共 25 个测试（11 个既有 + 14 个新增布局断言）
+go run ./TMP/uigen      # 生成 12 份 ANSI；python TMP/uigen/ansi2png.py TMP/uigen/out-after 转 PNG</pre>
+
+<footer>White Sail · 022 TUI 与 GUI 布局对齐清单 · 2026-12-04</footer>
+</div>
+</body>
+</html>
