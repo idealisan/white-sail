@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -225,6 +226,68 @@ func TestComposerInputAndSendAligned(t *testing.T) {
 	if inCY-sendCY > 1 || sendCY-inCY > 1 {
 		t.Fatalf("输入框与发送键应垂直对齐: input.cy=%v send.cy=%v", inCY, sendCY)
 	}
+}
+
+// 017 回归测试：incoming/outgoing 气泡都必须是「矩形 + 尖角」一体的闭合路径。
+// 逐像素断言：填充中心 = 气泡底色；尖角内 = 气泡底色；尖角外（头像间隔内）= 背景；
+// 尖角侧竖边（避开尖角底边处）有描边（≠ 背景）。
+// 此前 bubbleShape 的 incoming 分支路径塌陷，只有尖角三角被画出来（docs/017）。
+func TestBubblePathFilledAndStroked(t *testing.T) {
+	run := func(t *testing.T, dark bool, bg, surface, outgoingBG ui.Color) {
+		theme := ThemeLight
+		if dark {
+			theme = ThemeDark
+		}
+		st := State{Screen: ScreenMain, Theme: theme, Connection: ConnectionOnline,
+			Chats:          []ChatRow{{ID: 1, Title: "林晓", Initial: "林", AvatarColor: 0x4a90d9}},
+			SelectedChatID: 1,
+			Messages: []MessageRow{
+				{ID: 1, ChatID: 1, Text: "对方消息一", TimeLabel: "13:00", Status: MessageRead},
+				{ID: 2, ChatID: 1, Text: "我的消息二", TimeLabel: "13:01", Outgoing: true, Status: MessageRead},
+			}}
+		app := New(st, Callbacks{})
+		tester := ui.NewTesterWith(app.view, 900, 700, ui.TesterOptions{Dark: dark})
+		tester.SetScale(2) // 像素 = DIP × 2
+		tester.Frame()
+		tester.Advance(400 * time.Millisecond)
+		tester.Frame()
+		img := tester.Image()
+		at := func(x, y float32) ui.Color {
+			c := img.RGBAAt(int(x*2), int(y*2))
+			return ui.Color{R: c.R, G: c.G, B: c.B, A: c.A}
+		}
+		eq := func(name string, got, want ui.Color) {
+			if got != want {
+				t.Errorf("dark=%v %s: got #%02x%02x%02x want #%02x%02x%02x",
+					dark, name, got.R, got.G, got.B, want.R, want.G, want.B)
+			}
+		}
+		in, okIn := tester.Find("对方消息一")
+		out, okOut := tester.Find("我的消息二")
+		if !okIn || !okOut {
+			t.Fatalf("dark=%v 找不到消息文字: %v", dark, tester.Texts())
+		}
+		// 气泡几何：Padding(9,14)，尖角中心在气泡顶+17、向头像侧伸出 6 DIP，
+		// 头像间隔 10 DIP（头像右缘距气泡左缘 10 DIP）。
+		inL, inT := in.X-14, in.Y-9
+		outR, outT := out.X+out.W+14, out.Y-9
+		eq("背景", at(640, 80), bg)
+		eq("incoming 填充中心", at(in.X+in.W/2, in.Y+in.H/2), surface)
+		eq("incoming 尖角内", at(inL-3, inT+17), surface)
+		eq("incoming 尖角外(间隔内)", at(inL-8, inT+17), bg)
+		eq("outgoing 填充中心", at(out.X+out.W/2, out.Y+out.H/2), outgoingBG)
+		eq("outgoing 尖角内", at(outR+3, outT+17), outgoingBG)
+		eq("outgoing 尖角外(间隔内)", at(outR+8, outT+17), bg)
+		// 尖角侧竖边描边：取尖角下方一段（cy+12，避开尖角底边 cy±5 与圆角）。
+		if c := at(inL, inT+12+17); c == bg {
+			t.Errorf("dark=%v incoming 尖角侧竖边应有描边，但取到背景色", dark)
+		}
+		if c := at(outR, outT+12+17); c == bg {
+			t.Errorf("dark=%v outgoing 尖角侧竖边应有描边，但取到背景色", dark)
+		}
+	}
+	run(t, false, ui.Hex("#ffffff"), ui.Hex("#f4f4f5"), ui.RGBA(220, 240, 255, 1))
+	run(t, true, ui.Hex("#18181b"), ui.Hex("#27272a"), ui.RGB(43, 82, 120))
 }
 
 // 点击联系人只更新详情，不自动打开会话；「发消息」才进入会话。

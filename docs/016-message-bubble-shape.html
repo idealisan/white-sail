@@ -98,7 +98,7 @@
 <ul>
   <li><code>bubbleShape(r, radius, outgoing) *ui.Path</code> 生成整条闭合路径；<code>messageBubble</code> 里 <code>Draw</code> 回调中 <code>FillPath</code> + <code>StrokePath</code> 各调一次。</li>
   <li><code>Draw</code> 回调不裁剪到元素矩形内，尖端伸出气泡 6 DIP 是安全的。</li>
-  <li>路径走向（outgoing 为例）：从左上角圆角出发沿顶边 → 右上角圆角 → 右竖边到尖角底边上端 → 尖端 → 底边下端 → 右竖边到右下角 → 底边 → 左下角 → 左竖边 → 闭合；incoming 镜像。</li>
+  <li>路径走向（outgoing 为例）：从远侧（左）上圆角出发沿顶边 → 尖角侧（右）上圆角 → 右竖边到尖角底边上端 → 尖端 → 底边下端 → 右竖边到右下角 → 底边 → 左下角 → 左竖边 → 闭合；<strong>incoming 时 edge（尖角侧）与 far（远侧）整体镜像</strong>（017 修复前只镜像了 edge，导致 incoming 路径塌陷）。</li>
 </ul>
 
 <h2>修订记录（2026-12-04，实现后用户反馈）</h2>
@@ -107,6 +107,7 @@
   <tbody>
     <tr><td>尖端与头像的缝隙</td><td>原「间隔 8 DIP + 尖端伸出 7 DIP」只剩 1 DIP 缝隙，看着太紧；改为<strong>间隔 10 DIP + 伸出 6 DIP</strong>，缝隙 4 DIP。<code>bubbleShape</code> 的 <code>tip</code> 常量 7→6，消息行 <code>Gap(8)</code>→<code>Gap(10)</code>。</td></tr>
     <tr><td>矮气泡尖角</td><td>复核后确认<strong>无需修订</strong>：单行短消息气泡高约 55 DIP，尖角底边（中心 ±5）不会触发「收敛到下角圆角」保护，尖角完整；截图放大验证（TMP/uigen/gui）无压扁现象。</td></tr>
+    <tr><td>incoming 路径塌陷事故（017）</td><td><strong>已修复</strong>：原实现只镜像了尖角侧竖边（edge/sign），远侧竖边坐标未镜像，incoming 闭合路径塌陷成「左缘一条带+尖角」，Fill/Stroke 只画出尖角三角、气泡主体透明（像素实测见 docs/017）。修复后 edge 与 far 同时镜像，路径为完整一圈；回归测试 <code>TestBubblePathFilledAndStroked</code> 逐像素断言填充中心/尖角内 = 底色、尖角外 = 背景、尖角侧竖边有描边（浅色+深色）。</td></tr>
   </tbody>
 </table>
 

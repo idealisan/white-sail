@@ -660,20 +660,31 @@ func (a *App) messageAvatar(c *ui.Context, msg MessageRow) {
 // bubbleShape 生成“圆角矩形 + 指向头像的尖角”的单一路径。
 // 尖角在朝向头像的竖边上（outgoing 为右边，否则左边），其中心与头像
 // 中心平齐：头像 34×34 且顶部对齐（AlignItems Start），故尖角中心在
-// y+17。尖端水平伸出 tip（落在 8 DIP 头像间隔内），底边沿竖边高 2*half。
-// 路径整体闭合，FillPath 填充、StrokePath 描边后边框沿尖角连续不断。
+// y+17。尖端水平伸出 tip（落在 10 DIP 头像间隔内，与头像留 4 DIP 缝隙），
+// 底边沿竖边高 2*half。路径整体闭合，FillPath 填充、StrokePath 描边后
+// 边框沿尖角连续不断。
+//
+// 注意：edge（尖角侧竖边）和 far（远侧竖边）必须同时随 outgoing 镜像。
+// 017 事故：此前只镜像了 edge，incoming 的顶边/底边/远侧竖边坐标仍按
+// 「尖角在右」计算，整条路径塌陷成左缘一条带+尖角，Fill/Stroke 只画出
+// 尖角三角、气泡主体完全透明（像素实测见 docs/017）。
 func bubbleShape(r ui.Rect, radius float32, outgoing bool) *ui.Path {
 	const (
 		tip  = 6 // 尖角伸出长度（行内 Gap 10，与头像留 4 DIP 缝隙）
 		half = 5 // 尖角底边半高（整高 10）
 	)
 	x, y, w, h := r.X, r.Y, r.W, r.H
-	edge := x + w // 朝向头像一侧的竖边
+	edge, far := x+w, x // edge = 朝向头像的竖边，far = 远离头像的竖边
 	sign := float32(1)
 	if !outgoing {
-		edge = x
+		edge, far = x, x+w
 		sign = -1
 	}
+	dir := float32(-1) // far 处圆角切线方向（far 在右侧时向左画）
+	if far == x {
+		dir = 1
+	}
+	startX := far + dir*radius
 	cy := y + 17 // 头像中心高度
 	// 气泡太矮时尖角底边压到下角，收敛到底边圆角之上。
 	baseLo, baseHi := cy-half, cy+half
@@ -681,7 +692,7 @@ func bubbleShape(r ui.Rect, radius float32, outgoing bool) *ui.Path {
 		baseHi = y + h - radius
 	}
 	path := new(ui.Path)
-	path.MoveTo(x+radius, y).
+	path.MoveTo(startX, y).
 		LineTo(edge-sign*radius, y)
 	path.QuadTo(edge, y, edge, y+radius).
 		LineTo(edge, baseLo).
@@ -689,10 +700,10 @@ func bubbleShape(r ui.Rect, radius float32, outgoing bool) *ui.Path {
 		LineTo(edge, baseHi).
 		LineTo(edge, y+h-radius)
 	path.QuadTo(edge, y+h, edge-sign*radius, y+h).
-		LineTo(x+radius, y+h)
-	path.QuadTo(x, y+h, x, y+h-radius).
-		LineTo(x, y+radius)
-	path.QuadTo(x, y, x+radius, y).
+		LineTo(startX, y+h)
+	path.QuadTo(far, y+h, far, y+h-radius).
+		LineTo(far, y+radius)
+	path.QuadTo(far, y, startX, y).
 		Close()
 	return path
 }
