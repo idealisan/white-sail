@@ -48,7 +48,9 @@ func main() {
 		lastMsg: "emoji 混杂 🎉", timeLbl: "10:01", messages: varietyMessages()}
 	longChat := chatFixture{id: 2002, title: "样例·长文本", initial: "长", color: 0xdb2777,
 		lastMsg: "1000 字长消息…", timeLbl: "10:02", messages: longMessages()}
-	chats = append(chats, varietyChat, longChat)
+	mediaChat := chatFixture{id: 2003, title: "样例·富媒体", initial: "媒", color: 0x7c3aed,
+		lastMsg: "[📷 图片 320×240]", timeLbl: "10:03", messages: mediaMessages()}
+	chats = append(chats, varietyChat, longChat, mediaChat)
 	selected := chats[0] // 30 轮对话的私聊
 
 	base := view.State{
@@ -99,6 +101,8 @@ func main() {
 		{name: "09-variety-light", state: withChat(base, varietyChat), width: 120, height: 50},
 		{name: "10-variety-dark", state: withTheme(withChat(base, varietyChat), view.ThemeDark), width: 120, height: 50},
 		{name: "11-longtext-light", state: withChat(base, longChat), width: 120, height: 60},
+		// 富媒体样例：photo 带 caption、audio、video、file、link、other（全部合成数据）。
+		{name: "12-media-light", state: withChat(base, mediaChat), width: 120, height: 50},
 	}
 
 	for _, sc := range screens {
@@ -356,6 +360,46 @@ func longMessages() []view.MessageRow {
 			Text: cnRepeat(300), TimeLabel: "10:10", DateLabel: "今天", Status: view.MessageRead},
 		{ID: 9101, ChatID: 2002, SenderID: 1, SenderName: "我",
 			Text: cnRepeat(1000), TimeLabel: "10:11", Outgoing: true, Status: view.MessageRead},
+	}
+}
+
+// mediaMessages 生成富媒体样例消息（全部合成数据，与 GUI 代理同一批内容）：
+// photo 带 caption、audio、video、file、link、other，incoming/outgoing 混合。
+func mediaMessages() []view.MessageRow {
+	return []view.MessageRow{
+		{ID: 9200, ChatID: 2003, SenderID: 7, SenderName: "样例·富媒体",
+			Kind:  view.KindPhoto,
+			Media: &view.MessageMedia{MimeType: "image/jpeg", SizeBytes: 184320, Width: 320, Height: 240},
+			Text:  "昨晚拍的海上日落，原图发你 👀", TimeLabel: "10:10",
+			DateLabel: "今天", Status: view.MessageRead},
+		{ID: 9201, ChatID: 2003, SenderID: 1, SenderName: "我",
+			Kind:      view.KindAudio,
+			Media:     &view.MessageMedia{FileName: "voice-note-0042.ogg", MimeType: "audio/ogg", DurationSec: 42, SizeBytes: 96400},
+			TimeLabel: "10:11", Outgoing: true, Status: view.MessageRead},
+		{ID: 9202, ChatID: 2003, SenderID: 7, SenderName: "样例·富媒体",
+			Kind:  view.KindVideo,
+			Media: &view.MessageMedia{FileName: "sunset-clip.mp4", MimeType: "video/mp4", DurationSec: 42, Width: 640, Height: 360, SizeBytes: 8400000},
+			Text:  "完整版在这儿", TimeLabel: "10:12", Status: view.MessageRead},
+		{ID: 9203, ChatID: 2003, SenderID: 1, SenderName: "我",
+			Kind:      view.KindFile,
+			Media:     &view.MessageMedia{FileName: "白帆-需求评审-v3.docx", MimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", SizeBytes: 1258291},
+			TimeLabel: "10:13", Outgoing: true, Status: view.MessageSent},
+		{ID: 9204, ChatID: 2003, SenderID: 7, SenderName: "样例·富媒体",
+			Kind: view.KindLink,
+			Media: &view.MessageMedia{
+				URL:         "https://example.com/blog/white-sail-v0.2-release-notes?from=chat",
+				Title:       "White Sail v0.2.0 发布说明：GUI 组件化、代理面板与 TUI 富媒体占位渲染",
+				Description: "本次更新把 GUI 渲染层拆成可复用组件，新增代理列表与一键测试连接，TUI 侧开始按 Kind 渲染富媒体消息的文字占位块（缩略图下载是后续任务），欢迎试用并反馈……这段描述会超宽截断。",
+			},
+			TimeLabel: "10:14", Status: view.MessageRead},
+		{ID: 9205, ChatID: 2003, SenderID: 1, SenderName: "我",
+			Kind:      view.KindOther, // 贴纸等未支持类型，占位文案兜底
+			Media:     &view.MessageMedia{},
+			TimeLabel: "10:15", Outgoing: true, Status: view.MessageSending},
+		{ID: 9206, ChatID: 2003, SenderID: 7, SenderName: "样例·富媒体",
+			Kind:      view.KindPhoto, // 尺寸未知时只显示「图片」
+			Media:     &view.MessageMedia{MimeType: "image/png", SizeBytes: 51200},
+			TimeLabel: "10:16", Status: view.MessageRead},
 	}
 }
 

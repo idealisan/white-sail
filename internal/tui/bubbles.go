@@ -38,11 +38,13 @@ func (m *Model) rebuildMessages() {
 	m.messages.GotoBottom()
 }
 
-// messageBlock 渲染一条消息气泡（016/017）：
+// messageBlock 渲染一条消息气泡（016/017，富媒体占位 018-B / 019 §7）：
 //   - 时间在气泡外、底部对齐：incoming 在气泡右侧，outgoing 在气泡左侧；
 //   - 状态勾在气泡内右下角（仅 outgoing）：… / ✓ / ✓✓(绿) / !（红）；
 //   - 尾部画在头像一侧边缘的中线（incoming ◖，outgoing ◗）；
-//   - 气泡最大宽 460px 的终端等价（不超过视口）。
+//   - 气泡最大宽 460px 的终端等价（不超过视口）；
+//   - 纯文本（Kind 零值/KindText）走原有路径，像素与行数不变；
+//     富媒体 Kind 先渲染媒体占位块，caption（Text）在其下方正常折行。
 func (m *Model) messageBlock(msg view.MessageRow, w int) []string {
 	p := m.colors()
 	// 给头像(3)+尾部(1)+气泡外时间(≤6)留位，避免视口裁行
@@ -57,14 +59,28 @@ func (m *Model) messageBlock(msg view.MessageRow, w int) []string {
 	if wrapW < 4 {
 		wrapW = 4
 	}
-	textLines := wrapText(msg.Text, wrapW)
-	textW := 0
-	for _, l := range textLines {
-		textW = max(textW, dispW(l))
+	var contentLines []string
+	contentW := 0
+	if isMediaKind(msg.Kind) {
+		// 媒体占位块宽度不超过 maxBubble（018-B）
+		var mediaW int
+		contentLines, mediaW = mediaBlock(msg.Kind, msg.Media, wrapW)
+		contentW = mediaW
+		if msg.Text != "" { // caption：媒体块下方正常折行
+			for _, l := range wrapText(msg.Text, wrapW) {
+				contentLines = append(contentLines, l)
+				contentW = max(contentW, dispW(l))
+			}
+		}
+	} else {
+		contentLines = wrapText(msg.Text, wrapW)
+		for _, l := range contentLines {
+			contentW = max(contentW, dispW(l))
+		}
 	}
-	bubbleW := textW + 4
+	bubbleW := contentW + 4
 	if msg.Outgoing && tickW > 0 {
-		bubbleW = textW + tickW + 5
+		bubbleW = contentW + tickW + 5
 	}
 	if bubbleW > w {
 		bubbleW = w
@@ -79,11 +95,11 @@ func (m *Model) messageBlock(msg view.MessageRow, w int) []string {
 	bg := lipgloss.NewStyle().Background(bgC)
 	bd := lipgloss.NewStyle().Foreground(bdC).Background(bgC)
 
-	bubble := make([]string, 0, len(textLines)+2)
+	bubble := make([]string, 0, len(contentLines)+2)
 	bubble = append(bubble, bd.Render("╭"+strings.Repeat("─", bubbleW-2)+"╮"))
-	for i, l := range textLines {
-		inner := " " + l + strings.Repeat(" ", textW-dispW(l))
-		if msg.Outgoing && i == len(textLines)-1 && tick != "" {
+	for i, l := range contentLines {
+		inner := " " + l + strings.Repeat(" ", contentW-dispW(l))
+		if msg.Outgoing && i == len(contentLines)-1 && tick != "" {
 			inner += " " + tickStyle.Render(tick) + " "
 		} else {
 			inner += " "
