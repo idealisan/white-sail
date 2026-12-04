@@ -640,35 +640,42 @@ func (a *App) messageAvatar(c *ui.Context, msg MessageRow) {
 }
 
 // bubbleShape 生成“圆角矩形 + 指向头像的尖角”的单一路径。
-// 尖角从朝向头像的那条竖边伸出（outgoing 为右边，否则左边），靠近顶部，
-// 路径整体闭合，因此 FillPath 填充、StrokePath 描边后边框沿尖角连续不断。
+// 尖角位于顶边靠头像一侧的角上（outgoing 为右上角，否则左上角）：
+// 尖端与顶边平齐、水平指向头像（伸出 tip，落在头像间隔内），
+// 斜边从尖端连回同侧竖边（距顶 base）。路径整体闭合，
+// FillPath 填充、StrokePath 描边后边框沿尖角连续不断。
 func bubbleShape(r ui.Rect, radius float32, outgoing bool) *ui.Path {
 	const (
-		tailTop = 12 // 尖角底边起点（距气泡顶）
-		tailLen = 10 // 尖角底边高度
-		tip     = 7  // 尖角伸出长度
+		tip  = 7  // 尖角伸出长度
+		base = 16 // 尖角底边沿竖边的高度
 	)
 	x, y, w, h := r.X, r.Y, r.W, r.H
-	edge := x + w // 右边
-	sign := float32(1)
-	if !outgoing {
-		edge = x // 左边
-		sign = -1
-	}
 	path := new(ui.Path)
-	path.MoveTo(x+radius, y)
-	path.LineTo(edge-sign*radius, y)
-	path.QuadTo(edge, y, edge, y+radius) // 朝向头像一侧的上角
-	// 竖边到尖角底边，出尖，再回到竖边继续向下。
-	path.LineTo(edge, y+tailTop)
-	path.LineTo(edge+sign*tip, y+tailTop+tailLen/2)
-	path.LineTo(edge, y+tailTop+tailLen)
-	path.LineTo(edge, y+h-radius)
-	path.QuadTo(edge, y+h, edge-sign*radius, y+h) // 下角
-	path.LineTo(x+radius, y+h)
-	path.QuadTo(x, y+h, x, y+h-radius)
-	path.LineTo(x, y+radius)
-	path.QuadTo(x, y, x+radius, y)
+	if outgoing {
+		// 尖角在右上角：顶边 → 右上角 → 尖端 → 斜边回右边 → 其余三边。
+		path.MoveTo(x+radius, y).
+			LineTo(x+w, y).
+			LineTo(x+w+tip, y).
+			LineTo(x+w, y+base).
+			LineTo(x+w, y+h-radius)
+		path.QuadTo(x+w, y+h, x+w-radius, y+h).
+			LineTo(x+radius, y+h)
+		path.QuadTo(x, y+h, x, y+h-radius).
+			LineTo(x, y+radius)
+		path.QuadTo(x, y, x+radius, y)
+	} else {
+		// 尖角在左上角（镜像）。
+		path.MoveTo(x+w-radius, y).
+			LineTo(x, y).
+			LineTo(x-tip, y).
+			LineTo(x, y+base).
+			LineTo(x, y+h-radius)
+		path.QuadTo(x, y+h, x+radius, y+h).
+			LineTo(x+w-radius, y+h)
+		path.QuadTo(x+w, y+h, x+w, y+h-radius).
+			LineTo(x+w, y+radius)
+		path.QuadTo(x+w, y, x+w-radius, y)
+	}
 	path.Close()
 	return path
 }
