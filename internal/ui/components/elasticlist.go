@@ -64,8 +64,13 @@ func ElasticScroll(c *ui.Context, p ElasticScrollProps) {
 		shown = outer.Jump("elasticPull", elasticPull(s.target, winH))
 	} else {
 		s.target = 0
-		// 回弹干脆：较短时长 + 很小弹性，避免「扯过头停太久」。
-		shown = outer.Spring("elasticPull", 0, ui.SpringOptions{Duration: 200 * time.Millisecond, Bounce: 0.12})
+		// 回弹干脆：临界阻尼（Bounce=0 不过冲）+ 较短时长 + 较大收敛阈值，
+		// 砍掉弹簧末尾指数衰减的「慢慢爬回」拖尾（用户反馈结尾太慢）。
+		shown = outer.Spring("elasticPull", 0, ui.SpringOptions{
+			Duration:  180 * time.Millisecond,
+			Bounce:    0,
+			Precision: 0.5,
+		})
 	}
 	outer.Translate(0, shown).Children(func() {
 		p.Child(c)
