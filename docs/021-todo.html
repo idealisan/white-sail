@@ -31,7 +31,7 @@
     <tr><td>T2</td><td>对方（incoming）消息气泡配色对比度偏低：气泡底 <code>Surface #f4f4f5</code> 落在窗口背景 <code>#ffffff</code> 上几乎融为一体。待设计确认后调整（加深底色或加边框）。</td><td>P2</td><td>待办（需用户确认方案）</td><td>用户已知悉的独立未办事项，2026-12-04 记录</td></tr>
     <tr><td>T3</td><td>任务 A：UI 组件化（docs/019 §5 六步迁移），拆为 5 条并行工作流（叶子组件 / mainwindow / contacts / proxy / settings+screens），各在独立 git worktree 分支上开发，合并后做第 6 步清理。</td><td>P0</td><td>已完成（2026-12-04，5 条并行工作流 ws1/ws3/ws4/ws5/ws2 全部合并 main，第 6 步清理完成，见 docs/019 §9 实施记录；最新 main <code>89d4ebd</code>）</td><td>docs/019；命名约定：MessageItem（列表项）/ Bubble（真气泡）/ InputPanel（原 Composer）</td></tr>
     <tr><td>T4</td><td>任务 B：富媒体消息类型（图片/音频/视频/文件/链接预览），依赖任务 A 的 MessageItem 按 <code>Msg.Kind</code> 分支。</td><td>P1</td><td>待开始（依赖 T3）</td><td>docs/018-B、019 §7</td></tr>
-    <tr><td>T5</td><td>按 GUI 布局更新 TUI（<code>internal/tui</code>）：对齐 010 静音徽标、011/014 导航与列表、013 会话信息、016 消息气泡第二轮布局（时间外置、勾在气泡内右下角）、017 入射气泡路径修复等。只读 GUI 代码当规格，不动 <code>internal/ui</code> 与共享包，避免影响任务 A 的并行开发。</td><td>P1</td><td>进行中（2026-12-04 启动，worktree ws6-tui，分支 taskT/ws6-tui）</td><td>docs/006（TUI 需求）、010/011/013/014/016/017（GUI 布局规格）、022 实施记录</td></tr>
+    <tr><td>T5</td><td>按 GUI 布局更新 TUI（<code>internal/tui</code>）：对齐 010 静音徽标、011/014 导航与列表、013 会话信息、016 消息气泡第二轮布局（时间外置、勾在气泡内右下角）、017 入射气泡路径修复等。只读 GUI 代码当规格，不动 <code>internal/ui</code> 与共享包，避免影响任务 A 的并行开发。</td><td>P1</td><td>已完成（2026-12-04，分支 taskT/ws6-tui 合并进 main；对齐清单见 docs/022；含输入框统一 <code>[内容|光标]</code>、api_hash 不脱敏、G 快捷键保持）</td><td>docs/006、010/011/013/014/016/017、022。遗留小瑕疵：① 选中会话行的预览行（第二行）左侧约 4 格残留选中背景色块（lipgloss 嵌套前导空格带了头像背景）；② 终端字体不支持阿拉伯文（RTL 样例显示为方框），GUI 侧 bidi 双向排列亦未验证；③ ansi2png.py 已修复行高溢出与 keep_bg 色块残留（与真实终端 SGR 行为一致）</td></tr>
   </tbody>
 </table>
 

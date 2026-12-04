@@ -23,8 +23,10 @@ CJK_INDEX = 1  # NSimSun
 ASCII_SIZE = 20
 CJK_SIZE = 24
 CELL_W = 12
-LINE_H = 24
-BASELINE = 19
+# 行高要容纳 CJK 字形的完整 ascender+descender（simsun 24px 约 28px 高），
+# 否则字形顶部会溢出行框、与上一行文字视觉重叠（2026-12-04 修复）。
+LINE_H = 30
+BASELINE = 24
 PAD = 20
 
 LIGHT_FG = (31, 35, 40)
@@ -61,12 +63,12 @@ def char_width(ch):
 def parse_line(line, fg, bg, bold, reverse):
     """把一行拆成 (text, fg, bg, bold, reverse) 片段，并返回结束时的样式。
 
-    嵌套的 lipgloss 渲染常以内层 \x1b[0m 收尾，真实终端会把外层面板背景一起清掉；
-    截图时保留当前行已设置的背景，避免输入框等处出现突兀的深色块。
+    与真实终端一致：\x1b[0m 全部复位（包括背景），样式状态跨行延续。
+    （曾为绕过 lipgloss 内层 0m 保留背景而加了 keep_bg，但副作用是行尾未清
+    背景时整行空白继承上一段背景色、画出横贯的色块，2026-12-04 去掉。）
     """
     runs = []
     pos = 0
-    keep_bg = None
     for m in ANSI_RE.finditer(line):
         if m.start() > pos:
             runs.append((line[pos:m.start()], fg, bg, bold, reverse))
@@ -75,8 +77,7 @@ def parse_line(line, fg, bg, bold, reverse):
         while i < len(codes):
             c = codes[i]
             if c == 0:
-                fg, bold, reverse = None, False, False
-                bg = keep_bg
+                fg, bg, bold, reverse = None, None, False, False
             elif c == 1:
                 bold = True
             elif c == 22:
@@ -89,7 +90,6 @@ def parse_line(line, fg, bg, bold, reverse):
                 fg = None
             elif c == 49:
                 bg = None
-                keep_bg = None
             elif c in (38, 48):
                 if i + 1 < len(codes) and codes[i + 1] == 2 and i + 4 < len(codes):
                     color = (codes[i + 2], codes[i + 3], codes[i + 4])
@@ -98,7 +98,6 @@ def parse_line(line, fg, bg, bold, reverse):
                         fg = color
                     else:
                         bg = color
-                        keep_bg = color
                 elif i + 1 < len(codes) and codes[i + 1] == 5 and i + 2 < len(codes):
                     color = xterm256(codes[i + 2])
                     i += 2
@@ -106,7 +105,6 @@ def parse_line(line, fg, bg, bold, reverse):
                         fg = color
                     else:
                         bg = color
-                        keep_bg = color
             i += 1
         pos = m.end()
     if pos < len(line):
