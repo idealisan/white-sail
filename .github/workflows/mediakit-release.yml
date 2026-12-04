@@ -1,0 +1,159 @@
+name: MediaKit Release
+
+# 媒体引擎子项目：打 mediakit-v* tag 时，多平台编译自包含动态库并发布到 GitHub Release。
+# 产物只有动态库单文件（libmediakit-<os>-<arch>.{dylib,so,dll}），FFMPEG 静态内置。
+on:
+  push:
+    tags: ['mediakit-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: 构建 ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-amd64
+            runner: macos-13
+            goos: darwin
+            goarch: amd64
+            triplet: x64-osx
+            shell: bash
+          - target: darwin-arm64
+            runner: macos-14
+            goos: darwin
+            goarch: arm64
+            triplet: arm64-osx
+            shell: bash
+          - target: linux-amd64
+            runner: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            triplet: x64-linux
+            shell: bash
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+            triplet: arm64-linux
+            shell: bash
+          - target: windows-amd64
+            runner: windows-latest
+            goos: windows
+            goarch: amd64
+            triplet: x64-windows-static
+            shell: cmd
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: mediakit/go.mod
+          cache-dependency-path: mediakit/go.sum
+
+      # vcpkg 在所有平台都提供静态 FFMPEG 开发库（头文件 + .a/.lib）：
+      #   Windows 用 x64-windows-static / arm64-windows-static；
+      #   Linux/macOS 的默认 triplet 静态链接，产出 libav*.a。
+      # 若某 triplet 在 vcpkg 中不可用，CI 会明确失败；可改用源码编译静态库
+      # （见 README「从源码编译静态库」），把产物放到 FFMPEG_DIR 即可。
+      - name: 安装 vcpkg（macOS/Linux）
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+
+      - name: 安装 vcpkg（Windows）
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          git clone --depth 1 https://github.com/microsoft/vcpkg.git "%RUNNER_TEMP%\vcpkg"
+          call "%RUNNER_TEMP%\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+
+      - name: 用 vcpkg 编译安装 FFMPEG 静态库（macOS/Linux）
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/vcpkg/vcpkg" install "ffmpeg:${{ matrix.triplet }}" --disableMetrics
+          echo "FFMPEG_DIR=$RUNNER_TEMP/vcpkg/installed/${{ matrix.triplet }}" >> "$GITHUB_ENV"
+
+      - name: 用 vcpkg 编译安装 FFMPEG 静态库（Windows）
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call "%RUNNER_TEMP%\vcpkg\vcpkg.exe" install "ffmpeg:${{ matrix.triplet }}" --disableMetrics
+          echo FFMPEG_DIR=%RUNNER_TEMP%\vcpkg\installed\${{ matrix.triplet }}>> %GITHUB_ENV%
+
+      - name: 确定版本号
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_NAME}" == mediakit-v* ]]; then
+            echo "MEDIAKIT_VERSION=${GITHUB_REF_NAME#mediakit-v}" >> "$GITHUB_ENV"
+          else
+            echo "MEDIAKIT_VERSION=0.0.0-dev" >> "$GITHUB_ENV"
+          fi
+
+      - name: 构建动态库（macOS/Linux）
+        if: runner.os != 'Windows'
+        shell: bash
+        working-directory: mediakit
+        run: |
+          set -euo pipefail
+          chmod +x build.sh
+          TARGET_OS=${{ matrix.goos }} TARGET_ARCH=${{ matrix.goarch }} \
+            OUT_DIR="$RUNNER_TEMP/out" ./build.sh
+          ls -lh "$RUNNER_TEMP/out"
+
+      - name: 构建动态库（Windows）
+        if: runner.os == 'Windows'
+        shell: cmd
+        working-directory: mediakit
+        run: |
+          set TARGET_ARCH=${{ matrix.goarch }}
+          set OUT_DIR=%RUNNER_TEMP%\out
+          call build.bat
+          dir "%RUNNER_TEMP%\out"
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: mediakit-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/out/libmediakit-*.dylib
+            ${{ runner.temp }}/out/libmediakit-*.so
+            ${{ runner.temp }}/out/libmediakit-*.dll
+          if-no-files-found: error
+
+  release:
+    name: 发布到 GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/mediakit-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 下载全部构建产物
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: 列出待发布文件
+        run: ls -lh artifacts
+
+      - name: 创建 Release 并上传动态库
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: MediaKit ${{ github.ref_name }}
+          generate_release_notes: true
+          files: artifacts/libmediakit-*
