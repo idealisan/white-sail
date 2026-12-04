@@ -8,7 +8,6 @@ package tui
 import (
 	"log/slog"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -90,6 +89,7 @@ type Model struct {
 	proxyCursor  int
 	proxyEditID  string
 	proxyLastKey string // 避免状态刷新覆盖正在编辑的条目
+	proxyErr     string // 编辑表单的原位校验错误（015）
 
 	// state.APIHash 是脱敏值，只作为占位提示，绝不当作草稿值回填。
 	hashHint string
@@ -129,6 +129,8 @@ func New(state view.State, handler view.EventHandler) *Model {
 	m.proxyPass.EchoMode = textinput.EchoPassword
 	m.apiID.SetValue(state.APIID)
 	m.proxyType = 0
+	m.syncViewport()
+	m.rebuildMessages()
 
 	slog.Info("tui model created", "action", "tui.New", "screen", state.Screen,
 		"login_step", state.LoginStep)
@@ -286,8 +288,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m.messages.Width = max(10, m.width-2)
-		m.messages.Height = max(3, m.height-9)
+		m.syncViewport()
 		m.rebuildMessages()
 		return m, nil
 	case tea.KeyMsg:
@@ -312,7 +313,19 @@ func (m *Model) applyState(s view.State) tea.Cmd {
 	old := m.state
 	m.state = s
 	m.logTransition(old, s)
+	if old.Screen != s.Screen {
+		// 导航高亮跟随屏幕（011/014）
+		switch s.Screen {
+		case view.ScreenMain:
+			m.navIndex = 0
+		case view.ScreenContacts:
+			m.navIndex = 1
+		case view.ScreenSettings:
+			m.navIndex = 2
+		}
+	}
 	m.chatCursor = clamp(m.chatCursor, 0, max(0, len(s.Chats)-1))
+	m.syncViewport()
 	m.rebuildMessages()
 	editKey := ""
 	if s.ProxyEditing != nil {
@@ -325,6 +338,7 @@ func (m *Model) applyState(s view.State) tea.Cmd {
 		m.proxyLastKey = editKey
 		m.proxyCursor = 0
 		m.proxyEditID = ""
+		m.proxyErr = ""
 		if s.ProxyEditing != nil {
 			m.proxyType = proxyTypeIndex(s.ProxyEditing.Type)
 			m.proxyEditID = s.ProxyEditing.ID
@@ -518,16 +532,26 @@ func (m *Model) handleMainKey(msg tea.KeyMsg) tea.Cmd {
 			m.handler.OnSearch(m.search.Value())
 			return cmd
 		}
+		listLen := len(m.state.Chats)
+		if m.state.Screen == view.ScreenContacts {
+			listLen = len(m.state.Contacts)
+		}
 		switch key {
 		case "/":
 			m.searchActive = true
 			return m.focusActive()
 		case "up", "k":
-			m.chatCursor = clamp(m.chatCursor-1, 0, max(0, len(m.state.Chats)-1))
+			m.chatCursor = clamp(m.chatCursor-1, 0, max(0, listLen-1))
 		case "down", "j":
-			m.chatCursor = clamp(m.chatCursor+1, 0, max(0, len(m.state.Chats)-1))
+			m.chatCursor = clamp(m.chatCursor+1, 0, max(0, listLen-1))
 		case "enter":
-			if m.chatCursor < len(m.state.Chats) {
+			if m.state.Screen == view.ScreenContacts {
+				if m.chatCursor < len(m.state.Contacts) {
+					c := m.state.Contacts[m.chatCursor]
+					slog.Info("tui contact selected", "action", "tui.contact", "contact_id", c.ID)
+					m.handler.OnSelectContact(c.ID)
+				}
+			} else if m.chatCursor < len(m.state.Chats) {
 				chat := m.state.Chats[m.chatCursor]
 				slog.Info("tui chat selected", "action", "tui.chat", "chat_id", chat.ID)
 				m.handler.OnSelectChat(chat.ID)
@@ -547,8 +571,17 @@ func (m *Model) handleMainKey(msg tea.KeyMsg) tea.Cmd {
 	default: // focusMessages
 		switch key {
 		case "esc":
+			if m.state.ChatInfoPanel {
+				slog.Info("tui chat info closed", "action", "tui.chatinfo", "chat_id", m.state.SelectedChatID)
+				m.handler.OnCloseChatInfo()
+				return nil
+			}
 			m.focus = focusNav
 			return m.focusActive()
+		case "i", "I":
+			slog.Info("tui chat info opened", "action", "tui.chatinfo", "chat_id", m.state.SelectedChatID)
+			m.handler.OnOpenChatInfo()
+			return nil
 		case "up", "down", "pgup", "pgdown":
 			_, cmd := m.messages.Update(msg)
 			return cmd
@@ -574,6 +607,14 @@ func (m *Model) handleMainKey(msg tea.KeyMsg) tea.Cmd {
 func (m *Model) handleSettingsKey(msg tea.KeyMsg) tea.Cmd {
 	key := msg.String()
 	switch key {
+	case "up", "k":
+		slog.Info("tui settings section", "action", "tui.settings", "section", prevSection(m.state.SettingsSection))
+		m.handler.OnSettingsSection(prevSection(m.state.SettingsSection))
+		return nil
+	case "down", "j":
+		slog.Info("tui settings section", "action", "tui.settings", "section", nextSection(m.state.SettingsSection))
+		m.handler.OnSettingsSection(nextSection(m.state.SettingsSection))
+		return nil
 	case "esc":
 		slog.Info("tui leave settings", "action", "tui.settings")
 		m.handler.OnNavigate(view.ScreenMain)
@@ -674,6 +715,14 @@ func (m *Model) handleProxyKey(msg tea.KeyMsg) tea.Cmd {
 			m.leaveProxyEdit()
 			return m.focusActive()
 		}
+	case "t", "T":
+		// 只在类型行聚焦时触发测试，避免吞掉输入框里的 t（015 AC-52）。
+		if m.proxyCursor == 0 {
+			slog.Info("tui proxy test", "action", "tui.proxy", "proxy_type", proxyTypes[m.proxyType])
+			m.handler.OnTestProxy(proxyTypes[m.proxyType], m.proxyAddr.Value(),
+				m.proxyPort.Value(), m.proxyUser.Value(), m.proxyPass.Value())
+			return nil
+		}
 	case "enter":
 		m.saveProxy()
 		return m.focusActive()
@@ -688,11 +737,27 @@ func (m *Model) leaveProxyEdit() {
 	m.proxyPass.SetValue("")
 }
 
-// saveProxy 把编辑草稿经回调交给 app，密码只走回调不入 State、不写日志。
+// saveProxy 先做原位校验（015），再把编辑草稿经回调交给 app；
+// 密码只走回调不入 State、不写日志。
 func (m *Model) saveProxy() {
+	addr, port := m.proxyAddr.Value(), m.proxyPort.Value()
+	m.proxyErr = ""
+	switch {
+	case addr == "":
+		m.proxyErr = "地址不能为空"
+	case port == "":
+		m.proxyErr = "端口不能为空"
+	default:
+		if _, err := strconv.Atoi(port); err != nil {
+			m.proxyErr = "端口必须是数字"
+		}
+	}
+	if m.proxyErr != "" {
+		return
+	}
 	slog.Info("tui proxy saved", "action", "tui.proxy", "proxy_type", proxyTypes[m.proxyType])
-	m.handler.OnSaveProxy(m.proxyEditID, proxyTypes[m.proxyType], m.proxyAddr.Value(),
-		m.proxyPort.Value(), m.proxyUser.Value(), m.proxyPass.Value())
+	m.handler.OnSaveProxy(m.proxyEditID, proxyTypes[m.proxyType], addr,
+		port, m.proxyUser.Value(), m.proxyPass.Value())
 	m.leaveProxyEdit()
 }
 
@@ -704,40 +769,6 @@ func (m *Model) updateActiveKey(msg tea.KeyMsg) tea.Cmd {
 	var cmd tea.Cmd
 	*in, cmd = in.Update(msg)
 	return cmd
-}
-
-func (m *Model) rebuildMessages() {
-	if len(m.state.Messages) == 0 {
-		m.messages.SetContent("暂无消息")
-		return
-	}
-	var lines []string
-	prevDate := ""
-	for _, msg := range m.state.Messages {
-		if msg.DateLabel != "" && msg.DateLabel != prevDate {
-			lines = append(lines, "── "+msg.DateLabel+" ──")
-			prevDate = msg.DateLabel
-		}
-		name := msg.SenderName
-		if name == "" {
-			name = strconv.FormatInt(msg.SenderID, 10)
-		}
-		mark := ""
-		switch msg.Status {
-		case view.MessageSending:
-			mark = " …"
-		case view.MessageSent:
-			mark = " ✓"
-		case view.MessageRead:
-			mark = " ✓✓"
-		case view.MessageFailed:
-			mark = " !"
-		}
-		lines = append(lines, name+"  "+msg.TimeLabel+mark)
-		lines = append(lines, "  "+msg.Text)
-	}
-	m.messages.SetContent(strings.Join(lines, "\n"))
-	m.messages.GotoBottom()
 }
 
 func clamp(v, lo, hi int) int {
