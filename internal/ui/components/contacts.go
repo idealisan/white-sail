@@ -67,11 +67,7 @@ type ContactListPanelProps struct {
 	Contacts   []view.ContactRow
 	SelectedID int64
 	// List 是虚拟列表状态，由调用方持有并跨帧复用（019 §8：组件自身不留跨帧可变状态）。
-	List *ui.ListState
-	// Scroll 是列表的滚动状态，用于弹性回弹判断是否已在顶部/底部。
-	Scroll *ui.ScrollState
-	// Elastic 是弹性滚动状态（越界回弹）；nil 时不做弹性。
-	Elastic      *ElasticScrollState
+	List         *ui.ListState
 	AvatarSource func(path string) ui.ImageSource
 	OnSelect     func(id int64)
 }
@@ -92,30 +88,19 @@ func ContactListPanel(c *ui.Context, p ContactListPanelProps) {
 			}
 			return i
 		}
-		renderList := func(c *ui.Context) {
-			// 列表本身不留内边距、行间不留空隙（2026-12-04 用户要求）：
-			// 每个 item 是占满全宽的矩形，视觉上整列被行高切成若干格。
-			list := ui.List(c, p.List, len(p.Contacts), func(i int) {
-				if i >= len(p.Contacts) {
-					return
-				}
-				ContactListItem(c, ContactListItemProps{
-					Contact:      p.Contacts[i],
-					Selected:     p.Contacts[i].ID == p.SelectedID,
-					AvatarSource: p.AvatarSource,
-					OnSelect:     p.OnSelect,
-				})
-			}).Grow(1).Padding(0).Gap(0)
-			if p.Scroll != nil {
-				list.TrackScroll(p.Scroll)
+		// 列表本身不留内边距、行间不留空隙（2026-12-04 用户要求）：
+		// 每个 item 是占满全宽的矩形，视觉上整列被行高切成若干格。
+		ui.List(c, p.List, len(p.Contacts), func(i int) {
+			if i >= len(p.Contacts) {
+				return
 			}
-		}
-		// 有弹性状态时套一层越界回弹；否则直接渲染。
-		if p.Elastic != nil {
-			ElasticScroll(c, ElasticScrollProps{State: p.Elastic, Scroll: p.Scroll, Child: renderList})
-		} else {
-			renderList(c)
-		}
+			ContactListItem(c, ContactListItemProps{
+				Contact:      p.Contacts[i],
+				Selected:     p.Contacts[i].ID == p.SelectedID,
+				AvatarSource: p.AvatarSource,
+				OnSelect:     p.OnSelect,
+			})
+		}).Grow(1).Padding(0).Gap(0)
 	})
 }
 

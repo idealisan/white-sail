@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/idealisan/white-sail/internal/ui/components"
 	"github.com/idealisan/white-sail/internal/view"
 )
 
@@ -55,10 +54,7 @@ type App struct {
 
 	chatList    ui.ListState
 	contactList ui.ListState
-	// contactScroll / contactElastic 是联系人列表的滚动与弹性回弹状态（路线 B 实验）。
-	contactScroll  ui.ScrollState
-	contactElastic components.ElasticScrollState
-	messageList    ui.ListState
+	messageList ui.ListState
 
 	// messageScroll 跟踪消息列表滚动位置，用于到顶自动加载更早消息。
 	messageScroll ui.ScrollState
