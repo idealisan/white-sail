@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>013 - 会话信息面板改为挤压布局</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa; --accent:#0969da; --warn:#9a6700; --warn-bg:#fff8c5; --ok:#1a7f37; --ok-bg:#dafbe1; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 1rem 4rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:1000px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .3rem; font-size:1.9rem; }
+  header.doc-head .sub { color:var(--muted); }
+  h2 { margin-top:2.4rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.35rem; }
+  h3 { margin-top:1.6rem; font-size:1.1rem; }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code { font-size:.88em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.1em .35em; font-family:Consolas,"Courier New",monospace; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .note strong { color:var(--warn); }
+  .ok { border-left:4px solid var(--ok); background:var(--ok-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  figure { margin:1.2rem 0; border:1px solid var(--border); border-radius:8px; padding:1rem; background:#fbfcfd; }
+  figcaption { color:var(--muted); font-size:.86rem; margin-top:.5rem; }
+  svg.wire { width:100%; height:auto; display:block; }
+  .box { fill:#fff; stroke:#c8d1da; }
+  .soft { fill:#f4f6f8; }
+  .accent { fill:#dbeafe; stroke:#0969da; }
+  .panel { fill:#fff; stroke:#0969da; }
+  .svg-t { fill:#1f2328; }
+  .svg-m { fill:#656d76; }
+  .svg-blue { fill:#0969da; }
+  .badge { display:inline-block; font-size:.78rem; padding:.05rem .45rem; border-radius:999px; background:var(--code-bg); border:1px solid var(--border); color:var(--muted); }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>013 — 会话信息面板改为挤压布局</h1>
+  <div class="sub">第四列参与横向布局，打开时第三列自动变窄，不再覆盖消息区</div>
+</header>
+
+<table>
+  <tr><th style="width:18%">文档编号</th><td>013</td></tr>
+  <tr><th>状态</th><td><span class="badge">设计待确认</span>，未实现</td></tr>
+  <tr><th>日期</th><td>2026-12-04</td></tr>
+  <tr><th>相关</th><td>001 产品设计（AC-33 / AC-34）、011 四区导航布局与覆盖式详情层</td></tr>
+</table>
+
+<h2>1. 背景</h2>
+<p>
+  011 把主窗口定义为四区：第一列导航、第二列列表 / 菜单、第三列内容区，以及默认隐藏的第四列会话信息。
+  当时为了让第四列不改变前三列宽度，采用了<strong>覆盖式详情层</strong>：打开后固定 340 DIP，贴窗口右侧，
+  直接盖在第三列上面。
+</p>
+<p>
+  实际渲染和试用后发现：第四列会遮住消息区右侧约 340 DIP，消息气泡、时间、输入框右端都可能被挡住。
+  用户看不到完整的会话内容，也容易误以为消息区变窄了。现在希望改为<strong>挤压布局</strong>：
+  第四列出现时参与横向排版，第三列自动收窄，消息区完整可见。
+</p>
+
+<h2>2. 目标与非目标</h2>
+<h3>2.1 目标</h3>
+<ul>
+  <li>第四列打开时作为普通列参与布局，固定 340 DIP，贴在窗口右侧。</li>
+  <li>第三列自动收窄，内容完整显示，不被任何列覆盖。</li>
+  <li>第一列 72 DIP、第二列 340 DIP 保持不变。</li>
+  <li>关闭第四列后，第三列恢复到原来的宽度。</li>
+  <li>关闭按钮、<code>Esc</code>、切换导航、选择其他会话时自动收起的现有行为不变。</li>
+</ul>
+<h3>2.2 非目标</h3>
+<ul>
+  <li>不修改会话信息的数据内容与读取范围，仍然只展示本地缓存的元数据。</li>
+  <li>不引入背景遮罩、抽屉动画或移动端式全屏面板。</li>
+  <li>不改变第二列在会话 / 联系人 / 设置之间的切换逻辑。</li>
+  <li>本次不实现拖拽调整列宽。</li>
+</ul>
+
+<h2>3. 现状与问题</h2>
+<p>当前实现位于 <code>internal/ui/mainwindow.go</code>：</p>
+<ul>
+  <li><code>main</code> 在 <code>ui.Row</code> 中依次放导航、第二列、第三列。</li>
+  <li>第四列由 <code>chatInfoOverlay</code> 使用 <code>ui.Overlay</code> + <code>Absolute().Top(0).Bottom(0).Right(0)</code> 绘制，宽度 340。</li>
+  <li>它不参与布局，因此第三列仍按“窗口宽度 − 72 − 340”计算，右侧 340 DIP 被盖住。</li>
+</ul>
+<div class="note">
+  <strong>与现有 AC 冲突：</strong>001 / 011 的 AC-33 明确要求“覆盖在第三列右侧、打开时不挤压内容区”，
+  AC-34 要求“第四列宽度固定并贴窗口右侧”。本设计通过后，需要同步修订这两条 AC，避免后续实现被旧规则拉回覆盖方案。
+</div>
+
+<figure>
+<svg class="wire" viewBox="0 0 1160 420" role="img" aria-label="当前覆盖式布局">
+  <rect class="box" x="8" y="8" width="1144" height="404" rx="10"/>
+  <rect class="soft" x="8" y="8" width="72" height="404"/>
+  <line x1="80" y1="8" x2="80" y2="412" stroke="#c8d1da"/>
+  <text class="svg-t" x="44" y="36" font-size="12" text-anchor="middle" font-weight="600">会话</text>
+
+  <rect x="80" y="8" width="340" height="404" fill="#fff"/>
+  <line x1="420" y1="8" x2="420" y2="412" stroke="#c8d1da"/>
+  <rect class="accent" x="88" y="28" width="324" height="46" rx="4"/>
+  <text class="svg-t" x="104" y="48" font-size="11" font-weight="600">会话标题</text>
+  <text class="svg-m" x="104" y="64" font-size="10">最后一条消息摘要</text>
+
+  <rect x="420" y="8" width="732" height="404" fill="#fbfcfd"/>
+  <text class="svg-t" x="440" y="36" font-size="13" font-weight="600">第三列：消息区</text>
+  <rect x="440" y="62" width="220" height="40" rx="8" fill="#fff" stroke="#e6e9ec"/>
+  <text class="svg-m" x="454" y="86" font-size="10">消息气泡</text>
+  <rect x="440" y="118" width="220" height="40" rx="8" fill="#e8f2ff" stroke="#cfe2fa"/>
+  <text class="svg-m" x="454" y="142" font-size="10">自己的消息</text>
+  <rect x="650" y="62" width="220" height="40" rx="8" fill="#fff" stroke="#e6e9ec" opacity=".45"/>
+  <text class="svg-m" x="664" y="86" font-size="10" opacity=".45">被盖住的消息</text>
+  <rect x="440" y="356" width="672" height="36" rx="6" fill="#fff" stroke="#d0d7de"/>
+  <text class="svg-m" x="454" y="378" font-size="10">输入消息…（右端被盖住）</text>
+
+  <rect x="812" y="8" width="340" height="404" fill="#ffffff" fill-opacity=".94" stroke="#0969da" stroke-dasharray="6 4"/>
+  <text class="svg-blue" x="830" y="36" font-size="12" font-weight="600">第四列：会话信息（覆盖层）</text>
+  <line x1="830" y1="48" x2="1134" y2="48" stroke="#e6e9ec"/>
+  <circle cx="864" cy="82" r="18" fill="#7ba7e8"/>
+  <text class="svg-t" x="894" y="86" font-size="12" font-weight="600">会话标题</text>
+  <text class="svg-m" x="830" y="128" font-size="10">类型 / 未读 / 免打扰</text>
+  <text class="svg-m" x="830" y="360" font-size="10">覆盖第三列右侧 340 DIP，内容被遮住</text>
+</svg>
+<figcaption>图 1 — 现状：第四列是覆盖层，第三列宽度不变，右侧消息与输入框被遮住。</figcaption>
+</figure>
+
+<h2>4. 推荐方案：第四列参与布局</h2>
+<p>
+  把第四列从 <code>Overlay</code> 中拿出来，作为 <code>main</code> 中 <code>Row</code> 的最后一个普通子元素。
+  打开时它占 340 DIP，第三列用 <code>Grow(1)</code> 吃掉剩余宽度；关闭时第四列不渲染，第三列自然恢复。
+</p>
+
+<table>
+  <thead><tr><th style="width:22%">区域</th><th style="width:20%">宽度</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>第一列</td><td>固定 72 DIP</td><td>导航栏，不变。</td></tr>
+    <tr><td>第二列</td><td>固定 340 DIP</td><td>会话列表 / 联系人 / 设置菜单，不变。</td></tr>
+    <tr><td>第三列</td><td>自适应，最小 360 DIP</td><td>消息区、联系人详情或设置内容；面板打开时收窄。</td></tr>
+    <tr><td>第四列</td><td>固定 340 DIP</td><td>仅在会话页、面板打开时出现，贴在窗口右侧。</td></tr>
+  </tbody>
+</table>
+
+<h3>4.1 宽度计算</h3>
+<table>
+  <thead><tr><th>窗口宽度</th><th>关闭详情（第三列）</th><th>打开详情（第三列）</th><th>结论</th></tr></thead>
+  <tbody>
+    <tr><td>1280</td><td>868</td><td>528</td><td>推荐启动尺寸，两侧都舒适。</td></tr>
+    <tr><td>1120</td><td>708</td><td>368</td><td>推荐最小窗口宽度，第三列仍高于 360 下限。</td></tr>
+    <tr><td>960（当前启动尺寸）</td><td>548</td><td>208</td><td>消息区过窄，不建议继续支持该宽度。</td></tr>
+  </tbody>
+</table>
+
+<div class="ok">
+  <strong>建议：</strong>启动窗口从 960×640 调整为 1280×800，并设置 <code>MinWidth: 1120</code>、
+  <code>MinHeight: 700</code>。这样只要窗口能被创建，四列就都能保持可用宽度，不需要在“覆盖”和“挤压”之间来回切换。
+</div>
+
+<figure>
+<svg class="wire" viewBox="0 0 1160 420" role="img" aria-label="建议的挤压式布局">
+  <rect class="box" x="8" y="8" width="1144" height="404" rx="10"/>
+  <rect class="soft" x="8" y="8" width="72" height="404"/>
+  <line x1="80" y1="8" x2="80" y2="412" stroke="#c8d1da"/>
+  <text class="svg-t" x="44" y="36" font-size="12" text-anchor="middle" font-weight="600">会话</text>
+
+  <rect x="80" y="8" width="340" height="404" fill="#fff"/>
+  <line x1="420" y1="8" x2="420" y2="412" stroke="#c8d1da"/>
+  <rect class="accent" x="88" y="28" width="324" height="46" rx="4"/>
+  <text class="svg-t" x="104" y="48" font-size="11" font-weight="600">会话标题</text>
+  <text class="svg-m" x="104" y="64" font-size="10">最后一条消息摘要</text>
+
+  <rect x="420" y="8" width="392" height="404" fill="#fbfcfd"/>
+  <text class="svg-t" x="440" y="36" font-size="13" font-weight="600">第三列：消息区（392）</text>
+  <rect x="440" y="62" width="200" height="40" rx="8" fill="#fff" stroke="#e6e9ec"/>
+  <text class="svg-m" x="454" y="86" font-size="10">消息气泡</text>
+  <rect x="440" y="118" width="200" height="40" rx="8" fill="#e8f2ff" stroke="#cfe2fa"/>
+  <text class="svg-m" x="454" y="142" font-size="10">自己的消息</text>
+  <rect x="440" y="174" width="200" height="40" rx="8" fill="#fff" stroke="#e6e9ec"/>
+  <text class="svg-m" x="454" y="198" font-size="10">完整可见</text>
+  <rect x="440" y="356" width="352" height="36" rx="6" fill="#fff" stroke="#d0d7de"/>
+  <text class="svg-m" x="454" y="378" font-size="10">输入消息…</text>
+
+  <rect class="panel" x="812" y="8" width="340" height="404"/>
+  <line x1="812" y1="8" x2="812" y2="412" stroke="#0969da"/>
+  <text class="svg-blue" x="830" y="36" font-size="12" font-weight="600">第四列：会话信息（占位）</text>
+  <line x1="830" y1="48" x2="1134" y2="48" stroke="#e6e9ec"/>
+  <circle cx="864" cy="82" r="18" fill="#7ba7e8"/>
+  <text class="svg-t" x="894" y="86" font-size="12" font-weight="600">会话标题</text>
+  <text class="svg-m" x="830" y="128" font-size="10">类型 / 未读 / 免打扰</text>
+  <text class="svg-m" x="830" y="360" font-size="10">固定 340 DIP，贴在右侧</text>
+</svg>
+<figcaption>图 2 — 建议：第四列参与布局，第三列从 732 收窄到 392，消息与输入框完整可见。</figcaption>
+</figure>
+
+<h2>5. 方案对比</h2>
+<table>
+  <thead><tr><th style="width:14%">方案</th><th style="width:38%">做法</th><th>评价</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>A 覆盖（现状）</td>
+      <td>第四列绝对定位在右侧，不参与布局。</td>
+      <td>实现简单，但会遮住消息和输入框，正是本次要解决的问题。不推荐。</td>
+    </tr>
+    <tr>
+      <td><strong>B 挤压（推荐）</strong></td>
+      <td>第四列作为普通列，第三列 <code>Grow(1)</code> 自动收窄；提高窗口最小宽度保证可用性。</td>
+      <td>内容完整可见，布局关系清晰；需要同步调整启动尺寸与最小窗口尺寸。</td>
+    </tr>
+    <tr>
+      <td>B2 响应式挤压</td>
+      <td>宽窗口用 B；窄于 1120 时把第二列收到 300、第四列收到 280，第三列保底 300。</td>
+      <td>可以继续支持 960 宽度，但列宽会随窗口变化，和 AC-34“第二列固定 340”冲突，复杂度更高。</td>
+    </tr>
+    <tr>
+      <td>C 混合降级</td>
+      <td>宽度足够时挤压，不足时退回覆盖。</td>
+      <td>窄窗口仍会出现遮挡，体验不一致，不推荐。</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>6. 交互与视觉细节</h2>
+<ul>
+  <li>第四列使用 <code>FillHeight()</code>，不再使用 <code>Absolute / Top / Bottom / Right</code>。</li>
+  <li>只保留左侧 1 DIP 分隔线，背景用 <code>Theme.Surface</code>，与第三列区分；不加阴影、不盖遮罩。</li>
+  <li>第四列不设圆角，和第一、二列一样是整列到底。</li>
+  <li>打开 / 关闭时布局即时变化。第一版不做宽度动画，避免消息列表在动画中反复重排；后续可单独评估 120–160ms 的过渡。</li>
+  <li>消息列表收窄后由现有布局重新换行，不重新加载消息；如果用户原本停在底部，保持贴底。</li>
+  <li>关闭按钮、切换导航、选择其他会话自动收起的逻辑保持不变。</li>
+  <li><code>Esc</code> 关闭：面板不再是 <code>Overlay</code> 后，<code>OverlayShortcut</code> 不再适用，需要在窗口根节点注册快捷键，或确认 mygo 的 <code>OnShortcut</code> 能从输入框冒泡到面板根节点。</li>
+</ul>
+
+<h2>7. 实现影响</h2>
+<ol>
+  <li><code>internal/ui/mainwindow.go</code> 的 <code>main</code>：第四列从 <code>Overlay</code> 改为 <code>Row</code> 的普通子元素。</li>
+  <li><code>chatInfoOverlay</code> 改名为 <code>chatInfoPanel</code>，去掉绝对定位，改为 <code>Width(340).FillHeight()</code>，左边框分隔。</li>
+  <li><code>cmd/whitesail/main.go</code>：<code>WindowOptions</code> 的 <code>Width/Height</code> 调整为 1280×800，新增 <code>MinWidth: 1120</code>、<code>MinHeight: 700</code>。</li>
+  <li>UI 测试：在 1280 和 1120 宽度下断言第四列右边缘贴窗口右侧、第三列右边缘等于第四列左边缘、第三列宽度不小于 360。</li>
+  <li>截图脚本：新增打开详情面板的 1280 宽度截图，确认消息区完整可见。</li>
+</ol>
+
+<h2>8. 验收标准（草案）</h2>
+<table>
+  <thead><tr><th style="width:10%">AC</th><th style="width:58%">验收内容</th><th>验证方式</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>AC-37</td>
+      <td>会话信息面板打开时作为第四列参与布局，固定 340 DIP；第三列自动收窄，消息区、输入框不被覆盖；关闭后第三列恢复原宽度。</td>
+      <td>UI 测试检查第三列右边缘与第四列左边缘重合、无重叠区域；打开 / 关闭前后宽度变化符合预期。</td>
+    </tr>
+    <tr>
+      <td>AC-38</td>
+      <td>窗口最小宽度为 1120 DIP；在最小宽度下打开面板，第三列仍不小于 360 DIP，第一列 72、第二列 340 保持不变。</td>
+      <td>以 1120×700 渲染，断言各列宽度；窗口无法继续缩小到破坏第三列下限。</td>
+    </tr>
+  </tbody>
+</table>
+<div class="note">
+  <strong>AC 修订：</strong>本设计通过后，001 与 011 中的 AC-33、AC-34 需要改为指向 AC-37 / AC-38，
+  避免“第四列不得挤压内容区”的旧描述与实现冲突。
+</div>
+
+<h2>9. 待确认问题</h2>
+<ol>
+  <li>是否接受启动窗口从 960×640 改为 1280×800、最小宽度 1120？（推荐接受）</li>
+  <li>如果必须继续支持 960 宽度，是否采用 B2 响应式挤压（第二列收到 300、第四列收到 280）？</li>
+  <li>第三列最小宽度取 360 还是 420？360 更宽松，420 可读性更好，但会把最小窗口推到 1180。</li>
+  <li>打开 / 关闭是否需要宽度过渡动画？第一版建议不做。</li>
+  <li><code>Esc</code> 关闭是继续保留，还是只保留「关闭」按钮？</li>
+</ol>
+
+<footer>White Sail · 013 会话信息面板改为挤压布局 · 2026-12-04 · 设计待确认</footer>
+</div>
+</body>
+</html>
