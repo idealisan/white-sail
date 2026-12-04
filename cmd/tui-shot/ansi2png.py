@@ -178,7 +178,7 @@ def render(ansi_path, png_path, dark):
 
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join("TMP", "uigen", "out")
-    dark_names = {"02-main-dark", "10-variety-dark"}
+    dark_names = {"02-main-dark", "10-variety-dark", "13-media-dark"}
     for name in sorted(os.listdir(out)):
         if not name.endswith(".ansi"):
             continue

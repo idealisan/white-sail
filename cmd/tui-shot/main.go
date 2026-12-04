@@ -103,6 +103,7 @@ func main() {
 		{name: "11-longtext-light", state: withChat(base, longChat), width: 120, height: 60},
 		// 富媒体样例：photo 带 caption、audio、video、file、link、other（全部合成数据）。
 		{name: "12-media-light", state: withChat(base, mediaChat), width: 120, height: 50},
+		{name: "13-media-dark", state: withTheme(withChat(base, mediaChat), view.ThemeDark), width: 120, height: 50},
 	}
 
 	for _, sc := range screens {
