@@ -82,8 +82,8 @@ jobs:
             --out cmd/whitesail/rsrc \
             --product-name "White Sail" \
             --file-description "White Sail Telegram client" \
-            --product-version 0.1.0 \
-            --file-version 0.1.0
+            --product-version 0.2.0 \
+            --file-version 0.2.0
           go run github.com/tc-hib/go-winres@v0.3.3 simply \
             --arch ${{ matrix.goarch }} \
             --icon assets/icon.ico \
@@ -91,8 +91,8 @@ jobs:
             --out cmd/whitesail-tui/rsrc \
             --product-name "White Sail TUI" \
             --file-description "White Sail terminal client" \
-            --product-version 0.1.0 \
-            --file-version 0.1.0
+            --product-version 0.2.0 \
+            --file-version 0.2.0
       - name: 交叉编译 GUI 与 TUI
         env:
           CGO_ENABLED: "0"
@@ -149,9 +149,9 @@ jobs:
             <key>CFBundleIdentifier</key>
             <string>com.idealisan.whitesail</string>
             <key>CFBundleVersion</key>
-            <string>1</string>
+            <string>2</string>
             <key>CFBundleShortVersionString</key>
-            <string>0.1.0</string>
+            <string>0.2.0</string>
             <key>CFBundleExecutable</key>
             <string>whitesail</string>
             <key>CFBundlePackageType</key>

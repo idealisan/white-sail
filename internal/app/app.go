@@ -26,7 +26,7 @@ import (
 )
 
 const (
-	defaultVersion = "v0.1.0"
+	defaultVersion = "v0.2.0"
 	pageSize       = 20
 )
 

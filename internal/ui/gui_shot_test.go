@@ -45,7 +45,7 @@ func TestRenderScreens(t *testing.T) {
 		SelectedChatID:    chats[0].id,
 		SelectedContactID: contacts[0].id,
 		HasMoreMessages:   true,
-		Version:           "v0.1.0",
+		Version:           "v0.2.0",
 		ProxyEnabled:      true,
 		Proxies: []ProxyRow{
 			{ID: "p1", Type: "socks5", Addr: "127.0.0.1", Port: "10808", Selected: true},

@@ -62,7 +62,7 @@ func main() {
 		SelectedChatID:    selected.id,
 		SelectedContactID: contacts[0].id,
 		HasMoreMessages:   true,
-		Version:           "v0.1.0",
+		Version:           "v0.2.0",
 		ProxyEnabled:      true,
 		Proxies: []view.ProxyRow{
 			{ID: "p1", Addr: "127.0.0.1", Port: "10808", Selected: true},
