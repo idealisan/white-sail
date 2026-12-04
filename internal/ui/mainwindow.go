@@ -380,7 +380,10 @@ func connectionLabel(s ConnectionState) string {
 // 向上滚动到头部自动加载更早消息（AC-04）。
 func (a *App) messages(c *ui.Context) {
 	a.messageList.FollowEnd = true
-	a.messageList.KeepOffset = true
+	// 不能用 KeepOffset：加载更早消息时新行插到顶部，按像素偏移保持会让
+	// 视图跟着内容平移，用户看不到刚加载的消息。用 Key（消息 ID）按 item
+	// 锚定，FollowEnd 在用户离开底部时自动关闭，从而停留在原消息位置。
+	a.messageList.KeepOffset = false
 	components.MessageList(c, components.MessageListProps{
 		List:         &a.messageList,
 		Scroll:       &a.messageScroll,

@@ -15,6 +15,7 @@ import (
 
 	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/store"
+	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/view"
 )
 
@@ -56,6 +57,50 @@ func (a *App) loadChats() {
 	a.syncAvatars(chats)
 	slog.Info("app chats loaded", "action", "app.load_chats", "count", len(chats),
 		"duration_ms", time.Since(start).Milliseconds())
+}
+
+// ensureSenders 批量补齐消息发送者资料，供群聊解析昵称与头像。
+// 只记录 ID 等元数据，不打印用户名或消息内容。
+func (a *App) ensureSenders(c telegram.Client, msgs []*tg.Message) {
+	ids := make([]int64, 0, len(msgs))
+	seen := make(map[int64]bool)
+	for _, m := range msgs {
+		if m == nil {
+			continue
+		}
+		id := domain.SenderID(m)
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	a.mu.RLock()
+	missing := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if a.users[id] == nil {
+			missing = append(missing, id)
+		}
+	}
+	a.mu.RUnlock()
+	if len(missing) == 0 {
+		return
+	}
+	users, err := c.Users(a.ctx, missing)
+	if err != nil {
+		slog.Debug("ensure senders failed", "action", "app.senders", "count", len(missing), "err", err)
+		return
+	}
+	a.mu.Lock()
+	for _, u := range users {
+		if u != nil {
+			a.users[u.ID] = u
+		}
+	}
+	a.mu.Unlock()
+	slog.Debug("senders resolved", "action", "app.senders", "count", len(users))
 }
 
 // loadSelfProfile 读取当前账号昵称与用户名，仅用于界面展示，不写入日志。
@@ -307,6 +352,9 @@ func (a *App) OnSelectChat(id int64) {
 				return
 			}
 		}
+		// 补齐发送者资料：History 只返回消息，用户实体需要单独拉取，
+		// 否则群聊里无法解析发送者昵称与头像。
+		a.ensureSenders(c, msgs)
 		if a.cache != nil {
 			if err := a.cache.SaveMessages(a.ctx, msgs...); err != nil {
 				slog.Warn("save history failed", "action", "app.fetch_history",

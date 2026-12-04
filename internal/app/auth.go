@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gotd/td/tg"
+
 	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/telegram"
@@ -296,6 +298,21 @@ func (a *App) afterAuthorized() {
 		if err := a.st.SaveChats(records); err != nil {
 			slog.Error("save dialogs failed", "action", "app.after_authorized", "err", err, "count", len(records))
 			return
+		}
+		// Dialogs 自带每条会话的最后一条消息：一并写入缓存，
+		// 这样会话列表摘要无需等用户点开会话就能显示（docs/026 缓存预热）。
+		if a.cache != nil {
+			lastMsgs := make([]*tg.Message, 0, len(chats))
+			for _, e := range chats {
+				if e.Last != nil {
+					lastMsgs = append(lastMsgs, e.Last)
+				}
+			}
+			if len(lastMsgs) > 0 {
+				if err := a.cache.SaveMessages(a.ctx, lastMsgs...); err != nil {
+					slog.Warn("warm last messages failed", "action", "app.dialogs", "count", len(lastMsgs), "err", err)
+				}
+			}
 		}
 		a.loadChats()
 	}()

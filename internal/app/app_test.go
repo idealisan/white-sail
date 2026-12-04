@@ -316,6 +316,7 @@ type fakeClient struct {
 	historyBefore func(int64, int64, int) ([]*tg.Message, error)
 	historyAfter  func(int64, int64, int) ([]*tg.Message, error)
 	self          *tg.User
+	users         func([]int64) ([]*tg.User, error)
 	send          func(int64, string) (*tg.Message, error)
 	callback      func(int64, *tg.Message)
 	captured      telegram.Options
@@ -376,7 +377,10 @@ func (f *fakeClient) Avatar(context.Context, int64) ([]byte, error) {
 	return nil, nil
 }
 
-func (f *fakeClient) Users(context.Context, []int64) ([]*tg.User, error) {
+func (f *fakeClient) Users(_ context.Context, ids []int64) ([]*tg.User, error) {
+	if f.users != nil {
+		return f.users(ids)
+	}
 	return nil, nil
 }
 
@@ -997,5 +1001,30 @@ func TestLoadNewerFetchesFromServerWhenLocalCacheShort(t *testing.T) {
 	waitFor(t, func() bool { return len(app.State().Messages) >= 10+pageSize })
 	if !app.State().HasMoreNewer {
 		t.Fatal("服务端返回满一页后应保留 HasMoreNewer")
+	}
+}
+
+// 验证群聊发送者解析：ensureSenders 拉取用户后，消息行显示真实昵称而非群名。
+func TestEnsureSendersResolvesGroupMember(t *testing.T) {
+	client := &fakeClient{
+		users: func(ids []int64) ([]*tg.User, error) {
+			return []*tg.User{{ID: 8, FirstName: "张", LastName: "三"}}, nil
+		},
+	}
+	app := newTestApp(t, newFakeStore(), client)
+	msgs := []*tg.Message{{
+		ID: 1, Message: "hi", Date: 1700000000,
+		PeerID: &tg.PeerChat{ChatID: 7}, FromID: &tg.PeerUser{UserID: 8},
+	}}
+	app.ensureSenders(client, msgs)
+	app.mu.RLock()
+	got := app.users[8]
+	app.mu.RUnlock()
+	if got == nil {
+		t.Fatal("发送者用户未解析")
+	}
+	rows := app.messageRows(msgs, nil)
+	if rows[0].SenderName != "张 三" {
+		t.Fatalf("群聊发送者应为真实昵称，实际 %q", rows[0].SenderName)
 	}
 }
