@@ -157,14 +157,25 @@ func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 					}
 					ui.Text(c, chat.Title).FontSize(14).FontWeight(600).TextColor(titleColor).
 						MaxLines(1).Ellipsis("...").Shrink(1).MinWidth(0)
-					mutedIcon(c, chat.Muted)
+					mutedIcon(c, chat.Muted, selected)
 					if chat.IsGroup {
-						ui.Box(c).Padding(1, 5).Radius(4).Background(t.SurfaceHover).Shrink(0).Children(func() {
-							ui.Text(c, "群").FontSize(10).TextColor(t.TextMuted)
+						badgeBackground, badgeText := t.SurfaceHover, t.TextMuted
+						if selected {
+							// 选中行底色是 Accent，次要标记也跟着换成 AccentText。
+							badgeBackground = t.AccentText.Alpha(0.18)
+							badgeText = t.AccentText
+						}
+						ui.Box(c).Padding(1, 5).Radius(4).Background(badgeBackground).Shrink(0).Children(func() {
+							ui.Text(c, "群").FontSize(10).TextColor(badgeText)
 						})
 					}
 				})
-				ui.Text(c, chat.LastMessage).FontSize(12).TextColor(t.TextMuted).
+				// 选中行底色是 Accent，摘要不能再用 TextMuted，否则对比度不足。
+				summaryColor := t.TextMuted
+				if selected {
+					summaryColor = t.AccentText
+				}
+				ui.Text(c, chat.LastMessage).FontSize(12).TextColor(summaryColor).
 					MaxLines(1).Ellipsis("...")
 			})
 
@@ -216,11 +227,16 @@ func formatCount(n int) string {
 }
 
 // mutedIcon 在标题末尾绘制带斜线的铃铛；非免打扰会话不占位。
-func mutedIcon(c *ui.Context, muted bool) {
+// 选中行底色是 Accent，图标改用 AccentText 才看得清。
+func mutedIcon(c *ui.Context, muted, selected bool) {
 	if !muted {
 		return
 	}
 	t := c.Theme()
+	ink := t.TextMuted
+	if selected {
+		ink = t.AccentText
+	}
 	icon := ui.Box(c).Size(16, 16).Shrink(0)
 	icon.Draw(func(p *ui.Painter, r ui.Rect) {
 		var bell ui.Path
@@ -230,15 +246,15 @@ func mutedIcon(c *ui.Context, muted bool) {
 			QuadTo(r.X+r.W*0.66, r.Y+r.H*0.22, r.X+r.W*0.70, r.Y+r.H*0.54).
 			LineTo(r.X+r.W*0.78, r.Y+r.H*0.72).
 			Close()
-		p.StrokePath(&bell, 1.3, t.TextMuted)
+		p.StrokePath(&bell, 1.3, ink)
 		var clapper ui.Path
 		clapper.MoveTo(r.X+r.W*0.43, r.Y+r.H*0.82).
 			QuadTo(r.X+r.W*0.50, r.Y+r.H*0.90, r.X+r.W*0.57, r.Y+r.H*0.82)
-		p.StrokePath(&clapper, 1.3, t.TextMuted)
+		p.StrokePath(&clapper, 1.3, ink)
 		var slash ui.Path
 		slash.MoveTo(r.X+r.W*0.16, r.Y+r.H*0.88).
 			LineTo(r.X+r.W*0.84, r.Y+r.H*0.12)
-		p.StrokePath(&slash, 1.5, t.TextMuted)
+		p.StrokePath(&slash, 1.5, ink)
 	})
 }
 
@@ -539,15 +555,14 @@ func statusIcon(s MessageStatus) string {
 	}
 }
 
-// composer 是底部输入区：附件占位、多行输入与发送按钮。
+// composer 是底部输入区：多行输入与发送按钮。
 func (a *App) composer(c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c).Height(64).AlignItems(ui.Center).Gap(10).Padding(10, 16).Background(t.Background).Children(func() {
-		if ui.Button(c, "+").Clicked() {
-			logAction("composer_attach_placeholder", "chat_id", a.state.SelectedChatID)
-		}
 		in := ui.TextInput(c, &a.d.message).Placeholder("输入消息...").Grow(1).Label("消息")
-		send := ui.PrimaryButton(c, "发送").Disabled(strings.TrimSpace(a.d.message) == "")
+		// 圆形发送键只用向上箭头，不再显示文字；无障碍名称仍为「发送」。
+		send := ui.PrimaryButton(c, "↑").Size(40, 40).Radius(20).FontSize(18).
+			Label("发送").Tooltip("发送").Disabled(strings.TrimSpace(a.d.message) == "")
 		if send.Clicked() || in.Submitted() {
 			text := strings.TrimSpace(a.d.message)
 			if text != "" {

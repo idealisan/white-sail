@@ -56,7 +56,12 @@ func (a *App) contactRow(c *ui.Context, contact ContactRow) {
 				if contact.IsGroup {
 					kind = "群组"
 				}
-				ui.Text(c, kind).FontSize(11).TextColor(t.TextMuted)
+				// 选中行底色是 Accent，次要文字也要换成 AccentText。
+				kindColor := t.TextMuted
+				if selected {
+					kindColor = t.AccentText
+				}
+				ui.Text(c, kind).FontSize(11).TextColor(kindColor)
 			})
 		})
 	})
