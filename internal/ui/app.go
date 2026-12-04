@@ -61,6 +61,11 @@ type App struct {
 	// loadEarlierArmed / loadNewerArmed 防止同一滚动位置每帧重复触发加载。
 	loadEarlierArmed bool
 	loadNewerArmed   bool
+	// scrolledOnce 表示消息列表已经完成过一次布局（MaxY > 0），
+	// 用于区分「首帧还没布局」和「内容真的不满一屏」。
+	scrolledOnce bool
+	// loadedChatID 记录当前消息列表对应的会话，切换会话时复位触发表记。
+	loadedChatID int64
 
 	// 头像解码缓存：键为本地文件路径，失败后不再每帧重试。
 	avatarSources map[string]ui.ImageSource

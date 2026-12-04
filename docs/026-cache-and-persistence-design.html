@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>026 - 缓存架构与持久化方案（最终版）</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa;
+          --warn:#9a6700; --warn-bg:#fff8c5; --ok:#1a7f37; --ok-bg:#dafbe1; --bad:#cf222e; --bad-bg:#ffebe9;
+          --blue:#0969da; --blue-bg:#ddf4ff; --purple:#8250df; --purple-bg:#f3e8ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 1rem 5rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+         font-size:15px; line-height:1.72; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:1100px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .35rem; font-size:1.85rem; }
+  header.doc-head .sub { color:var(--muted); font-size:.95rem; }
+  h2 { margin-top:2.6rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.35rem; }
+  h3 { margin-top:1.8rem; font-size:1.1rem; }
+  h4 { margin-top:1.3rem; font-size:1rem; color:var(--blue); }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code,pre { font-family:"SF Mono",Consolas,"Courier New",monospace; }
+  code { font-size:.85em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.08em .35em; }
+  pre { background:var(--code-bg); border:1px solid var(--border); border-radius:6px; padding:.9rem 1rem; overflow:auto; font-size:.82rem; line-height:1.55; }
+  pre code { background:none; border:none; padding:0; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.86rem; }
+  th,td { border:1px solid var(--border); padding:.45rem .6rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .ok { border-left:4px solid var(--ok); background:var(--ok-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .bad { border-left:4px solid var(--bad); background:var(--bad-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .info { border-left:4px solid var(--blue); background:var(--blue-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .tag { display:inline-block; font-size:.7rem; font-weight:600; padding:.02rem .35rem; border-radius:4px; white-space:nowrap; }
+  .tag.db { background:var(--purple-bg); color:var(--purple); }
+  .tag.fs { background:var(--blue-bg); color:var(--blue); }
+  .tag.cfg { background:var(--ok-bg); color:var(--ok); }
+  .mono-small { font-size:.82rem; color:var(--muted); }
+  .toc { background:var(--code-bg); border:1px solid var(--border); border-radius:8px; padding:.8rem 1.2rem; margin:1.2rem 0; }
+  .toc a { color:var(--blue); text-decoration:none; }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+  td.c { text-align:center; white-space:nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>026 — 缓存架构与持久化方案 <span style="font-size:.62em;color:var(--purple)">最终版</span></h1>
+  <div class="sub">直接使用 gotd 的 TL 原始模型做缓存；消息与文件缓存统一收敛到可丢弃的 <code>cache/cache.db</code>；主库只存用户数据</div>
+</header>
+
+<table>
+  <tr><th style="width:130px">文档编号</th><td>026</td></tr>
+  <tr><th>状态</th><td>方案设计，待评审（本页通过后才动代码）</td></tr>
+  <tr><th>日期</th><td>2026-12-04</td></tr>
+  <tr><th>调研依据</th><td><code>gotd/td@v0.167.1</code>（与 <code>go.mod</code> 一致），实测 TL 编解码可往返 120 字节</td></tr>
+  <tr><th>前置</th><td>025 富化需求；v1/v2 文档已被本页取代</td></tr>
+</table>
+
+<div class="toc">
+  <strong>目录</strong>
+  <ol>
+    <li><a href="#s1">核心决策</a></li>
+    <li><a href="#s2">目录与文件规范</a></li>
+    <li><a href="#s3">主库与缓存库的职责边界</a></li>
+    <li><a href="#s4">缓存库表结构</a></li>
+    <li><a href="#s5">消息缓存：TL 二进制</a></li>
+    <li><a href="#s6">文件缓存：ID、大小与存储位置</a></li>
+    <li><a href="#s7">容量上限与清理</a></li>
+    <li><a href="#s8">设置页滑动条</a></li>
+    <li><a href="#s9">Go 接口设计</a></li>
+    <li><a href="#s10">缓存失效与重建</a></li>
+    <li><a href="#s11">迁移与兼容</a></li>
+    <li><a href="#s12">分期落地</a></li>
+    <li><a href="#s13">验收标准</a></li>
+  </ol>
+</div>
+
+<!-- ================================================================== -->
+<h2 id="s1">1. 核心决策</h2>
+
+<table>
+  <thead><tr><th style="width:26%">决策</th><th>内容</th><th style="width:22%">理由</th></tr></thead>
+  <tbody>
+    <tr><td>缓存的数据模型</td><td><b>直接用 gotd 的 <code>tg.*</code> 原始结构</b>，不自建领域镜像</td><td>gotd 已提供全量 TL 字段；自建等于重复维护 430 个字段</td></tr>
+    <tr><td>序列化格式</td><td><b>TL 二进制</b>（<code>bin.Buffer</code> + <code>Encode/Decode</code>）</td><td>JSON 对联合类型（`PeerClass` 等接口）无法反序列化，实测失败</td></tr>
+    <tr><td>缓存落点</td><td><b><code>cache/cache.db</code></b>（SQLite）</td><td>把海量小文件收敛进单一库，避免文件系统压力；体积可监控</td></tr>
+    <tr><td>大文件</td><td>单条缓存 ≥ 16 KB 时落到 <code>cache/files/</code>，库里只存路径</td><td>避免数据库被大 blob 撑大</td></tr>
+    <tr><td>主库职责</td><td>只存设置、会话、未发消息、草稿；<b>不存消息历史</b></td><td>消息历史云端已有，本地缓存可随时丢弃</td></tr>
+    <tr><td>每条会话最后一条消息</td><td><code>chats.last_message_id</code>（<code>INTEGER NOT NULL DEFAULT 0</code>，0 表示无缓存）</td><td>属于会话的属性；冷启动只看主库就知道该去缓存找哪条</td></tr>
+    <tr><td>缓存失效</td><td>解码失败即删除该条，回退网络重新拉取</td><td>缓存不是权威数据，正确性无负担</td></tr>
+  </tbody>
+</table>
+
+<div class="ok">
+  <strong>一句话：</strong>缓存 = 「gotd 的原样数据 + 可丢弃 + 统一进 cache/cache.db」。
+  我们不再自建任何消息摘要、消息镜像或缩略图元数据，UI 需要什么就从 <code>tg.Message</code> 现场算。
+</div>
+
+<!-- ================================================================== -->
+<h2 id="s2">2. 目录与文件规范</h2>
+
+<pre><code>white-sail-data/
+├── white-sail.db              ← 主库（不可丢弃）
+│                                settings / chats / outbox(未发消息) / drafts
+├── telegram.session           ← 登录态（不可丢弃）
+└── cache/                     ← 可整目录删除，重启自动重建
+    ├── cache.db               ← 缓存库（消息 TL 二进制 + 小文件 blobs）
+    ├── files/                 ← ≥16 KB 的缓存文件，按类型分目录
+    │   ├── thumbs/
+    │   └── avatars/
+    └── white-sail.log         ← 日志
+</code></pre>
+
+<table>
+  <thead><tr><th style="width:20%">路径</th><th style="width:14%">性质</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td><code>white-sail.db</code></td><td><span class="tag cfg">不可丢弃</span></td><td>用户数据；删除会丢失设置、会话列表、未发消息</td></tr>
+    <tr><td><code>telegram.session</code></td><td><span class="tag cfg">不可丢弃</span></td><td>删除后需重新登录</td></tr>
+    <tr><td><code>cache/</code></td><td><span class="tag fs">可丢弃</span></td><td>整目录删除安全；下次启动重建 <code>cache.db</code> 与子目录</td></tr>
+    <tr><td><code>cache/files/</code></td><td><span class="tag fs">可丢弃</span></td><td>超过 16 KB 的缩略图 / 头像</td></tr>
+    <tr><td><code>cache/white-sail.log</code></td><td><span class="tag fs">可丢弃</span></td><td>排错用；随缓存一起清理可接受</td></tr>
+  </tbody>
+</table>
+
+<!-- ================================================================== -->
+<h2 id="s3">3. 主库与缓存库的职责边界</h2>
+
+<table>
+  <thead><tr><th style="width:28%">数据</th><th style="width:20%">位置</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>设置（主题、代理、API 凭据、缓存上限）</td><td>主库 <code>state</code> 表</td><td>用户数据</td></tr>
+    <tr><td>会话列表（id / 标题 / 类型 / 未读 / 置顶 / 静音 / last_message_id）</td><td>主库 <code>chats</code> 表</td><td>用户数据；<code>last_message_id</code> 指向缓存中的消息</td></tr>
+    <tr><td>未发消息 / 发送失败消息</td><td>主库 <code>outbox</code> 表</td><td>用户数据，不可丢</td></tr>
+    <tr><td>草稿</td><td>主库 <code>drafts</code> 表</td><td>用户数据</td></tr>
+    <tr><td>消息历史（<code>tg.Message</code> TL 二进制）</td><td>缓存库 <code>message</code> 表</td><td>可丢弃</td></tr>
+    <tr><td>用户 / 会话 / 全量信息（<code>tg.User</code> / <code>tg.Chat</code> / <code>tg.Channel</code> …）</td><td>缓存库对应表</td><td>可丢弃</td></tr>
+    <tr><td>缩略图 / 头像 / 其他文件缓存</td><td>缓存库 <code>file</code> 表（或 <code>cache/files/</code>）</td><td>可丢弃</td></tr>
+  </tbody>
+</table>
+
+<div class="note">
+  <strong><code>last_message_id</code> 位于主库，但它只是「指针」：</strong>
+  主库本身不存消息内容。指向的缓存消息若被淘汰或损坏，读不到就把该字段置 0，等下次网络刷新再补。
+</div>
+
+<!-- ================================================================== -->
+<h2 id="s4">4. 缓存库表结构</h2>
+
+<p>每个实体一张表，与 gotd 的 <code>peers.Cache</code> 接口对应，便于后续复用官方缓存机制。所有表都带 <code>raw BLOB</code>（TL 编码）与少量查询列。</p>
+
+<h3>4.1 message</h3>
+<pre><code>CREATE TABLE message (
+    chat_id       INTEGER NOT NULL,
+    id            INTEGER NOT NULL,
+    date          INTEGER NOT NULL,          -- 排序用
+    sender_id     INTEGER NOT NULL DEFAULT 0,-- 群聊身份解析用
+    outgoing      INTEGER NOT NULL DEFAULT 0,
+    kind          TEXT    NOT NULL DEFAULT '',-- photo/voice/... 仅用于快速筛选
+    raw           BLOB    NOT NULL,          -- tg.Message 的 TL 编码
+    created_at    INTEGER NOT NULL,
+    last_access   INTEGER NOT NULL,
+    PRIMARY KEY (chat_id, id)
+);
+CREATE INDEX idx_message_chat_date ON message(chat_id, date DESC, id DESC);
+</code></pre>
+<p class="mono-small"><code>raw</code> 是唯一的权威副本；<code>date</code> / <code>sender_id</code> / <code>kind</code> 只是从 <code>raw</code> 解出来的冗余索引列，用于排序和快速过滤，<b>不参与业务判断</b>。</p>
+
+<h3>4.2 user / chat / channel / 各自 full</h3>
+<pre><code>CREATE TABLE user (
+    id          INTEGER PRIMARY KEY,
+    username    TEXT    NOT NULL DEFAULT '',
+    raw         BLOB    NOT NULL,            -- tg.User
+    updated_at  INTEGER NOT NULL
+);
+
+CREATE TABLE user_full (
+    id          INTEGER PRIMARY KEY,
+    raw         BLOB    NOT NULL             -- tg.UserFull
+);
+
+CREATE TABLE chat (
+    id          INTEGER PRIMARY KEY,
+    title       TEXT    NOT NULL DEFAULT '',
+    raw         BLOB    NOT NULL             -- tg.Chat
+);
+
+CREATE TABLE chat_full (
+    id          INTEGER PRIMARY KEY,
+    raw         BLOB    NOT NULL             -- tg.ChatFull
+);
+
+CREATE TABLE channel (
+    id          INTEGER PRIMARY KEY,
+    title       TEXT    NOT NULL DEFAULT '',
+    raw         BLOB    NOT NULL             -- tg.Channel
+);
+
+CREATE TABLE channel_full (
+    id          INTEGER PRIMARY KEY,
+    raw         BLOB    NOT NULL             -- tg.ChannelFull
+);
+</code></pre>
+
+<h3>4.3 file（文件缓存索引）</h3>
+<p><b>ID 直接用 Telegram 提供的文件 ID</b>：图片用 <code>Photo.ID</code>，文档 / 视频 / 贴纸用 <code>Document.ID</code>，再拼上尺寸类型。不做额外抽象。</p>
+<pre><code>CREATE TABLE file (
+    id            TEXT    PRIMARY KEY,   -- 见下方格式
+    peer_id       INTEGER NOT NULL DEFAULT 0, -- 归属会话 / 用户（预留按会话清理）
+    source        TEXT    NOT NULL,      -- 'photo' | 'document' | 'webpage'
+    telegram_id   INTEGER NOT NULL,      -- Telegram 原始文件 ID
+    size_kind     TEXT    NOT NULL DEFAULT '', -- 缩略图档位，如 's' / 'm' / 'y'
+    size_bytes    INTEGER NOT NULL DEFAULT 0,  -- Telegram 给出的字节数；0 = 未知
+    storage       TEXT    NOT NULL,      -- 'db' | 'fs'
+    path          TEXT    NOT NULL DEFAULT '', -- storage='fs' 时有效
+    payload       BLOB,                  -- storage='db' 时有效
+    created_at    INTEGER NOT NULL,
+    last_access   INTEGER NOT NULL
+);
+CREATE INDEX idx_file_peer ON file(peer_id);
+</code></pre>
+
+<table>
+  <thead><tr><th style="width:22%">类型</th><th style="width:12%">source</th><th style="width:20%">telegram_id</th><th style="width:16%">size_kind</th><th><code>id</code> 示例</th></tr></thead>
+  <tbody>
+    <tr><td>用户头像</td><td><code>photo</code></td><td><code>User.Photo.PhotoID</code></td><td><code>a</code>（小）</td><td><code>photo:12345:a</code></td></tr>
+    <tr><td>会话头像</td><td><code>photo</code></td><td><code>ChatPhoto.PhotoID</code></td><td><code>a</code></td><td><code>photo:67890:a</code></td></tr>
+    <tr><td>消息图片缩略</td><td><code>photo</code></td><td><code>Photo.ID</code></td><td><code>m</code></td><td><code>photo:9999:m</code></td></tr>
+    <tr><td>视频缩略</td><td><code>document</code></td><td><code>Document.ID</code></td><td><code>m</code></td><td><code>document:5555:m</code></td></tr>
+    <tr><td>贴纸缩略</td><td><code>document</code></td><td><code>Document.ID</code></td><td><code>s</code></td><td><code>document:4444:s</code></td></tr>
+    <tr><td>网页预览图</td><td><code>photo</code></td><td><code>WebPage.Photo.ID</code></td><td><code>m</code></td><td><code>photo:3333:m</code></td></tr>
+  </tbody>
+</table>
+
+<h3>4.4 meta</h3>
+<pre><code>CREATE TABLE meta (
+    key    TEXT PRIMARY KEY,
+    value  TEXT NOT NULL
+);
+-- schema_version / total_bytes / last_vacuum ...
+</code></pre>
+
+<!-- ================================================================== -->
+<h2 id="s5">5. 消息缓存：TL 二进制</h2>
+
+<h3>5.1 编码与解码</h3>
+<pre><code>func EncodeMessage(m *tg.Message) ([]byte, error) {
+    var b bin.Buffer
+    if err := m.Encode(&b); err != nil {
+        return nil, err
+    }
+    return append([]byte(nil), b.Buf...), nil
+}
+
+func DecodeMessage(raw []byte) (*tg.Message, error) {
+    var m tg.Message
+    var b bin.Buffer
+    b.ResetTo(raw)
+    if err := m.Decode(&b); err != nil {
+        return nil, err
+    }
+    return &m, nil
+}</code></pre>
+
+<h3>5.2 实测数据（2026-12-04）</h3>
+<table>
+  <thead><tr><th>内容</th><th>TL 字节</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>纯文本消息</td><td>≈ 40 B</td><td>含 ID、Peer、From、Date、Text</td></tr>
+    <tr><td>带图片的消息</td><td>≈ 120 B</td><td>含 Photo + 尺寸列表</td></tr>
+    <tr><td>长文本 4 KB</td><td>≈ 4.1 KB</td><td>基本等于正文长度</td></tr>
+  </tbody>
+</table>
+<p class="mono-small">对比：同样内容用 JSON 需要 1.8~2.5 倍体积，而且联合类型无法反序列化。</p>
+
+<h3>5.3 读取策略</h3>
+<ol>
+  <li>按 <code>(chat_id, id)</code> 取 <code>raw</code>，<code>Decode</code> 成功 → 直接交给上层</li>
+  <li><code>Decode</code> 失败（版本不兼容 / 数据损坏）→ <b>删除该行</b>，返回「未命中」</li>
+  <li>上层收到「未命中」→ 走网络 <code>messages.getHistory</code> 重新拉取，再写入缓存</li>
+</ol>
+
+<!-- ================================================================== -->
+<h2 id="s6">6. 文件缓存：ID、大小与存储位置</h2>
+
+<h3>6.1 大小判断不需要下载</h3>
+<p>Telegram 在消息对象里就给出了文件大小：</p>
+<table>
+  <thead><tr><th style="width:30%">结构</th><th style="width:26%">大小字段</th><th>用途</th></tr></thead>
+  <tbody>
+    <tr><td><code>tg.PhotoSize</code></td><td><code>Size int</code></td><td>图片某个档位的字节数</td></tr>
+    <tr><td><code>tg.PhotoSizeProgressive</code></td><td><code>Sizes []int</code>（取最后一个）</td><td>渐进式 JPEG</td></tr>
+    <tr><td><code>tg.VideoSize</code></td><td><code>Size int</code></td><td>视频缩略图 / 封面</td></tr>
+    <tr><td><code>tg.Document</code></td><td><code>Size int64</code>（原文件）、<code>Thumbs []PhotoSize</code></td><td>原文件大小与缩略图档位</td></tr>
+  </tbody>
+</table>
+<div class="ok">
+  <strong>结论：</strong>下载前先选档位（按 <code>PhotoSize.Size</code> / <code>VideoSize.Size</code> 判断），
+  就能知道这次下载会多大，<b>直接决定写库还是写文件</b>，不需要「先下载再判断」。
+  <code>PhotoStrippedSize</code>（无 Size 字段）是内联占位图，不单独下载。
+</div>
+
+<h3>6.2 规则</h3>
+<ul>
+  <li><code>size_bytes &lt; 16384</code> → <code>storage='db'</code>，<code>payload</code> 写库</li>
+  <li><code>size_bytes &ge; 16384</code> → <code>storage='fs'</code>，写 <code>cache/files/&lt;source&gt;/&lt;telegram_id&gt;-&lt;size_kind&gt;</code>，库里只存 <code>path</code></li>
+  <li>大小未知（<code>size_bytes == 0</code>）→ 按 <code>fs</code> 处理，避免把可能很大的数据写进库</li>
+  <li>下载完成后用实际 <code>len(payload)</code> 复核一次；若跨过阈值则改存另一种位置（避免元数据说谎）</li>
+</ul>
+
+<h3>6.3 下载档位选择</h3>
+<ul>
+  <li>头像：优先选 Telegram 提供的最小非 stripped 档（通常 <code>'a'</code> 或 <code>'s'</code>）</li>
+  <li>消息图片缩略：选能覆盖 UI 卡片宽度的最小档，通常 <code>'m'</code></li>
+  <li>视频 / 贴纸：选 <code>Thumbs</code> 里最小的一档</li>
+  <li>原图 / 原视频 / 原文件：<b>默认不下载、不缓存</b></li>
+</ul>
+
+<!-- ================================================================== -->
+<h2 id="s7">7. 容量上限与清理</h2>
+
+<h3>7.1 上限</h3>
+<ul>
+  <li>默认上限 <b>500 MB</b>（<code>cache/cache.db</code> 与 <code>cache/files/</code> 合计）</li>
+  <li>用户可在设置页用滑动条调整（见第 8 章）</li>
+  <li>上限值写入主库 <code>state</code> 表（<code>cache_limit_bytes</code>）</li>
+</ul>
+
+<h3>7.2 体积统计</h3>
+<pre><code>-- 缓存库部分（不含 fs）
+SELECT page_count * page_size AS db_bytes FROM pragma_page_count(), pragma_page_size();
+
+-- 文件部分
+-- 直接统计 cache/files/ 下文件大小之和（启动时算一次，运行中增量维护）
+
+-- 合计与 meta 表对比，决定是否需要触发清理
+</code></pre>
+
+<h3>7.3 清理顺序</h3>
+<ol>
+  <li>按 <code>last_access</code> 升序（最久未访问优先）</li>
+  <li>剔除 <code>chats.last_message_id</code> 指向的消息（会话摘要仍能显示）</li>
+  <li>逐条删除 <code>message</code> 与 <code>file</code>，直到合计体积低于上限的 90%</li>
+  <li>删除 <code>file</code> 时若 <code>storage='fs'</code>，同步删除对应文件</li>
+  <li>清理后在 <code>meta</code> 记录本次清理时的体积与时间</li>
+</ol>
+
+<div class="note">
+  <strong>会话清理属于次要功能：</strong>本方案只在 <code>file</code> 表预留 <code>peer_id</code> 字段，
+  不实现「按会话清理」的界面与逻辑，以后需要时再加。
+</div>
+
+<!-- ================================================================== -->
+<h2 id="s8">8. 设置页滑动条</h2>
+
+<h3>8.1 位置</h3>
+<p>新增设置分节 <b>「存储与缓存」</b>，菜单项放在「通用」分组下，与「外观」「通知」并列。</p>
+
+<h3>8.2 内容</h3>
+<pre><code>存储与缓存
+────────────────────────────────
+当前占用：   312 MB / 500 MB        [清理缓存]
+缓存上限：   ───●─────────  500 MB
+图片：   自动缓存缩略图 ✓
+头像：   自动缓存 ✓
+────────────────────────────────
+说明：缓存可随时删除，删除后会自动从服务器重新下载。</code></pre>
+
+<table>
+  <thead><tr><th style="width:22%">字段</th><th style="width:16%">类型</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>cache_limit_bytes</td><td>int64</td><td>主库 state 表；默认 524288000（500 MB）</td></tr>
+    <tr><td>滑动条范围</td><td>100 MB ~ 5 GB</td><td>步进 100 MB</td></tr>
+    <tr><td>当前占用</td><td>只读展示</td><td>启动 + 每次写入后增量更新</td></tr>
+    <tr><td>清理缓存</td><td>按钮</td><td>清空 <code>cache/</code> 下所有可丢弃内容，保留主库</td></tr>
+  </tbody>
+</table>
+
+<!-- ================================================================== -->
+<h2 id="s9">9. Go 接口设计</h2>
+
+<h3>9.1 缓存包（新增）</h3>
+<pre><code>package cache
+
+// Store 是缓存库的统一入口。所有方法都可失败，失败即视为未命中。
+type Store interface {
+    // 消息
+    LoadMessage(ctx context.Context, chatID, id int64) (*tg.Message, bool, error)
+    SaveMessages(ctx context.Context, msgs []*tg.Message) error
+    DeleteMessage(ctx context.Context, chatID, id int64) error
+
+    // 实体（对应 gotd peers.Cache）
+    SaveUsers(ctx context.Context, users ...*tg.User) error
+    FindUser(ctx context.Context, id int64) (*tg.User, bool, error)
+    SaveChats(ctx context.Context, chats ...*tg.Chat) error
+    FindChat(ctx context.Context, id int64) (*tg.Chat, bool, error)
+    SaveChannels(ctx context.Context, chans ...*tg.Channel) error
+    FindChannel(ctx context.Context, id int64) (*tg.Channel, bool, error)
+    // user_full / chat_full / channel_full 同形
+
+    // 文件
+    LoadFile(ctx context.Context, id string) ([]byte, bool, error)
+    SaveFile(ctx context.Context, f FileEntry, data []byte) error
+
+    // 容量
+    Size(ctx context.Context) (int64, error)
+    Evict(ctx context.Context, limit int64) (int64, error)
+
+    Close() error
+}
+
+type FileEntry struct {
+    ID        string
+    PeerID    int64
+    Source    string   // photo | document | webpage
+    TelegramID int64
+    SizeKind  string
+    SizeBytes int64
+}</code></pre>
+
+<h3>9.2 与现有包的边界</h3>
+<table>
+  <thead><tr><th style="width:22%">包</th><th>职责</th><th style="width:26%">是否可见 <code>tg.*</code></th></tr></thead>
+  <tbody>
+    <tr><td><code>internal/cache</code></td><td>缓存库读写、TL 编解码封装、容量与清理</td><td><b>是</b>（内部使用）</td></tr>
+    <tr><td><code>internal/telegram</code></td><td>网络协议、订阅更新；读写缓存</td><td><b>是</b></td></tr>
+    <tr><td><code>internal/app</code></td><td>编排：选会话、分页、发送</td><td><b>否</b>（仍只认 view.State）</td></tr>
+    <tr><td><code>internal/view</code> / <code>ui</code> / <code>tui</code></td><td>渲染</td><td><b>否</b></td></tr>
+  </tbody>
+</table>
+
+<div class="note">
+  <strong>封装边界：</strong><code>internal/cache</code> 对外暴露 <code>tg.*</code>，但只被 <code>internal/telegram</code> 与 <code>internal/app</code> 的少量代码使用；
+  UI 层依然完全看不到 gotd 类型。原来的「telegram 包不泄漏 gotd」约束改为「<b>ui/view 不泄漏 gotd</b>」。
+</div>
+
+<h3>9.3 app 侧变化</h3>
+<ul>
+  <li>删除 <code>internal/domain</code> 中的消息 / 媒体 / 用户结构（改为直接使用 <code>tg.*</code>）</li>
+  <li>删除 <code>internal/store</code> 的消息读写（只保留设置、会话、未发消息、草稿）</li>
+  <li><code>app/chats.go</code> 的 <code>loadHistory</code> / <code>OnLoadEarlier</code> / <code>OnLoadNewer</code> 改为「先查缓存，再网络」</li>
+  <li><code>app/convert.go</code> 改成 <code>tg.Message → view.MessageRow</code> 的投影函数</li>
+</ul>
+
+<!-- ================================================================== -->
+<h2 id="s10">10. 缓存失效与重建</h2>
+<table>
+  <thead><tr><th style="width:22%">场景</th><th>行为</th></tr></thead>
+  <tbody>
+    <tr><td>TL 解码失败</td><td>删除该行 → 视为未命中 → 网络重拉</td></tr>
+    <tr><td><code>cache.db</code> 损坏无法打开</td><td>删除整个文件重建空库（仅缓存，无数据损失）</td></tr>
+    <tr><td><code>cache/</code> 目录缺失</td><td>启动时自动创建</td></tr>
+    <tr><td>gotd 升级导致 layer 不兼容</td><td>解码失败 → 自动清理，用户无感</td></tr>
+    <tr><td>用户点「清理缓存」</td><td>清空 <code>cache.db</code> 与 <code>cache/files/</code>，保留主库</td></tr>
+  </tbody>
+</table>
+
+<!-- ================================================================== -->
+<h2 id="s11">11. 迁移与兼容</h2>
+<ul>
+  <li>旧版 <code>messages</code> 表（主库）在升级时<b>直接删除</b>，不迁移（因为它本来就是缓存性质）</li>
+  <li>旧版 <code>avatars/</code> 目录删除，头像改为进 <code>cache/</code></li>
+  <li><code>chats</code> 表新增 <code>last_message_id INTEGER NOT NULL DEFAULT 0</code></li>
+  <li>升级后首次启动：会话列表可立即显示（来自主库），消息区首屏从网络拉取</li>
+</ul>
+
+<!-- ================================================================== -->
+<h2 id="s12">12. 分期落地</h2>
+<table>
+  <thead><tr><th style="width:8%">阶段</th><th style="width:32%">内容</th><th>验收</th></tr></thead>
+  <tbody>
+    <tr><td>S1</td><td><code>internal/cache</code> 包：SQLite 建表、TL 编解码、消息与实体的读写、单元测试</td><td>TL 往返测试；损坏数据被正确删除</td></tr>
+    <tr><td>S2</td><td>主库瘦身：删消息表、加 <code>last_message_id</code>、加 <code>outbox</code> / <code>drafts</code></td><td>迁移测试；旧库升级不丢设置</td></tr>
+    <tr><td>S3</td><td>app 改造：<code>loadHistory</code> / 分页改为缓存优先；<code>convert</code> 改为 <code>tg.Message</code> 投影</td><td>会话切换、上下翻页、冷启动</td></tr>
+    <tr><td>S4</td><td>文件缓存：缩略图 / 头像下载、16 KB 分流、<code>file</code> 表</td><td>合成图片下载与缓存命中</td></tr>
+    <tr><td>S5</td><td>容量统计与淘汰、设置页滑动条</td><td>清理触发；设置持久化</td></tr>
+    <tr><td>S6</td><td>群聊发送者解析（基于缓存的 <code>tg.User</code>）</td><td>合成群聊截图</td></tr>
+  </tbody>
+</table>
+<p class="mono-small">每阶段先出 <code>TMP/verify/</code> 合成截图，确认后再提交。</p>
+
+<!-- ================================================================== -->
+<h2 id="s13">13. 验收标准</h2>
+<table>
+  <thead><tr><th style="width:8%">编号</th><th>标准</th><th style="width:32%">验证</th></tr></thead>
+  <tbody>
+    <tr><td>AC-C1</td><td>消息缓存使用 gotd 原始结构，无自建镜像</td><td>代码中无 <code>domain.Message</code> 类结构</td></tr>
+    <tr><td>AC-C2</td><td>TL 二进制编解码往返无损</td><td>对 20 种消息（文本 / 图片 / 视频 / 贴纸 / 回复 / 转发）逐项断言</td></tr>
+    <tr><td>AC-C3</td><td>损坏缓存自动删除并回退网络</td><td>注入坏字节的单测</td></tr>
+    <tr><td>AC-C4</td><td>主库不含任何消息历史</td><td>表结构断言：主库无 <code>messages</code> 表</td></tr>
+    <tr><td>AC-C5</td><td>缓存可整体删除且重启正常</td><td>删除 <code>cache/</code> 后启动测试</td></tr>
+    <tr><td>AC-C6</td><td>小文件进库、大文件落盘，阈值 16 KB</td><td>15 KB / 17 KB 两组用例</td></tr>
+    <tr><td>AC-C7</td><td>容量上限生效，达到后自动淘汰最久未访问项</td><td>写入超限触发淘汰的单测</td></tr>
+    <tr><td>AC-C8</td><td>设置页可调上限并持久化</td><td>修改后重启读取</td></tr>
+    <tr><td>AC-C9</td><td>UI / view 不依赖 gotd 类型</td><td><code>go list -deps</code> 断言</td></tr>
+    <tr><td>AC-C10</td><td>全量 <code>go test -count=1 ./...</code> 通过</td><td>CI</td></tr>
+  </tbody>
+</table>
+
+<h2>14. 待你确认</h2>
+<ol>
+  <li>主库直接删除旧 <code>messages</code> 表（不迁移历史），你认可吗？</li>
+  <li>缓存库文件命名用 <code>cache/cache.db</code>，可以吗？</li>
+  <li>设置页新分节叫「存储与缓存」，可以吗？</li>
+</ol>
+
+<footer>White Sail · 文档 026 最终版 · 缓存模型基于 gotd/td@v0.167.1 · 变更时同步更新本页</footer>
+</div>
+</body>
+</html>

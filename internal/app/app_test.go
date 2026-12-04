@@ -272,6 +272,14 @@ func (f *fakeClient) Avatar(context.Context, int64) ([]byte, error) {
 	return nil, nil
 }
 
+func (f *fakeClient) Users(context.Context, []int64) ([]domain.User, error) {
+	return nil, nil
+}
+
+func (f *fakeClient) Peers(context.Context, int64, int, int, string) (telegram.PeersPage, error) {
+	return telegram.PeersPage{Done: true}, nil
+}
+
 func (f *fakeClient) SendText(_ context.Context, chatID int64, text string) (domain.Message, error) {
 	if f.send != nil {
 		return f.send(chatID, text)

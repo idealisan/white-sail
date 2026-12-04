@@ -257,33 +257,43 @@ func AccountSection(c *ui.Context, p AccountSectionProps) {
 }
 
 // phoneEyeToggle 是手机号右侧的眼睛按钮：默认闭眼，点击切换显示/隐藏。
+//
+// 关键：mygo 只有在元素有子节点时才会执行 Draw 回调；纯 Draw 的 Box 不会
+// 绘制任何东西，看起来就像按钮不存在。这里放一个透明占位子节点，
+// 同时给按钮一个低对比度底和明确边框，确保在系统设置卡片里肉眼可见。
 func phoneEyeToggle(c *ui.Context, visible bool, onToggle func()) {
 	t := c.Theme()
-	button := ui.Box(c).Size(26, 26).Radius(6).Cursor(ui.CursorPointer).
-		Label("显示或隐藏完整手机号").AlignItems(ui.Center).Justify(ui.Center)
+	button := ui.Box(c).Size(30, 26).Radius(6).Cursor(ui.CursorPointer).
+		Label("显示或隐藏完整手机号").AlignItems(ui.Center).Justify(ui.Center).
+		BorderWidth(1).BorderColor(t.Border)
 	if button.Hovered() {
 		button.Background(t.SurfaceHover)
+	} else {
+		button.Background(t.Background)
 	}
 	button.Draw(func(p *ui.Painter, r ui.Rect) {
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
-		color := t.TextMuted
+		ink := t.Text
 		var eye ui.Path
-		eye.MoveTo(cx-8, cy).
-			QuadTo(cx, cy-6, cx+8, cy).
-			QuadTo(cx, cy+6, cx-8, cy)
-		p.StrokePath(&eye, 1.4, color)
+		eye.MoveTo(cx-9, cy).
+			QuadTo(cx, cy-6.5, cx+9, cy).
+			QuadTo(cx, cy+6.5, cx-9, cy)
+		p.StrokePath(&eye, 1.6, ink)
 		var pupil ui.Path
-		pupil.MoveTo(cx+2.4, cy-2.4).
-			QuadTo(cx+4.2, cy, cx+2.4, cy+2.4).
-			QuadTo(cx+0.6, cy, cx+2.4, cy-2.4)
-		p.FillPath(&pupil, color)
+		pupil.MoveTo(cx, cy-3.2).
+			QuadTo(cx+3.2, cy, cx, cy+3.2).
+			QuadTo(cx-3.2, cy, cx, cy-3.2)
+		p.FillPath(&pupil, ink)
 		if !visible {
 			var slash ui.Path
-			slash.MoveTo(cx-8, cy+7).LineTo(cx+8, cy-7)
-			p.StrokePath(&slash, 1.5, color)
+			slash.MoveTo(cx-9, cy+7).LineTo(cx+9, cy-7)
+			p.StrokePath(&slash, 1.6, ink)
 		}
 	})
-	button.Children(func() {})
+	// 透明占位子节点：让 mygo 执行上面的 Draw 回调。
+	button.Children(func() {
+		ui.Box(c).Size(1, 1).Background(ui.RGBA(0, 0, 0, 0))
+	})
 	if button.Clicked() && onToggle != nil {
 		onToggle()
 	}

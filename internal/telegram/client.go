@@ -40,7 +40,12 @@ type Client interface {
 	// Self 返回当前登录账号的公开资料（昵称、用户名、手机号）。
 	Self(ctx context.Context) (domain.User, error)
 	// Avatar 下载指定会话 / 用户的头像原始字节；没有头像时返回空切片。
+	// chatID 可以是私聊用户 ID、群组 ID 或频道 ID。
 	Avatar(ctx context.Context, chatID int64) ([]byte, error)
+	// Users 批量读取用户资料（昵称 / 用户名 / 头像），用于群聊成员展示。
+	Users(ctx context.Context, ids []int64) ([]domain.User, error)
+	// Peers 分页拉取群成员或频道订阅者；query 非空时按成员搜索。
+	Peers(ctx context.Context, chatID int64, offset, limit int, query string) (PeersPage, error)
 	History(ctx context.Context, chatID int64, limit int) ([]domain.Message, error)
 	HistoryBefore(ctx context.Context, chatID int64, before int64, limit int) ([]domain.Message, error)
 	HistoryAfter(ctx context.Context, chatID int64, afterID int64, limit int) ([]domain.Message, error)

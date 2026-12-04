@@ -388,35 +388,63 @@ func (a *App) messages(c *ui.Context) {
 		FindChat:     a.findChat,
 		AvatarSource: a.avatarSource,
 	})
-	if a.state.HasMoreMessages {
-		if a.messageScroll.Y <= messageLoadEarlierDIPs {
-			if !a.loadEarlierArmed {
-				a.loadEarlierArmed = true
-				chatID := a.state.SelectedChatID
-				scrollY := a.messageScroll.Y
-				logAction("messages_load_earlier", "chat_id", chatID, "scroll_y", scrollY)
-				// 不在渲染帧内直接改状态；异步交给 app 层处理。
-				go a.handler.OnLoadEarlier(chatID)
-			}
-		} else {
-			a.loadEarlierArmed = false
-		}
-	} else {
+	if a.loadedChatID != a.state.SelectedChatID {
+		// 切换会话：复位滚动触发表记，让新会话首帧从干净状态开始。
+		a.loadedChatID = a.state.SelectedChatID
+		a.scrolledOnce = false
 		a.loadEarlierArmed = false
-	}
-	// 接近列表底部时加载更晚消息；初始 MaxY 为 0 时布局尚未完成，跳过。
-	if a.state.HasMoreNewer && a.messageScroll.MaxY > 0 &&
-		a.messageScroll.Y >= a.messageScroll.MaxY-messageLoadEarlierDIPs {
-		if !a.loadNewerArmed {
-			a.loadNewerArmed = true
-			chatID := a.state.SelectedChatID
-			scrollY := a.messageScroll.Y
-			logAction("messages_load_newer", "chat_id", chatID, "scroll_y", scrollY)
-			go a.handler.OnLoadNewer(chatID)
-		}
-	} else {
 		a.loadNewerArmed = false
 	}
+	if a.messageScroll.MaxY > 0 {
+		a.scrolledOnce = true
+	}
+	a.maybeLoadEarlier()
+	a.maybeLoadNewer()
+}
+
+// maybeLoadEarlier 在消息列表到顶（或内容不满一屏）时加载更早消息。
+// 首帧布局尚未完成（MaxY=0 且从未滚动过）时先跳过；之后 MaxY=0 说明内容
+// 还不满一屏，反而是最需要继续向服务端补历史的情况（REQ-01）。
+func (a *App) maybeLoadEarlier() {
+	if !a.state.HasMoreMessages {
+		a.loadEarlierArmed = false
+		return
+	}
+	layoutDone := a.scrolledOnce || a.messageScroll.MaxY > 0
+	if !layoutDone {
+		return
+	}
+	if a.messageScroll.Y > messageLoadEarlierDIPs {
+		a.loadEarlierArmed = false
+		return
+	}
+	if a.loadEarlierArmed {
+		return
+	}
+	a.loadEarlierArmed = true
+	chatID := a.state.SelectedChatID
+	logAction("messages_load_earlier", "chat_id", chatID, "scroll_y", a.messageScroll.Y)
+	// 不在渲染帧内直接改状态；异步交给 app 层处理。
+	go a.handler.OnLoadEarlier(chatID)
+}
+
+// maybeLoadNewer 在消息列表到底时加载更晚消息。
+func (a *App) maybeLoadNewer() {
+	if !a.state.HasMoreNewer || a.messageScroll.MaxY <= 0 {
+		a.loadNewerArmed = false
+		return
+	}
+	if a.messageScroll.Y < a.messageScroll.MaxY-messageLoadEarlierDIPs {
+		a.loadNewerArmed = false
+		return
+	}
+	if a.loadNewerArmed {
+		return
+	}
+	a.loadNewerArmed = true
+	chatID := a.state.SelectedChatID
+	logAction("messages_load_newer", "chat_id", chatID, "scroll_y", a.messageScroll.Y)
+	go a.handler.OnLoadNewer(chatID)
 }
 
 // messageBubble 薄包装器：整条消息（头像 + 气泡 + 外置时间 + 勾）委托给

@@ -1,7 +1,6 @@
 package telegram
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
@@ -12,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gotd/td/telegram/downloader"
 	"github.com/gotd/td/telegram/message/peer"
 	"github.com/gotd/td/telegram/query"
 	"github.com/gotd/td/telegram/query/dialogs"
@@ -79,31 +77,6 @@ func (c *client) Self(ctx context.Context) (domain.User, error) {
 		DisplayName: userTitle(u),
 		Phone:       u.Phone,
 	}, nil
-}
-
-// Avatar 下载指定会话 / 用户的头像。没有头像时返回空切片，不视为错误。
-func (c *client) Avatar(ctx context.Context, chatID int64) ([]byte, error) {
-	p, err := c.peer(chatID)
-	if err != nil {
-		return nil, err
-	}
-	c.mu.RLock()
-	photoID := c.photos[chatID]
-	c.mu.RUnlock()
-	if photoID == 0 {
-		return nil, nil
-	}
-	started := time.Now()
-	location := &tg.InputPeerPhotoFileLocation{Peer: p, PhotoID: photoID, Big: false}
-	var buf bytes.Buffer
-	if _, err := downloader.NewDownloader().Download(c.raw.API(), location).Stream(ctx, &buf); err != nil {
-		slog.Warn("telegram avatar download failed", "chat_id", chatID, "err", err,
-			"elapsed_ms", time.Since(started).Milliseconds())
-		return nil, fmt.Errorf("下载头像: %w", err)
-	}
-	slog.Info("telegram avatar downloaded", "chat_id", chatID, "bytes", buf.Len(),
-		"elapsed_ms", time.Since(started).Milliseconds())
-	return buf.Bytes(), nil
 }
 
 // profilePhotoID 从用户头像对象中取 photo ID；没有头像返回 0。
