@@ -8,8 +8,8 @@ import (
 
 	"github.com/gotd/td/tg"
 
-	"github.com/idealisan/white-sail/internal/mediaengine"
 	"github.com/idealisan/white-sail/internal/mediadownload"
+	"github.com/idealisan/white-sail/internal/mediaengine"
 	"github.com/idealisan/white-sail/internal/mediaplayer"
 	"github.com/idealisan/white-sail/internal/view"
 )

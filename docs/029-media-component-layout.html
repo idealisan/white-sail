@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>029 - 消息媒体组件化布局设计</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa; --warn:#9a6700; --warn-bg:#fff8c5; --bad:#cf222e; --bad-bg:#ffebe9; --ok:#1a7f37; --ok-bg:#dafbe1; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 1rem 5rem; font-family:-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:1000px; margin:0 auto; }
+  h1 { font-size:1.8rem; border-bottom:2px solid var(--border); padding-bottom:.5rem; }
+  h2 { font-size:1.3rem; margin-top:2rem; border-bottom:1px solid var(--border); padding-bottom:.3rem; }
+  pre { background:var(--code-bg); border:1px solid var(--border); border-radius:6px; padding:.9rem 1rem; overflow:auto; font-size:.84rem; }
+  code { font-family:Consolas,monospace; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.05em .3em; font-size:.86em; }
+  pre code { background:none; border:none; padding:0; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.88rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .6rem; text-align:left; }
+  th { background:var(--code-bg); }
+  .bad { border-left:4px solid var(--bad); background:var(--bad-bg); padding:.7rem 1rem; margin:1rem 0; }
+  .ok { border-left:4px solid var(--ok); background:var(--ok-bg); padding:.7rem 1rem; margin:1rem 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>029 - 消息媒体组件化布局设计</h1>
+
+<h2>1. 问题诊断（为什么布局崩坏）</h2>
+<div class="bad">
+<strong>根因：mygo 的 <code>Absolute()</code> 是相对窗口定位，不是相对父元素。</strong><br>
+当前 <code>mediaVideo</code> 用 <code>Absolute().Top(6).Left(6)</code> 画播放角标、<code>Absolute().Right(6).Bottom(6)</code> 画时长角标。
+实测诊断：视频 caption 在 X=78..318，但时长角标跑到了 X=283..306、Y=144——飘到了窗口右下区域，不在封面卡片内。
+所有用 Absolute 的角标都脱离了媒体卡片，这就是布局崩坏的直接原因。
+</div>
+<p>次要问题：</p>
+<ul>
+  <li>媒体块把所有 Kind 塞在一个 <code>MediaBlock</code> 里 switch，组件职责不清，改一种容易碰坏另一种</li>
+  <li>语音条的高度/宽度约束分散在 draw 回调与 Column 里，缺少统一布局契约</li>
+  <li>没有几何断言测试——之前只测"能渲染"，没测"位置对不对"</li>
+</ul>
+
+<h2>2. 设计原则</h2>
+<ol>
+  <li><b>禁用 Absolute 做卡片内角标</b>。角标必须放在卡片的正常布局流里，或用 <code>Draw</code> 在自身矩形内绘制。</li>
+  <li><b>一种媒体一个子组件</b>，统一签名：<code>func(c *ui.Context, p MediaProps, m *view.MessageMedia)</code>。</li>
+  <li><b>统一布局契约</b>：媒体块 = 固定宽 <code>mediaCardWidth</code>(240) 的 Column；第一项是媒体卡片，第二项是 caption；Gap 固定。</li>
+  <li><b>卡片内部布局</b>：
+    <ul>
+      <li>图片/视频封面：卡片 = Box(240 × coverHeight)，真实图片用 <code>Draw + Clip + pt.Image</code>（在自身矩形内），角标用「卡片内 Row/Column 布局」或「卡片 Draw 结束后再画一层同矩形的透明 Box」。</li>
+      <li>语音：卡片 = Box(240 × 40) 圆角，内部 Row：播放钮(28) + [文件名/波形 Column(Grow)] + 副行(时长·大小)。</li>
+      <li>文件：卡片 = Row(240)：📄 + [文件名/大小 Column(Shrink)] + 下载按钮。</li>
+    </ul>
+  </li>
+  <li><b>几何可验证</b>：每种卡片加布局断言测试（用 Tester.Find 拿文本坐标，断言在卡片矩形内、不超宽、高度固定）。</li>
+</ol>
+
+<h2>3. 组件结构</h2>
+<pre><code>// media.go — 容器与分发
+MediaBlock(c, p):
+  Column(width=240, gap=6)
+    ├─ switch Kind → 子组件（只负责卡片本体）
+    │    MediaPhotoBlock / MediaVideoBlock / MediaAudioBlock /
+    │    MediaFileBlock / MediaLinkBlock / MediaGenericBlock
+    └─ caption Text（可选）
+
+// 每个子组件返回/占用一个确定高度的卡片，不越出 240 宽。
+// 角标方案：不在卡片外用 Absolute，而是把「封面 + 角标」做成一个
+// 相对定位组：外层 Box(240×h) 作为卡片，内层用 Column/Row 的
+// AlignItems(End)/Justify(End) 把角标顶到右下；播放角标同理用 Row 起点对齐。
+</code></pre>
+
+<h3>3.1 图片卡片</h3>
+<pre><code>MediaPhotoBlock:
+  card = Box(240 × mediaCoverHeight(m)).Radius(8)
+  if thumb != nil:
+    card.Draw(pt.Image(src, r, Cover))  // 在 card 自身矩形内，不越界
+  else:
+    card.Column: 📷 + ThumbHint 居中
+</code></pre>
+
+<h3>3.2 视频卡片（关键：角标在卡片内）</h3>
+<pre><code>MediaVideoBlock:
+  card = Box(240 × mediaCoverHeight(m)).Radius(8).Clip()
+  card.Children:
+    // 封面图或占位（铺满 card，用 Draw 或 Box）
+    // 角标用「透明层 Row/Column」在 card 内布局：
+    //   顶部 Row: ▶ 角标（左对齐）
+    //   底部 Row: 时长角标（右对齐，AlignItems End）
+    // 这些 Row 都在 card.Children 内，按正常布局流，不脱离卡片。
+  OnPlay: card 可点击
+</code></pre>
+
+<h3>3.3 语音卡片</h3>
+<pre><code>MediaAudioBlock:
+  card = Box(240 × 40).Radius(10).Padding(6,8)
+  card.Row(AlignItems Center, Gap 6):
+    ├─ 播放钮 Box(28×28).Radius(14)
+    ├─ Column(Grow=1, Shrink=1):
+    │    ├─ 文件名 Text(SingleLine)
+    │    └─ 波形 Box(Height=14, Grow=1) — Draw 在自身矩形内
+    └─ 副行 Text(时长·大小, Shrink=0)
+</code></pre>
+
+<h3>3.4 文件卡片</h3>
+<pre><code>MediaFileBlock:
+  card = Row(240, AlignItems Center, Gap 8)
+    ├─ 📄 Text(24)
+    ├─ Column(Shrink=1): 文件名(SingleLine) / 大小
+    └─ 下载按钮（OnDownload != nil 时）
+</code></pre>
+
+<h2>4. 布局验证清单（自动化测试）</h2>
+<table>
+  <tr><th>验证项</th><th>方法</th></tr>
+  <tr><td>视频 ▶ 角标在封面卡片 X 范围内</td><td>Tester.Find("▶") 与封面矩形比较</td></tr>
+  <tr><td>视频时长角标在封面卡片内、靠右下</td><td>Tester.Find("0:42") 与封面矩形比较，X 接近卡片右缘</td></tr>
+  <tr><td>语音卡片高度恒为 40 DIP</td><td>渲染后扫描卡片背景色 bbox.H == 40</td></tr>
+  <tr><td>波形不超出媒体卡片宽度</td><td>波形文本/像素 bbox 在 240 内</td></tr>
+  <tr><td>文件行不超 240 宽、下载按钮在最右</td><td>Tester.Find("下载").X 靠近卡片右缘</td></tr>
+  <tr><td>浅/深主题下角标对比度足够</td><td>像素颜色与背景色距 > 阈值</td></tr>
+</table>
+
+<h2>5. 验收</h2>
+<ul>
+  <li>所有角标位置正确，不再飘到窗口角落</li>
+  <li>语音卡片高度固定、波形不溢出</li>
+  <li>4 种媒体卡片在浅/深主题下布局一致、不崩坏</li>
+  <li>合成截图（TMP/）人工确认通过</li>
+</ul>
+</div>
+</body>
+</html>

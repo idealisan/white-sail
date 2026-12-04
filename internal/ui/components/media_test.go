@@ -49,7 +49,7 @@ func TestMediaKindsRenderKeyText(t *testing.T) {
 	wants := [][]string{
 		{"📷 320×240", "周末爬山照片", "13:00"},                                      // photo + caption
 		{"语音消息.ogg", "0:42 · 81.5 KB", "13:01"},                               // audio：文件名 + 时长·大小
-		{"▶", "▶ 640×360", "1:35", "徒步视频", "13:02"},                           // video：播放符 + 时长角标 + caption
+		{"▶", "640×360", "1:35", "徒步视频", "13:02"},                             // video：播放角标 + 尺寸 + 时长角标 + caption
 		{"需求文档-v3.docx", "1.2 MB", "13:03"},                                   // file：文件名 + 人类化大小
 		{"🔗 封面图", "White Sail 0.3 发布", "新版本支持富媒体消息。", "example.com", "13:04"}, // link
 		{"附件", "13:05"}, // other
