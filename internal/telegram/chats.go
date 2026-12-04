@@ -340,6 +340,8 @@ func messageFromTG(m tg.MessageClass) (domain.Message, bool) {
 		// service message 等没有文本内容，正式版 不展示。
 		return domain.Message{}, false
 	}
+	// 018-B：按 msg.Media 解析内容类型与媒体元数据；caption（msg.Message）始终进 Text。
+	kind, media := mediaFromTG(msg.Media)
 	return domain.Message{
 		ID:       int64(msg.ID),
 		ChatID:   idFromPeer(msg.PeerID),
@@ -348,6 +350,8 @@ func messageFromTG(m tg.MessageClass) (domain.Message, bool) {
 		Date:     int64(msg.Date),
 		Outgoing: msg.Out,
 		Status:   domain.MessageSent,
+		Kind:     kind,
+		Media:    media,
 	}, true
 }
 

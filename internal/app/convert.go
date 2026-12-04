@@ -119,6 +119,46 @@ func statusFromDomain(s domain.MessageStatus) view.MessageStatus {
 	}
 }
 
+// viewKindFromDomain 把领域层内容类型映射为视图层类型（018-B / docs/019 §7）。
+// 领域层零值（纯文本）映射为 view.KindText，渲染层同时兼容 "" 零值。
+func viewKindFromDomain(k domain.MessageKind) view.MessageKind {
+	switch k {
+	case domain.MessageKindPhoto:
+		return view.KindPhoto
+	case domain.MessageKindAudio:
+		return view.KindAudio
+	case domain.MessageKindVideo:
+		return view.KindVideo
+	case domain.MessageKindFile:
+		return view.KindFile
+	case domain.MessageKindLink:
+		return view.KindLink
+	case domain.MessageKindOther:
+		return view.KindOther
+	default:
+		return view.KindText
+	}
+}
+
+// viewMediaFromDomain 拷贝富媒体元数据到视图层（018-B），nil 原样返回。
+func viewMediaFromDomain(m *domain.MessageMedia) *view.MessageMedia {
+	if m == nil {
+		return nil
+	}
+	return &view.MessageMedia{
+		FileName:    m.FileName,
+		MimeType:    m.MimeType,
+		SizeBytes:   m.SizeBytes,
+		DurationSec: m.DurationSec,
+		Width:       m.Width,
+		Height:      m.Height,
+		URL:         m.URL,
+		Title:       m.Title,
+		Description: m.Description,
+		ThumbHint:   m.ThumbHint,
+	}
+}
+
 func timeLabel(date int64) string {
 	if date <= 0 {
 		return ""
@@ -231,6 +271,8 @@ func (a *App) messageRows(msgs []domain.Message) []view.MessageRow {
 			TimeLabel:  timeLabel(m.Date),
 			Outgoing:   m.Outgoing,
 			Status:     statusFromDomain(m.Status),
+			Kind:       viewKindFromDomain(m.Kind),   // 018-B：内容类型
+			Media:      viewMediaFromDomain(m.Media), // 018-B：富媒体元数据，纯文本为 nil
 			DateLabel:  dateLabel(m.Date, previous),
 		})
 		previous = m.Date

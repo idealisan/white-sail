@@ -42,6 +42,8 @@ type Chat struct {
 }
 
 // Message 消息缓存。Date 为 Unix 秒；Outgoing 表示是否为自己发出的消息。
+// Kind / Media 是富媒体内容类型与元数据（018-B）：纯文本消息 Kind 为零值、
+// Media 为 nil；媒体消息的说明文字（caption）仍放在 Text 里。
 type Message struct {
 	ID       int64
 	ChatID   int64
@@ -50,6 +52,8 @@ type Message struct {
 	Date     int64
 	Outgoing bool
 	Status   MessageStatus
+	Kind     MessageKind
+	Media    *MessageMedia
 }
 
 // ProxyEntry 是一个用户自备的代理条目。Pass 属于敏感信息，禁止写入日志与视图状态。
