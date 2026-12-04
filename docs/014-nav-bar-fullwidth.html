@@ -47,7 +47,7 @@
 
 <table>
   <tr><th style="width:18%">文档编号</th><td>014</td></tr>
-  <tr><th>状态</th><td><span class="badge">设计待确认</span>，未实现</td></tr>
+  <tr><th>状态</th><td><span class="badge">已实现</span>（2026-12-04）</td></tr>
   <tr><th>日期</th><td>2026-12-04</td></tr>
   <tr><th>相关</th><td>001 产品设计、011 四区导航布局、013 自适应布局（第一列 72 DIP 不变）</td></tr>
 </table>
@@ -243,15 +243,19 @@
   </tbody>
 </table>
 
-<h2>7. 待确认问题</h2>
-<ol>
-  <li>点击头像跳转「设置 → 账户」，是否同意？（推荐同意）</li>
-  <li>导航项高度 56 DIP、头像格 72 DIP 是否合适？</li>
-  <li>头像底色按手机号哈希的确定性配色，是否同意？（与会话头像同款算法）</li>
-  <li>深色主题下分隔线和悬停底色直接使用主题 token，无需特殊处理，是否同意？</li>
-</ol>
+<h2>7. 已确认决策</h2>
+<table>
+  <thead><tr><th style="width:52%">事项</th><th>决策</th></tr></thead>
+  <tbody>
+    <tr><td>点击头像的行为</td><td>同意：跳转「设置 → 账号」（<code>OnNavigate(ScreenSettings)</code> + <code>OnSettingsSection(SettingsAccount)</code>）。</td></tr>
+    <tr><td>格子高度</td><td>合适：头像格 72 DIP，导航项 56 DIP。</td></tr>
+    <tr><td>头像底色</td><td>同意：按手机号 FNV 哈希的确定性配色，与会话头像同款 <code>avatarColor</code> 算法。</td></tr>
+    <tr><td>深色主题</td><td>同意：分隔线与悬停底色直接使用 <code>Theme.Border</code> / <code>SurfaceHover</code> 等主题 token，无需特殊处理。</td></tr>
+  </tbody>
+</table>
+<p>至此 014 全部决策已确认，无遗留问题。</p>
 
-<footer>White Sail · 014 第一列导航全宽分格 + 顶部头像 · 2026-12-04 · 设计待确认</footer>
+<footer>White Sail · 014 第一列导航全宽分格 + 顶部头像 · 2026-12-04 · 已实现</footer>
 </div>
 </body>
 </html>
