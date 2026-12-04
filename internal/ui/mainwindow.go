@@ -164,7 +164,9 @@ func (a *App) chatPane(c *ui.Context, width float32) {
 	ui.Column(c).Width(width).FillHeight().Background(t.Background).
 		BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
 		ui.Row(c).Padding(10, 10, 6, 10).Children(func() {
-			search := ui.TextInput(c, &a.d.search).Placeholder("搜索会话...").Grow(1).Label("搜索会话")
+			// 搜索框为胶囊形（pill）：高 36、圆角 18 = 高的一半，左右两侧呈半圆
+			// （2026-12-04 用户要求，不再是圆角矩形）。
+			search := ui.TextInput(c, &a.d.search).Placeholder("搜索会话...").Grow(1).Height(36).Radius(18).Label("搜索会话")
 			if search.Changed() {
 				logAction("chat_search", "query_len", len(a.d.search))
 				a.handler.OnSearch(a.d.search)
@@ -625,7 +627,27 @@ func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
 		bubble.Children(func() {
 			ui.Text(c, msg.Text).FontSize(13).Selectable().TextColor(t.Text)
 			ui.Row(c).Justify(ui.End).Gap(4).Padding(4, 0, 0, 0).Children(func() {
-				ui.Text(c, msg.TimeLabel+" "+statusIcon(msg.Status)).FontSize(11).TextColor(t.TextMuted)
+				ui.Text(c, msg.TimeLabel).FontSize(11).TextColor(t.TextMuted)
+				// 状态勾只显示在自己发出的消息上，对方消息不显示（2026-12-04 用户要求）。
+				// 已读双勾画成两个单独的「✓」并向左负 margin 半个勾宽，视觉上重叠 1/2；
+				// 勾用浅绿色，深色主题换亮绿（2026-12-04 用户要求）。
+				if msg.Outgoing {
+					tick := ui.Hex("#22c55e") // 浅绿（浅色主题）
+					if t.Dark {
+						tick = ui.Hex("#4ade80") // 亮绿（深色主题）
+					}
+					switch msg.Status {
+					case MessageRead:
+						ui.Text(c, "✓").FontSize(11).TextColor(tick)
+						ui.Text(c, "✓").FontSize(11).TextColor(tick).Margin(-3, 0, 0, 0)
+					case MessageSent:
+						ui.Text(c, "✓").FontSize(11).TextColor(tick)
+					case MessageSending:
+						ui.Text(c, "…").FontSize(11).TextColor(t.TextMuted)
+					case MessageFailed:
+						ui.Text(c, "!").FontSize(11).TextColor(t.Danger)
+					}
+				}
 			})
 		})
 
@@ -708,21 +730,6 @@ func bubbleShape(r ui.Rect, radius float32, outgoing bool) *ui.Path {
 	return path
 }
 
-func statusIcon(s MessageStatus) string {
-	switch s {
-	case MessageSending:
-		return "…"
-	case MessageSent:
-		return "✓"
-	case MessageRead:
-		return "✓✓"
-	case MessageFailed:
-		return "!"
-	default:
-		return ""
-	}
-}
-
 // composer 是底部输入区：多行输入与发送按钮。
 func (a *App) composer(c *ui.Context) {
 	t := c.Theme()
@@ -733,7 +740,9 @@ func (a *App) composer(c *ui.Context) {
 		in := ui.TextInput(c, &a.d.message).Placeholder("输入消息...").Grow(1).Height(40).Label("消息")
 		// 发送键为圆角矩形，箭头用 SVG 绘制（方案 A：线性圆头，线宽 2），
 		// 不再使用字符；无障碍名称仍为「发送」。
+		// 箭头在按钮内横向+纵向居中（2026-12-04 用户反馈箭头偏移）。
 		send := ui.PrimaryButton(c, "").Width(44).Height(40).Radius(t.Radius).
+			AlignItems(ui.Center).Justify(ui.Center).
 			Label("发送").Tooltip("发送").Disabled(strings.TrimSpace(a.d.message) == "")
 		send.Children(func() {
 			ui.Icon(c, sendArrowSVG).Size(20, 20)

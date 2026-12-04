@@ -290,6 +290,35 @@ func TestBubblePathFilledAndStroked(t *testing.T) {
 	run(t, true, ui.Hex("#18181b"), ui.Hex("#27272a"), ui.RGB(43, 82, 120))
 }
 
+// 016 修订（2026-12-04）：状态勾只出现在自己发出的消息上；已读显示两个「✓」
+// （渲染时重叠 1/2），已发送一个「✓」，对方消息不显示勾。
+func TestStatusTicksOnlyOnOutgoing(t *testing.T) {
+	countTicks := func(msgs ...MessageRow) int {
+		st := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
+			Chats: []ChatRow{{ID: 1, Title: "Synthetic", Initial: "S"}}, SelectedChatID: 1,
+			Messages: msgs}
+		app := New(st, Callbacks{})
+		tester := ui.NewTester(app.view, 900, 700)
+		tester.Frame()
+		n := 0
+		for _, s := range tester.Texts() {
+			if s == "✓" {
+				n++
+			}
+		}
+		return n
+	}
+	if n := countTicks(MessageRow{ID: 1, ChatID: 1, Text: "对方消息", TimeLabel: "13:00", Status: MessageRead}); n != 0 {
+		t.Fatalf("对方消息不应显示状态勾，实际 %d 个", n)
+	}
+	if n := countTicks(MessageRow{ID: 1, ChatID: 1, Text: "我的消息", TimeLabel: "13:01", Outgoing: true, Status: MessageRead}); n != 2 {
+		t.Fatalf("自己消息已读应显示两个勾，实际 %d 个", n)
+	}
+	if n := countTicks(MessageRow{ID: 1, ChatID: 1, Text: "我的消息", TimeLabel: "13:01", Outgoing: true, Status: MessageSent}); n != 1 {
+		t.Fatalf("自己消息已发送应显示一个勾，实际 %d 个", n)
+	}
+}
+
 // 点击联系人只更新详情，不自动打开会话；「发消息」才进入会话。
 func TestContactSelectionDoesNotOpenChat(t *testing.T) {
 	var selectedContact, selectedChat int64
