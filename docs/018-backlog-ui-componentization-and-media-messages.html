@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>018 - 待办需求记录：UI 组件化 + 富媒体消息类型</title>
+<style>
+  :root { --border:#d9dee4; --code-bg:#f2f4f7; --muted:#656d76; --warn:#9a6700; --warn-bg:#fff8e6; --ok:#1a7f37; --ok-bg:#e8f7ee; }
+  body { font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; max-width:960px; margin:2rem auto; padding:0 1rem; line-height:1.7; color:#1f2328; }
+  h1 { font-size:1.5rem; } h2 { font-size:1.15rem; margin-top:2rem; border-bottom:1px solid var(--border); padding-bottom:.3rem; }
+  code { background:var(--code-bg); padding:.1em .35em; border-radius:4px; font-size:.88em; }
+  pre { background:var(--code-bg); padding:.8rem 1rem; border-radius:8px; overflow:auto; font-size:.85rem; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .ok { border-left:4px solid var(--ok); background:var(--ok-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .sub { color:var(--muted); }
+  .badge { display:inline-block; font-size:.78rem; padding:.05rem .45rem; border-radius:999px; background:var(--code-bg); border:1px solid var(--border); }
+  footer { margin-top:3rem; color:var(--muted); font-size:.85rem; border-top:1px solid var(--border); padding-top:1rem; }
+</style>
+</head>
+<body>
+<div>
+<h1>018 - 待办需求记录（Backlog）</h1>
+<div class="sub">状态：<span class="badge">已记录，待实施</span> · 2026-12-04 · 提出方：用户 · 目的：把两个大任务先落档，避免对话中丢失</div>
+
+<div class="note"><strong>依赖关系</strong>：任务 B（富媒体消息）工作量大、会大改消息界面，<strong>必须先完成任务 A（UI 组件化）</strong> 再做 B。任务 A 的方案见 <a href="019-ui-componentization-design.html">019 - UI 组件化方案设计</a>。</div>
+
+<h2>1. 任务清单</h2>
+<table>
+  <thead><tr><th style="width:8%">编号</th><th style="width:22%">任务</th><th>内容</th><th style="width:14%">优先级 / 依赖</th><th style="width:12%">状态</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>A</strong></td>
+      <td><strong>UI 组件化架构优化</strong></td>
+      <td>把 <code>internal/ui</code> 的渲染从「挂在 <code>*App</code> 上的大方法」改成可复用组件：每条消息是一个组件（含头像、气泡、时间、状态勾等该消息的全部元素），聊天界面变成消息组件的列表；chat 列表 item、联系人 item、联系人/会话信息面板、代理行、导航栏、输入区等都做成组件，方便以后在其他位置复用。方案详见 019。</td>
+      <td>P0 · 无依赖，先做</td>
+      <td><span class="badge">方案已出（019），待实施</span></td>
+    </tr>
+    <tr>
+      <td><strong>B</strong></td>
+      <td><strong>富媒体消息类型</strong></td>
+      <td>支持图片、音频、视频、文件、链接等更多消息类型（现状只有纯文本气泡，见 <code>MessageRow</code> / <code>messageBubble</code>）。工作量大，会对消息界面有很多改动——组件化（任务 A）完成后，新增类型只需在消息组件内部按 <code>msg.Kind</code> 分支渲染，改动局部化。</td>
+      <td>P1 · 依赖 A 完成</td>
+      <td><span class="badge">已记录，待 A 完成后排期</span></td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>2. 任务 A 涉及范围（2026-12-04 现状盘点）</h2>
+<p class="sub">当前渲染层全部是 <code>func (a *App) xxx(c *ui.Context, ...)</code> 挂在 <code>App</code> 上，散落在各文件：</p>
+<table>
+  <thead><tr><th>现有代码</th><th>文件</th><th>拟抽成的组件</th></tr></thead>
+  <tbody>
+    <tr><td><code>messageBubble</code> / <code>messageAvatar</code> / <code>bubbleShape</code>（约 150 行，含气泡路径、时间外置、勾）</td><td><code>mainwindow.go</code></td><td><code>MessageBubble</code>（内含 Avatar / 气泡 / 时间 / StatusTicks）</td></tr>
+    <tr><td><code>messages</code> 虚拟列表</td><td><code>mainwindow.go</code></td><td><code>MessageList</code> = 消息组件的列表</td></tr>
+    <tr><td><code>chatRow</code> + 未读徽标 + 免打扰图标</td><td><code>mainwindow.go</code></td><td><code>ChatListItem</code></td></tr>
+    <tr><td><code>chatPane</code>（搜索框 + 过滤段 + 列表）</td><td><code>mainwindow.go</code></td><td><code>ChatListPanel</code>（内含 <code>SearchBar</code>、SegmentedFilter）</td></tr>
+    <tr><td><code>contactRow</code> / <code>contactDetail</code></td><td><code>contacts.go</code></td><td><code>ContactListItem</code> / <code>ContactInfoPanel</code></td></tr>
+    <tr><td><code>chatInfoColumn</code> / <code>chatInfoStackPage</code> / <code>chatInfoBody</code></td><td><code>mainwindow.go</code></td><td><code>ChatInfoPanel</code>（宽屏列与窄屏覆盖页共用面板本体）</td></tr>
+    <tr><td><code>proxyRow</code> / <code>proxyEditForm</code> / <code>proxySection</code> 等</td><td><code>proxy.go</code></td><td><code>ProxyListItem</code> / <code>ProxyEditForm</code> 组件</td></tr>
+    <tr><td><code>navBar</code> / <code>navItem</code> / <code>navAvatar</code></td><td><code>mainwindow.go</code></td><td><code>NavBar</code> / <code>NavItem</code></td></tr>
+    <tr><td><code>composer</code>（输入框 + 发送键）</td><td><code>mainwindow.go</code></td><td><code>Composer</code></td></tr>
+    <tr><td><code>conversation</code> 头部（标题 + 连接状态）</td><td><code>mainwindow.go</code></td><td><code>ConversationHeader</code></td></tr>
+  </tbody>
+</table>
+
+<h2>3. 验收标准（雏形，实施时在 019 细化）</h2>
+<ul>
+  <li>A：组件为纯渲染函数（props + 回调），不直接依赖 <code>*App</code>；每迁移一步，<code>go test ./internal/...</code> 全绿且 18 张截图（<code>TMP/uigen/gui</code>）像素级不变。</li>
+  <li>B：图片/音频/视频/文件/链接各自有渲染分支与合成数据的回归测试；不碰真实会话数据（AGENTS.md 调试铁律）。</li>
+</ul>
+
+<footer>White Sail · 018 待办需求记录 · 2026-12-04 · 任务 A 方案见 019</footer>
+</div>
+</body>
+</html>
