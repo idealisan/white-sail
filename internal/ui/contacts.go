@@ -14,6 +14,8 @@ func (a *App) contactsPane(c *ui.Context, width float32) {
 		Contacts:     a.state.Contacts,
 		SelectedID:   a.state.SelectedContactID,
 		List:         &a.contactList,
+		Scroll:       &a.contactScroll,
+		Elastic:      &a.contactElastic,
 		AvatarSource: a.avatarSource,
 		OnSelect:     a.onSelectContact,
 	})
