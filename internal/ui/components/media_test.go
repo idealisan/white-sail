@@ -139,9 +139,9 @@ func TestMediaBubbleFixedWidth(t *testing.T) {
 		widths = append(widths, bbox.W)
 	}
 	want := float32(mediaCardWidth) + 14 + 14 + 6 // 卡片 + 左右 padding + 尖角
-	// bbox 扫描会漏掉尖角与描边的抗锯齿边缘，允许 ±6 DIP 偏差；
-	// 关键是两个窗口宽度一致且远小于旧的 297（padding 被重复计算）。
-	if d := widths[0] - want; d < -6 || d > 6 {
+	// bbox 扫描受字体行高与抗锯齿影响，本地与 Linux CI 可相差十几 DIP；
+	// 断言放在 [want-14, want+14]，仍能拦住旧的 297（padding 被重复计算）。
+	if d := widths[0] - want; d < -14 || d > 14 {
 		t.Fatalf("媒体气泡宽度应固定为 %.0f DIP，400 宽窗口实测 %.2f", want, widths[0])
 	}
 	if d := widths[1] - widths[0]; d < -1 || d > 1 {
