@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>014 - 第一列导航改为全宽分格 + 顶部头像</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa; --accent:#0969da; --warn:#9a6700; --warn-bg:#fff8c5; --ok:#1a7f37; --ok-bg:#dafbe1; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 1rem 4rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:1000px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .3rem; font-size:1.9rem; }
+  header.doc-head .sub { color:var(--muted); }
+  h2 { margin-top:2.4rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.35rem; }
+  h3 { margin-top:1.6rem; font-size:1.1rem; }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code { font-size:.88em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.1em .35em; font-family:Consolas,"Courier New",monospace; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .note strong { color:var(--warn); }
+  .ok { border-left:4px solid var(--ok); background:var(--ok-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  figure { margin:1.2rem 0; border:1px solid var(--border); border-radius:8px; padding:1rem; background:#fbfcfd; }
+  figcaption { color:var(--muted); font-size:.86rem; margin-top:.5rem; }
+  svg.wire { width:100%; height:auto; display:block; }
+  .box { fill:#fff; stroke:#c8d1da; }
+  .soft { fill:#f4f6f8; }
+  .accent { fill:#dbeafe; stroke:none; }
+  .accent-solid { fill:#2563eb; }
+  .svg-t { fill:#1f2328; }
+  .svg-tw { fill:#ffffff; }
+  .svg-m { fill:#656d76; }
+  .svg-blue { fill:#0969da; }
+  .badge { display:inline-block; font-size:.78rem; padding:.05rem .45rem; border-radius:999px; background:var(--code-bg); border:1px solid var(--border); color:var(--muted); }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>014 — 第一列导航：全宽分格 + 顶部当前用户头像</h1>
+  <div class="sub">导航项占满第一列全宽、不带圆角；第一列顶部放当前用户头像；移除底部在线状态指示</div>
+</header>
+
+<table>
+  <tr><th style="width:18%">文档编号</th><td>014</td></tr>
+  <tr><th>状态</th><td><span class="badge">设计待确认</span>，未实现</td></tr>
+  <tr><th>日期</th><td>2026-12-04</td></tr>
+  <tr><th>相关</th><td>001 产品设计、011 四区导航布局、013 自适应布局（第一列 72 DIP 不变）</td></tr>
+</table>
+
+<h2>1. 背景与需求</h2>
+<p>当前第一列（<code>navBar</code>，固定 72 DIP）的样子是：列内有 10/6 的内边距，三个导航项是带 8 DIP 圆角的小块，底部还有一个「在线 / 连接中 / 离线」状态行。</p>
+<p>新的要求：</p>
+<ol>
+  <li>导航项<strong>占据第一列全宽度</strong>，<strong>不带圆角</strong>，视觉上就像把第一列从上到下切分成若干格，每格分配给一个项目。</li>
+  <li>在第一列<strong>最上方</strong>放置<strong>当前用户的头像</strong>。</li>
+  <li><strong>去掉第一列最底部的在线状态指示</strong>。</li>
+</ol>
+
+<h2>2. 现状</h2>
+<ul>
+  <li><code>internal/ui/mainwindow.go</code> 的 <code>navBar</code>：<code>Width(72)</code> + <code>Padding(10, 6)</code> + <code>Gap(6)</code>，右侧 1 DIP 边框。</li>
+  <li><code>navItem</code>：<code>Padding(10, 8).Radius(8)</code> 的圆角块，选中时整块 <code>Accent</code> 底 + <code>AccentText</code> 文字。</li>
+  <li>底部：<code>Spacer(Grow 1)</code> 之后是一行小圆点 + 「在线 / 连接中 / 离线」文字。</li>
+  <li>当前用户信息只有 <code>State.Account</code>（脱敏手机号 <code>Phone</code>、<code>Username</code>），没有头像图片，也没有头像颜色字段。</li>
+</ul>
+
+<h2>3. 方案</h2>
+<h3>3.1 第一列整体结构</h3>
+<p>第一列改为「分格」结构：列本身<strong>不留内边距</strong>（<code>Padding(0)</code>）、<code>Gap(0)</code>，从上到下依次是：</p>
+<table>
+  <thead><tr><th style="width:16%">顺序</th><th style="width:22%">格子</th><th style="width:18%">高度</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>当前用户头像格</td><td>72 DIP（与列宽相同，正方形格）</td><td>居中放 40×40 圆形头像；点击进入账户设置页。</td></tr>
+    <tr><td>2</td><td>会话</td><td>56 DIP</td><td>导航项，全宽、无圆角。</td></tr>
+    <tr><td>3</td><td>联系人</td><td>56 DIP</td><td>同上。</td></tr>
+    <tr><td>4</td><td>设置</td><td>56 DIP</td><td>同上。</td></tr>
+    <tr><td>5</td><td>（底部留空）</td><td>自适应</td><td>不再有任何内容，包括在线状态指示。</td></tr>
+  </tbody>
+</table>
+<p>格子之间用 <strong>1 DIP 的 <code>Theme.Border</code> 分隔线</strong>隔开（通过每个格子的底边框实现），第一列右侧仍保留 1 DIP 边框。这样整列看起来就是被横线切分成的若干矩形格。</p>
+
+<h3>3.2 导航项样式</h3>
+<ul>
+  <li><code>Width</code> 占满整列（不再设置自己的宽度和左右内边距），<code>Height(56)</code>，<code>Radius(0)</code>。</li>
+  <li>文字 13 DIP 水平居中；未选中：文字 <code>Theme.Text</code>，悬停底 <code>SurfaceHover</code>，按下底 <code>SurfacePressed</code>。</li>
+  <li>选中：整格底 <code>Accent</code>，文字 <code>AccentText</code>（与现有选中态配色约定一致，深色主题同样可读）。</li>
+  <li>保留无障碍 <code>Label</code> 与点击波纹/光标行为；点击仍调用 <code>OnNavigate</code>。</li>
+</ul>
+
+<h3>3.3 顶部头像格</h3>
+<ul>
+  <li>格子高度 72 DIP（与列宽一致形成正方形），头像为 <strong>40×40 圆形</strong>，居中。</li>
+  <li>头像内容：首字占位圆头像。首字取 <code>Account.Username</code> 的第一个字符，为空时取脱敏手机号末位数字，再为空时退回「我」。</li>
+  <li>头像底色：为 <code>Account</code> 增加 <code>AvatarColor uint32</code> 字段（view 层契约），由 app 层按手机号做确定性哈希计算，复用会话头像的 <code>colorFromRGB</code> 配色方式，保证同一账号颜色稳定。</li>
+  <li>悬停时格子底 <code>SurfaceHover</code>；点击跳转到<strong>设置 → 账户</strong>（<code>SettingsAccount</code>），并记录日志 <code>nav_avatar</code>。无障碍 <code>Label("账户：&lt;username&gt;")</code> + Tooltip。</li>
+  <li>头像格与第一个导航项之间同样有 1 DIP 分隔线。</li>
+</ul>
+
+<h3>3.4 移除底部在线状态</h3>
+<ul>
+  <li>删除 <code>navBar</code> 底部的 <code>Spacer</code> + 状态圆点 + 文字行。</li>
+  <li>连接状态不再显示在第一列；会话页头部已经有 <code>connectionLabel</code>（在线 / 离线文字），保持不变，作为连接状态的唯一展示位置。</li>
+</ul>
+
+<figure>
+<svg class="wire" viewBox="0 0 760 560" role="img" aria-label="第一列全宽分格线框图">
+  <rect class="box" x="8" y="8" width="744" height="544" rx="10"/>
+
+  <!-- 第一列 -->
+  <rect class="soft" x="8" y="8" width="72" height="544"/>
+  <line x1="80" y1="8" x2="80" y2="552" stroke="#c8d1da"/>
+
+  <!-- 头像格 -->
+  <circle cx="44" cy="44" r="20" fill="#7ba7e8"/>
+  <text class="svg-tw" x="44" y="49" font-size="15" font-weight="600" text-anchor="middle">我</text>
+  <line x1="8" y1="80" x2="80" y2="80" stroke="#c8d1da"/>
+  <text class="svg-m" x="96" y="30" font-size="10">头像格 72×72，点击进入「设置-账户」</text>
+
+  <!-- 会话（选中） -->
+  <rect class="accent-solid" x="8" y="80" width="72" height="56"/>
+  <text class="svg-tw" x="44" y="112" font-size="13" font-weight="600" text-anchor="middle">会话</text>
+  <line x1="8" y1="136" x2="80" y2="136" stroke="#c8d1da"/>
+
+  <!-- 联系人 -->
+  <rect x="8" y="136" width="72" height="56" fill="#ffffff"/>
+  <text class="svg-t" x="44" y="168" font-size="13" text-anchor="middle">联系人</text>
+  <line x1="8" y1="192" x2="80" y2="192" stroke="#c8d1da"/>
+
+  <!-- 设置 -->
+  <rect x="8" y="192" width="72" height="56" fill="#ffffff"/>
+  <text class="svg-t" x="44" y="224" font-size="13" text-anchor="middle">设置</text>
+  <line x1="8" y1="248" x2="80" y2="248" stroke="#c8d1da"/>
+
+  <text class="svg-m" x="20" y="300" font-size="10">以下留空，</text>
+  <text class="svg-m" x="20" y="316" font-size="10">无在线状态</text>
+
+  <!-- 第二列示意 -->
+  <rect x="80" y="8" width="300" height="544" fill="#fff"/>
+  <line x1="380" y1="8" x2="380" y2="552" stroke="#c8d1da"/>
+  <rect class="accent" x="92" y="28" width="276" height="52"/>
+  <circle cx="118" cy="54" r="14" fill="#7ac6a0"/>
+  <text class="svg-t" x="142" y="50" font-size="12" font-weight="600">会话标题</text>
+  <text class="svg-m" x="142" y="66" font-size="10">最后一条消息摘要</text>
+
+  <!-- 第三列示意 -->
+  <rect x="380" y="8" width="372" height="544" fill="#fbfcfd"/>
+  <text class="svg-t" x="400" y="36" font-size="13" font-weight="600">消息区</text>
+  <rect x="400" y="60" width="180" height="36" rx="8" fill="#fff" stroke="#e6e9ec"/>
+  <text class="svg-m" x="412" y="82" font-size="10">消息气泡</text>
+  <rect x="400" y="480" width="332" height="36" rx="6" fill="#fff" stroke="#d0d7de"/>
+  <text class="svg-m" x="412" y="502" font-size="10">输入消息…</text>
+
+  <!-- 标注 -->
+  <line x1="80" y1="44" x2="96" y2="44" stroke="#0969da" stroke-dasharray="3 3"/>
+  <text class="svg-blue" x="400" y="540" font-size="10">导航项：全宽 72、高 56、Radius 0，格间 1 DIP 分隔线；选中格整格 Accent 底</text>
+</svg>
+<figcaption>图 1 — 第一列全宽分格方案：顶部 72×72 头像格，下面三个 56 DIP 高的全宽导航项，格间 1 DIP 分隔线，底部留空、无状态指示。</figcaption>
+</figure>
+
+<figure>
+<svg class="wire" viewBox="0 0 760 240" role="img" aria-label="改动前后对比">
+  <!-- 改动前 -->
+  <g transform="translate(10,10)">
+    <rect class="box" x="0" y="0" width="200" height="220" rx="8"/>
+    <rect class="soft" x="0" y="0" width="72" height="220"/>
+    <line x1="72" y1="0" x2="72" y2="220" stroke="#c8d1da"/>
+    <rect class="accent" x="10" y="10" width="52" height="30" rx="8"/>
+    <text class="svg-t" x="36" y="29" font-size="10" text-anchor="middle">会话</text>
+    <rect x="10" y="46" width="52" height="30" rx="8" fill="#fff" stroke="#e6e9ec"/>
+    <text class="svg-t" x="36" y="65" font-size="10" text-anchor="middle">联系人</text>
+    <rect x="10" y="82" width="52" height="30" rx="8" fill="#fff" stroke="#e6e9ec"/>
+    <text class="svg-t" x="36" y="101" font-size="10" text-anchor="middle">设置</text>
+    <circle cx="16" cy="200" r="4" fill="#22c55e"/>
+    <text class="svg-m" x="24" y="204" font-size="9">在线</text>
+    <text class="svg-m" x="84" y="24" font-size="10">改动前：圆角小块 + 底部状态行</text>
+  </g>
+
+  <!-- 改动后 -->
+  <g transform="translate(260,10)">
+    <rect class="box" x="0" y="0" width="200" height="220" rx="8"/>
+    <rect class="soft" x="0" y="0" width="72" height="220"/>
+    <line x1="72" y1="0" x2="72" y2="220" stroke="#c8d1da"/>
+    <circle cx="36" cy="36" r="18" fill="#7ba7e8"/>
+    <text class="svg-tw" x="36" y="41" font-size="13" font-weight="600" text-anchor="middle">我</text>
+    <line x1="0" y1="72" x2="72" y2="72" stroke="#c8d1da"/>
+    <rect class="accent-solid" x="0" y="72" width="72" height="48"/>
+    <text class="svg-tw" x="36" y="100" font-size="11" font-weight="600" text-anchor="middle">会话</text>
+    <line x1="0" y1="120" x2="72" y2="120" stroke="#c8d1da"/>
+    <rect x="0" y="120" width="72" height="48" fill="#fff"/>
+    <text class="svg-t" x="36" y="148" font-size="11" text-anchor="middle">联系人</text>
+    <line x1="0" y1="168" x2="72" y2="168" stroke="#c8d1da"/>
+    <rect x="0" y="168" width="72" height="48" fill="#fff"/>
+    <text class="svg-t" x="36" y="196" font-size="11" text-anchor="middle">设置</text>
+    <text class="svg-m" x="84" y="24" font-size="10">改动后：全宽分格 + 顶部头像，无底部状态</text>
+  </g>
+</svg>
+<figcaption>图 2 — 改动前后对比：左为现状（圆角小块、底部「在线」），右为目标（全宽矩形格、顶部头像、底部留空）。</figcaption>
+</figure>
+
+<h2>4. 非目标</h2>
+<ul>
+  <li>第一列宽度仍固定 72 DIP，不随窗口变化（与 013 的自适应规则无关）。</li>
+  <li>不给头像加在线状态小圆点（状态指示整体从第一列移除）。</li>
+  <li>不实现头像图片上传/展示，只使用首字占位圆头像。</li>
+  <li>不改变导航切换逻辑与第二列内容。</li>
+</ul>
+
+<h2>5. 实现影响</h2>
+<ol>
+  <li><code>internal/view/view.go</code>：<code>Account</code> 增加 <code>AvatarColor uint32</code> 字段；app 层在登录成功后按手机号哈希填充。</li>
+  <li><code>internal/ui/mainwindow.go</code> 的 <code>navBar</code> 重写：去掉 <code>Padding/Gap</code>，顶部加头像格，删除底部状态行。</li>
+  <li><code>navItem</code> 改为全宽格：<code>Height(56).Radius(0)</code>，用底边框画 1 DIP 分隔线，选中态整格 <code>Accent</code>。</li>
+  <li>新增 <code>navAvatar</code>：40×40 圆形首字头像 + 点击跳转 <code>SettingsAccount</code> 的处理。</li>
+  <li>TUI 侧（如仍有导航渲染）不受影响；本方案只改 GUI 第一列。</li>
+  <li>UI 测试：断言导航项宽 = 72、圆角 = 0；第一列第一个子元素是头像格；第一列内不存在「在线 / 离线 / 连接中」文字。</li>
+  <li>截图脚本：主界面浅色 / 深色截图需更新，确认第一列新样式。</li>
+</ol>
+
+<h2>6. 验收标准（草案）</h2>
+<table>
+  <thead><tr><th style="width:10%">AC</th><th style="width:58%">验收内容</th><th>验证方式</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>AC-41</td>
+      <td>第一列导航项占满整列宽度（72 DIP）、圆角为 0，格子之间有 1 DIP 分隔线；选中项整格为 Accent 底、AccentText 文字。</td>
+      <td>UI 测试断言导航项宽度等于列宽、Radius 为 0；截图人工确认分格效果。</td>
+    </tr>
+    <tr>
+      <td>AC-42</td>
+      <td>第一列最上方是当前用户头像格（72×72 格内 40×40 圆形首字头像）；点击进入设置-账户页。</td>
+      <td>UI 测试断言第一列第一个子元素为头像格；点击测试断言跳转到 SettingsAccount。</td>
+    </tr>
+    <tr>
+      <td>AC-43</td>
+      <td>第一列底部不再渲染在线 / 连接中 / 离线状态指示；连接状态只保留在会话页头部。</td>
+      <td>UI 测试断言第一列内无状态文字；会话头部仍显示 connectionLabel。</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>7. 待确认问题</h2>
+<ol>
+  <li>点击头像跳转「设置 → 账户」，是否同意？（推荐同意）</li>
+  <li>导航项高度 56 DIP、头像格 72 DIP 是否合适？</li>
+  <li>头像底色按手机号哈希的确定性配色，是否同意？（与会话头像同款算法）</li>
+  <li>深色主题下分隔线和悬停底色直接使用主题 token，无需特殊处理，是否同意？</li>
+</ol>
+
+<footer>White Sail · 014 第一列导航全宽分格 + 顶部头像 · 2026-12-04 · 设计待确认</footer>
+</div>
+</body>
+</html>
