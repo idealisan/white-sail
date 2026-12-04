@@ -147,29 +147,10 @@ func (a *App) settingsCredentials(c *ui.Context) {
 	})
 }
 
+// settingsProxy 渲染设置 → 网络代理第三列（015 AC-44）：与登录前面板共用同一套 proxySection，
+// 保证两个入口的列表 / 编辑双视图表现完全一致。
 func (a *App) settingsProxy(c *ui.Context) {
-	t := c.Theme()
-	ui.Text(c, "使用代理").FontSize(13).TextColor(t.TextMuted)
-	enabledSwitch := ui.Switch(c, &a.d.proxyEnabled).Label("使用代理")
-	if enabledSwitch.Changed() {
-		enabled := a.d.proxyEnabled
-		logAction("proxy_enabled", "enabled", enabled)
-		a.handler.OnProxyEnabled(enabled)
-	}
-	if len(a.state.Proxies) == 0 {
-		ui.Text(c, "暂无代理配置").FontSize(12).TextColor(t.TextMuted).Margin(6, 0, 0, 0)
-	}
-	for _, proxyEntry := range a.state.Proxies {
-		proxyRow(c, proxyEntry, 360, func() {
-			logAction("proxy_select", "proxy_id", proxyEntry.ID)
-			a.handler.OnProxySelected(proxyEntry.ID)
-			a.handler.OnEditProxy(proxyEntry.ID)
-		})
-	}
-	if ui.Button(c, "添加代理").Width(160).Margin(6, 0, 0, 0).Clicked() {
-		logAction("proxy_add")
-		a.handler.OnAddProxy()
-	}
+	a.proxySection(c)
 }
 
 func (a *App) settingsAbout(c *ui.Context) {

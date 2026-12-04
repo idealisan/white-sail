@@ -2,6 +2,7 @@ package ui
 
 import (
 	"log/slog"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -29,7 +30,8 @@ type drafts struct {
 	proxyEnabled                               bool
 	proxyTypeIndex                             int // 0 = socks5, 1 = http
 	proxyAddr, proxyPort, proxyUser, proxyPass string
-	proxyEditingKey                            string // 避免每次 SetState 覆盖正在输入的内容
+	proxyEditingKey                            string    // 避免每次 SetState 覆盖正在输入的内容
+	proxyDeleteArmedAt                         time.Time // 删除按钮二次确认窗口起点（015 8.4）
 
 	// 013 自适应布局的视图本地状态（只在渲染主线程访问）。
 	mode         layoutMode // 当前布局模式（带 8 DIP 迟滞）

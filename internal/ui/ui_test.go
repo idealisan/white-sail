@@ -83,7 +83,7 @@ func TestScreensRender(t *testing.T) {
 			name: "settings empty proxy list",
 			st: State{Screen: ScreenSettings, Theme: ThemeLight,
 				SettingsSection: SettingsProxy},
-			want: "暂无代理配置",
+			want: "还没有代理配置",
 		},
 		{
 			name: "proxy panel list",
@@ -265,7 +265,7 @@ func TestSettingsMenuSwitchesSectionOnly(t *testing.T) {
 		SettingsSection: SettingsProxy}, Callbacks{})
 	proxyTester := ui.NewTester(proxy.view, 1100, 720)
 	proxyTester.Frame()
-	if !proxyTester.HasText("暂无代理配置") {
+	if !proxyTester.HasText("还没有代理配置") {
 		t.Fatalf("网络代理设置项应显示代理内容，实际文本: %v", proxyTester.Texts())
 	}
 	if proxyTester.HasText("退出登录") {
@@ -450,39 +450,48 @@ func TestProxyEntryButtons(t *testing.T) {
 	}
 }
 
-// 代理面板空列表时显示占位提示，且不应出现任何代理条目。
+// 代理面板空列表时显示占位提示，且不应出现任何代理条目（015 AC-45）。
 func TestProxyPanelEmptyList(t *testing.T) {
 	a := New(State{ProxyPanel: true, ProxyEnabled: true}, Callbacks{})
 	tester := ui.NewTester(a.view, 1100, 720)
 	tester.Frame()
-	if !tester.HasText("暂无代理配置") {
+	if !tester.HasText("还没有代理配置") {
 		t.Fatalf("空列表缺少占位提示，实际文本: %v", tester.Texts())
+	}
+	if !tester.HasText("启用代理") || !tester.HasText("添加代理") {
+		t.Fatalf("列表视图缺少总开关或添加按钮，实际文本: %v", tester.Texts())
 	}
 }
 
-// 非空列表展示每条代理；点击条目时先选中再进入编辑，顺序不能颠倒。
-func TestProxyPanelListSelectThenEdit(t *testing.T) {
+// 015 AC-46：点行身只触发选中（真单选），点右侧编辑按钮才进入编辑，两者互不混淆。
+func TestProxyPanelRowSelectsOnlyEditButtonEdits(t *testing.T) {
 	var calls []string
 	a := New(State{ProxyPanel: true, ProxyEnabled: true,
-		Proxies: []ProxyRow{{ID: "p1", Addr: "127.0.0.1", Port: "10808"}}}, Callbacks{
+		Proxies: []ProxyRow{{ID: "p1", Type: "socks5", Addr: "127.0.0.1", Port: "10808"}}}, Callbacks{
 		OnProxySelectedFn: func(id string) { calls = append(calls, "select:"+id) },
 		OnEditProxyFn:     func(id string) { calls = append(calls, "edit:"+id) },
 	})
 	tester := ui.NewTester(a.view, 1100, 720)
 	tester.Frame()
-	if !tester.HasText("127.0.0.1:10808") {
-		t.Fatalf("列表缺少代理条目，实际文本: %v", tester.Texts())
+	if !tester.HasText("127.0.0.1:10808") || !tester.HasText("SOCKS5") {
+		t.Fatalf("列表缺少代理条目或类型徽标，实际文本: %v", tester.Texts())
 	}
-	if err := tester.Click("( )  127.0.0.1:10808"); err != nil {
-		t.Fatalf("点击代理条目失败: %v", err)
+	if err := tester.Click("代理 127.0.0.1:10808"); err != nil {
+		t.Fatalf("点击代理行失败: %v", err)
+	}
+	if strings.Join(calls, ",") != "select:p1" {
+		t.Fatalf("点行身的回调 = %v, 期望只选中 [select:p1]", calls)
+	}
+	if err := tester.Click("编辑代理 127.0.0.1:10808"); err != nil {
+		t.Fatalf("点击编辑按钮失败: %v", err)
 	}
 	want := []string{"select:p1", "edit:p1"}
 	if strings.Join(calls, ",") != strings.Join(want, ",") {
-		t.Fatalf("点击条目的回调顺序 = %v, 期望 %v", calls, want)
+		t.Fatalf("点击编辑按钮后的回调 = %v, 期望 %v", calls, want)
 	}
 }
 
-// 编辑表单底部只有删除 / 取消 / 保存，没有额外「返回」按钮。
+// 015 AC-47/AC-48/8.4：编辑视图有返回箭头、删除二次确认、取消、保存与测试连接。
 func TestProxyEditFormButtons(t *testing.T) {
 	deleted, cancelled, saved := "", false, false
 	a := New(State{ProxyPanel: true,
@@ -495,31 +504,139 @@ func TestProxyEditFormButtons(t *testing.T) {
 	})
 	tester := ui.NewTester(a.view, 1100, 720)
 	tester.Frame()
-	for _, label := range []string{"删除", "取消", "保存"} {
+	for _, label := range []string{"测试连接", "删除", "取消", "保存"} {
 		if !tester.HasText(label) {
 			t.Fatalf("编辑表单缺少按钮 %q，实际文本: %v", label, tester.Texts())
 		}
 	}
-	if tester.HasText("返回") {
-		t.Fatal("编辑表单不应出现「返回」按钮")
-	}
+	// 删除为二次点击确认：第一次只变文案，第二次才真删。
 	if err := tester.Click("删除"); err != nil {
 		t.Fatalf("点击删除失败: %v", err)
+	}
+	if deleted != "" {
+		t.Fatalf("第一次点击删除就触发了回调: %q", deleted)
+	}
+	if !tester.HasText("确认删除？") {
+		t.Fatalf("第一次点击后应显示「确认删除？」，实际文本: %v", tester.Texts())
+	}
+	if err := tester.Click("确认删除？"); err != nil {
+		t.Fatalf("点击确认删除失败: %v", err)
 	}
 	if deleted != "p1" {
 		t.Fatalf("删除回调 id = %q, 期望 p1", deleted)
 	}
-	if err := tester.Click("取消"); err != nil {
-		t.Fatalf("点击取消失败: %v", err)
+	// 返回箭头与取消等价，都触发 OnProxyCancelEdit。
+	if err := tester.Click("返回代理列表"); err != nil {
+		t.Fatalf("点击返回失败: %v", err)
 	}
 	if !cancelled {
-		t.Fatal("点击取消未触发 OnProxyCancelEdit")
+		t.Fatal("点击返回未触发 OnProxyCancelEdit")
+	}
+	if err := tester.Click("取消"); err != nil {
+		t.Fatalf("点击取消失败: %v", err)
 	}
 	if err := tester.Click("保存"); err != nil {
 		t.Fatalf("点击保存失败: %v", err)
 	}
 	if !saved {
 		t.Fatal("点击保存未触发 OnSaveProxy")
+	}
+}
+
+// 015 AC-49：地址与端口同一行（端口更窄），用户名、密码各占一行且等宽。
+func TestProxyEditFormLayout(t *testing.T) {
+	a := New(State{ProxyPanel: true,
+		ProxyEditing: &ProxyEdit{ID: "p1", Type: "socks5", Addr: "127.0.0.1", Port: "10808"}}, Callbacks{})
+	tester := ui.NewTester(a.view, 1100, 720)
+	tester.Frame()
+	addr, ok1 := tester.Find("代理地址")
+	port, ok2 := tester.Find("代理端口")
+	user, ok3 := tester.Find("代理用户名")
+	pass, ok4 := tester.Find("代理密码")
+	if !ok1 || !ok2 || !ok3 || !ok4 {
+		t.Fatalf("表单缺少输入框标签，实际文本: %v", tester.Texts())
+	}
+	if addr.Y != port.Y {
+		t.Fatalf("地址与端口应在同一行: addr.Y=%v port.Y=%v", addr.Y, port.Y)
+	}
+	if addr.W <= port.W {
+		t.Fatalf("地址框应比端口框宽: addr.W=%v port.W=%v", addr.W, port.W)
+	}
+	if user.Y == pass.Y {
+		t.Fatal("用户名与密码应分两行")
+	}
+	if user.W != pass.W {
+		t.Fatalf("用户名与密码输入框应等宽: user.W=%v pass.W=%v", user.W, pass.W)
+	}
+}
+
+// 015 AC-48：地址为空或端口非法时显示行内错误且禁用保存。
+func TestProxyEditFormValidationDisablesSave(t *testing.T) {
+	saved := false
+	a := New(State{ProxyPanel: true,
+		ProxyEditing: &ProxyEdit{IsNew: true}}, Callbacks{
+		OnSaveProxyFn: func(id, proxyType, addr, port, user, pass string) { saved = true },
+	})
+	tester := ui.NewTester(a.view, 1100, 720)
+	tester.Frame()
+	if !tester.HasText("请输入代理地址") || !tester.HasText("端口应为 1–65535 的数字") {
+		t.Fatalf("缺少行内校验错误，实际文本: %v", tester.Texts())
+	}
+	_ = tester.Click("保存") // 禁用状态下点不到也没关系，关键是回调不触发
+	if saved {
+		t.Fatal("校验未通过时不应触发 OnSaveProxy")
+	}
+	if !tester.HasText("测试连接") {
+		t.Fatalf("编辑表单应有测试连接按钮，实际文本: %v", tester.Texts())
+	}
+}
+
+// 015 AC-52：点「测试连接」用表单草稿回调 OnTestProxy；结果经 State.ProxyTest 行内渲染。
+func TestProxyTestConnectionFlow(t *testing.T) {
+	var gotType, gotAddr, gotPort, gotUser, gotPass string
+	called := false
+	a := New(State{ProxyPanel: true,
+		ProxyEditing: &ProxyEdit{ID: "p1", Type: "http", Addr: "127.0.0.1", Port: "8080", User: "demo"}}, Callbacks{
+		OnTestProxyFn: func(proxyType, addr, port, user, pass string) {
+			called = true
+			gotType, gotAddr, gotPort, gotUser, gotPass = proxyType, addr, port, user, pass
+		},
+	})
+	a.d.proxyPass = "s3cret"
+	tester := ui.NewTester(a.view, 1100, 720)
+	tester.Frame()
+	if err := tester.Click("测试连接"); err != nil {
+		t.Fatalf("点击测试连接失败: %v", err)
+	}
+	if !called || gotType != "http" || gotAddr != "127.0.0.1" || gotPort != "8080" ||
+		gotUser != "demo" || gotPass != "s3cret" {
+		t.Fatalf("OnTestProxy 参数不符: called=%v type=%q addr=%q port=%q user=%q pass=%q",
+			called, gotType, gotAddr, gotPort, gotUser, gotPass)
+	}
+	if strings.Contains(fmt.Sprint(a.State()), "s3cret") {
+		t.Fatal("代理密码泄漏到 view.State")
+	}
+
+	// 结果渲染：testing / ok / fail 三种状态。
+	for _, tc := range []struct {
+		name string
+		res  *ProxyTestResult
+		want string
+	}{
+		{"testing", &ProxyTestResult{Status: ProxyTestRunning}, "测试中…"},
+		{"ok", &ProxyTestResult{Status: ProxyTestOK, LatencyMs: 120}, "连接成功，延迟 120 ms"},
+		{"fail", &ProxyTestResult{Status: ProxyTestFail, Reason: "timeout"}, "连接失败：超时"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := New(State{ProxyPanel: true,
+				ProxyEditing: &ProxyEdit{ID: "p1", Type: "socks5", Addr: "127.0.0.1", Port: "10808"},
+				ProxyTest:    tc.res}, Callbacks{})
+			tt := ui.NewTester(b.view, 1100, 720)
+			tt.Frame()
+			if !tt.HasText(tc.want) {
+				t.Fatalf("缺少结果文案 %q，实际文本: %v", tc.want, tt.Texts())
+			}
+		})
 	}
 }
 

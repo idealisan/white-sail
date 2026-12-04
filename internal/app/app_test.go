@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
@@ -509,6 +510,56 @@ func TestProxySavePersistsAndMasks(t *testing.T) {
 	got, _ = st.Settings()
 	if got.ProxyEnabled || len(got.ProxyList) != 1 {
 		t.Fatalf("关闭总开关不应删除列表: %+v", got)
+	}
+}
+
+// 015 AC-52：OnTestProxy 先把状态置为 testing，经代理测到目标后回填 ok/fail；
+// 密码只用于拨号，不进入 State 结果字段；非法输入直接回填 fail。
+func TestOnTestProxyFlow(t *testing.T) {
+	st := newFakeStore()
+	st.settings = domain.Settings{APIID: 1, APIHash: "0123456789abcdef"}
+	a := newTestApp(t, st, &fakeClient{})
+
+	// 指向本地普通 TCP 监听：直连可达但 TLS 握手失败，应归为 fail/handshake。
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err == nil {
+			_ = conn.Close()
+		}
+	}()
+	oldTarget := proxyTestTarget
+	proxyTestTarget = ln.Addr().String()
+	defer func() { proxyTestTarget = oldTarget }()
+
+	a.OnTestProxy("socks5", "127.0.0.1", "1", "u", "s3cr3t")
+	// goroutine 异步回填，轮询等待最终状态。
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		res := a.State().ProxyTest
+		if res != nil && res.Status != view.ProxyTestRunning {
+			if res.Status != view.ProxyTestFail || res.Reason == "" {
+				t.Fatalf("ProxyTest 结果错误: %+v", res)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("ProxyTest 未在时限内回填: %+v", a.State().ProxyTest)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if strings.Contains(fmt.Sprint(a.State()), "s3cr3t") {
+		t.Fatal("代理密码泄漏到 view.State")
+	}
+
+	// 非法输入（未知类型）同步回填 fail。
+	a.OnTestProxy("bogus", "", "", "", "")
+	if res := a.State().ProxyTest; res == nil || res.Status != view.ProxyTestFail {
+		t.Fatalf("非法输入应回填 fail: %+v", res)
 	}
 }
 

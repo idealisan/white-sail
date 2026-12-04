@@ -3,6 +3,7 @@ package telegram
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"golang.org/x/net/proxy"
 )
@@ -214,3 +216,71 @@ type bufferedConn struct {
 }
 
 func (c *bufferedConn) Read(p []byte) (int, error) { return c.r.Read(p) }
+
+// TestTarget 是「测试连接」的默认目标：Telegram 服务器入口（015 AC-52）。
+const TestTarget = "api.telegram.org:443"
+
+// TestThroughProxy 用给定代理配置向 target 发起 TCP + TLS 握手，
+// 模拟「经该代理连接 Telegram 服务器」。返回握手延迟与归纳后的失败
+// 原因档次（timeout / refused / auth / handshake / other）；reason 不含
+// 地址原文、凭据或服务器原始报文，可安全回填到视图状态。
+func TestThroughProxy(p ProxyOptions, target string, timeout time.Duration) (time.Duration, string, error) {
+	if target == "" {
+		target = TestTarget
+	}
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	start := time.Now()
+	dialer, err := buildProxyDialer(p)
+	if err != nil {
+		return 0, "other", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	conn, err := dialer.Dial(ctx, "tcp", target)
+	if err != nil {
+		return 0, classifyDialErr(err), err
+	}
+	host, _, splitErr := net.SplitHostPort(target)
+	if splitErr != nil {
+		host = target
+	}
+	tlsConn := tls.Client(conn, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12})
+	if err := tlsConn.HandshakeContext(ctx); err != nil {
+		_ = conn.Close()
+		return 0, classifyHandshakeErr(err), err
+	}
+	_ = tlsConn.Close()
+	return time.Since(start), "", nil
+}
+
+// classifyDialErr 把拨号错误归纳成档次，不携带凭据。
+func classifyDialErr(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
+		return "timeout"
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "refused") {
+		return "refused"
+	}
+	if strings.Contains(msg, "auth") || strings.Contains(msg, "认证") {
+		return "auth"
+	}
+	return "other"
+}
+
+func classifyHandshakeErr(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
+		return "timeout"
+	}
+	return "handshake"
+}
+
+func isTimeout(err error) bool {
+	var ne net.Error
+	if errors.As(err, &ne) {
+		return ne.Timeout()
+	}
+	return false
+}

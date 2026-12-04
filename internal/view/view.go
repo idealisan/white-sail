@@ -142,9 +142,10 @@ type MessageRow struct {
 	DateLabel string
 }
 
-// ProxyRow 是代理列表中的一行：只展示选中状态与 IP:端口摘要。
+// ProxyRow 是代理列表中的一行：只展示选中状态、类型与 IP:端口摘要（015）。
 type ProxyRow struct {
 	ID       string
+	Type     string // socks5 | http
 	Addr     string
 	Port     string
 	Selected bool
@@ -158,6 +159,25 @@ type ProxyEdit struct {
 	Port  string
 	User  string
 	IsNew bool
+}
+
+// ProxyTestStatus 是「测试连接」的状态（015 AC-52）。
+type ProxyTestStatus string
+
+const (
+	ProxyTestIdle    ProxyTestStatus = ""
+	ProxyTestRunning ProxyTestStatus = "testing"
+	ProxyTestOK      ProxyTestStatus = "ok"
+	ProxyTestFail    ProxyTestStatus = "fail"
+)
+
+// ProxyTestResult 是「测试连接」的结果，回填到 State.ProxyTest。
+// Reason 只允许是归纳后的档次（timeout/refused/auth/handshake/other），
+// 绝不含服务器原始报文、地址原文或凭据。
+type ProxyTestResult struct {
+	Status    ProxyTestStatus
+	LatencyMs int64
+	Reason    string
 }
 
 // State 是视图渲染所需的全部应用状态快照。此类型不含任何客户端引用，
@@ -203,6 +223,8 @@ type State struct {
 	Proxies      []ProxyRow
 	ProxyEditing *ProxyEdit
 	ProxyPanel   bool // 是否显示独立代理面板（登录前 / 登录后共用）
+	// ProxyTest 是「测试连接」的结果（015 AC-52），nil 表示尚未测试。
+	ProxyTest *ProxyTestResult
 }
 
 // EventHandler 接收视图抛出的用户意图。上层 app 实现此接口，
@@ -238,6 +260,9 @@ type EventHandler interface {
 	OnProxyCancelEdit()
 	// OnSaveProxy 的 pass 来自视图本地草稿，上层应写入 SQLite 且绝不入日志。
 	OnSaveProxy(id, proxyType, addr, port, user, pass string)
+	// OnTestProxy 用表单草稿中的代理测试到 Telegram 服务器的连通性（015 AC-52）。
+	// pass 同样只来自视图本地草稿，绝不入 State 结果字段与日志。
+	OnTestProxy(proxyType, addr, port, user, pass string)
 }
 
 // Callbacks 是 EventHandler 的函数字段适配器：未设置的字段被忽略，
@@ -272,6 +297,7 @@ type Callbacks struct {
 	OnProxyCloseFn           func()
 	OnProxyCancelEditFn      func()
 	OnSaveProxyFn            func(id, proxyType, addr, port, user, pass string)
+	OnTestProxyFn            func(proxyType, addr, port, user, pass string)
 }
 
 func (c Callbacks) OnSubmitCredentials(apiID, apiHash string) {
@@ -417,5 +443,10 @@ func (c Callbacks) OnProxyCancelEdit() {
 func (c Callbacks) OnSaveProxy(id, proxyType, addr, port, user, pass string) {
 	if c.OnSaveProxyFn != nil {
 		c.OnSaveProxyFn(id, proxyType, addr, port, user, pass)
+	}
+}
+func (c Callbacks) OnTestProxy(proxyType, addr, port, user, pass string) {
+	if c.OnTestProxyFn != nil {
+		c.OnTestProxyFn(proxyType, addr, port, user, pass)
 	}
 }

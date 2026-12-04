@@ -8,6 +8,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 )
 
 func clearProxyEnv(t *testing.T) {
@@ -182,6 +183,81 @@ func TestProxyPasswordNotLogged(t *testing.T) {
 	if strings.Contains(out.String(), "s3cret") || strings.Contains(out.String(), "alice") {
 		t.Errorf("代理凭据不应写入日志: %q", out.String())
 	}
+}
+
+// TestThroughProxy 经代理拨号到目标做 TCP+TLS 握手（015 AC-52）：
+// 代理不可达归为 refused，TLS 握手失败归为 handshake，超时归为 timeout，
+// 未知类型归为 other；reason 不含地址原文与凭据。
+func TestTestThroughProxy_Classify(t *testing.T) {
+	clearProxyEnv(t)
+
+	t.Run("refused", func(t *testing.T) {
+		// 127.0.0.1:1 无监听，SOCKS5 拨号连接代理本身被拒绝。
+		_, reason, err := TestThroughProxy(ProxyOptions{Type: "socks5", Addr: "127.0.0.1:1", User: "u", Pass: "s3cret"}, "", 2*time.Second)
+		if err == nil {
+			t.Fatal("应返回错误")
+		}
+		if reason != "refused" {
+			t.Fatalf("reason = %q, 期望 refused", reason)
+		}
+	})
+
+	t.Run("handshake", func(t *testing.T) {
+		// 本地普通 TCP 监听，直连过去后 TLS 握手失败。
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		go func() {
+			conn, err := ln.Accept()
+			if err == nil {
+				_ = conn.Close()
+			}
+		}()
+		_, reason, err := TestThroughProxy(ProxyOptions{Type: "none"}, ln.Addr().String(), 2*time.Second)
+		if err == nil {
+			t.Fatal("应返回错误")
+		}
+		if reason != "handshake" {
+			t.Fatalf("reason = %q, 期望 handshake", reason)
+		}
+	})
+
+	t.Run("timeout", func(t *testing.T) {
+		// 监听但永不响应，握手在超时后归为 timeout。
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ln.Close()
+		go func() {
+			for {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func() { _, _ = io.Copy(io.Discard, conn) }()
+			}
+		}()
+		_, reason, err := TestThroughProxy(ProxyOptions{Type: "none"}, ln.Addr().String(), 300*time.Millisecond)
+		if err == nil {
+			t.Fatal("应返回错误")
+		}
+		if reason != "timeout" {
+			t.Fatalf("reason = %q, 期望 timeout", reason)
+		}
+	})
+
+	t.Run("unknown type", func(t *testing.T) {
+		_, reason, err := TestThroughProxy(ProxyOptions{Type: "bogus"}, "", time.Second)
+		if err == nil {
+			t.Fatal("应返回错误")
+		}
+		if reason != "other" {
+			t.Fatalf("reason = %q, 期望 other", reason)
+		}
+	})
 }
 
 func TestMaskPhoneAndSanitizeAddr(t *testing.T) {

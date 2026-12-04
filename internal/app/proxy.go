@@ -2,11 +2,13 @@ package app
 
 import (
 	"log/slog"
+	"net"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/idealisan/white-sail/internal/domain"
+	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/view"
 )
 
@@ -15,7 +17,7 @@ func proxyRows(settings domain.Settings) []view.ProxyRow {
 	rows := make([]view.ProxyRow, 0, len(settings.ProxyList))
 	for _, entry := range settings.ProxyList {
 		rows = append(rows, view.ProxyRow{
-			ID: entry.ID, Addr: entry.Addr, Port: entry.Port, Selected: entry.Selected,
+			ID: entry.ID, Type: entry.Type, Addr: entry.Addr, Port: entry.Port, Selected: entry.Selected,
 		})
 	}
 	return rows
@@ -219,4 +221,52 @@ func (a *App) OnProxyClose() {
 		snapshot.ProxyEditing = nil
 		snapshot.Error = ""
 	})
+}
+
+// proxyTestTarget 是测试目标，测试中可替换为本地监听地址。
+var proxyTestTarget = telegram.TestTarget
+
+// OnTestProxy 用表单草稿中的代理测试到 Telegram 服务器的连通性（015 AC-52）。
+// pass 只来自视图本地草稿，绝不写入 State 结果字段与日志。
+func (a *App) OnTestProxy(proxyType, addr, port, user, pass string) {
+	proxyType = strings.ToLower(strings.TrimSpace(proxyType))
+	addr = strings.TrimSpace(addr)
+	port = strings.TrimSpace(port)
+	if proxyType != "socks5" && proxyType != "http" || addr == "" || port == "" {
+		a.setState(func(s *view.State) {
+			s.ProxyTest = &view.ProxyTestResult{Status: view.ProxyTestFail, Reason: "other"}
+		})
+		return
+	}
+	a.setState(func(s *view.State) {
+		s.ProxyTest = &view.ProxyTestResult{Status: view.ProxyTestRunning}
+	})
+	slog.Info("proxy test started", "action", "app.proxy_test", "proxy_type", proxyType, "addr_len", len(addr))
+	go func() {
+		latency, reason, err := telegram.TestThroughProxy(telegram.ProxyOptions{
+			Type: proxyType, Addr: net.JoinHostPort(addr, port), User: user, Pass: pass,
+		}, proxyTestTarget, 10*time.Second)
+		status := view.ProxyTestOK
+		if err != nil {
+			status = view.ProxyTestFail
+			slog.Warn("proxy test finished", "action", "app.proxy_test", "result", "fail", "reason", reason)
+		} else {
+			slog.Info("proxy test finished", "action", "app.proxy_test", "result", "ok", "latency_bucket", latencyBucket(latency))
+		}
+		a.setState(func(s *view.State) {
+			s.ProxyTest = &view.ProxyTestResult{Status: status, LatencyMs: latency.Milliseconds(), Reason: reason}
+		})
+	}()
+}
+
+// latencyBucket 把延迟归纳成档次用于日志（不记精确值）。
+func latencyBucket(d time.Duration) string {
+	switch ms := d.Milliseconds(); {
+	case ms < 1000:
+		return "<1s"
+	case ms < 3000:
+		return "1-3s"
+	default:
+		return ">3s"
+	}
 }

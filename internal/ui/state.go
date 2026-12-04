@@ -23,6 +23,8 @@ type (
 	CodeDelivery    = view.CodeDelivery
 	ProxyRow        = view.ProxyRow
 	ProxyEdit       = view.ProxyEdit
+	ProxyTestStatus = view.ProxyTestStatus
+	ProxyTestResult = view.ProxyTestResult
 	State           = view.State
 	EventHandler    = view.EventHandler
 	Callbacks       = view.Callbacks
@@ -73,4 +75,9 @@ const (
 	CodeDeliveryFirebase   = view.CodeDeliveryFirebase
 	CodeDeliverySMSWord    = view.CodeDeliverySMSWord
 	CodeDeliverySMSPhrase  = view.CodeDeliverySMSPhrase
+
+	ProxyTestIdle    = view.ProxyTestIdle
+	ProxyTestRunning = view.ProxyTestRunning
+	ProxyTestOK      = view.ProxyTestOK
+	ProxyTestFail    = view.ProxyTestFail
 )
