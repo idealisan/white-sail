@@ -113,7 +113,7 @@
     <ul>
       <li>「类型」：<code>ui.Segmented</code> SOCKS5 / HTTP，宽 200。</li>
       <li>「地址」+「端口」同一行：地址输入框 <code>Grow(1)</code>，端口固定宽 90，占位「10808」。</li>
-      <li>「用户名」+「密码」同一行：各 <code>Grow(1)</code>，密码 <code>Password()</code>，密码只在视图草稿里。</li>
+      <li>「用户名」「密码」<strong>各占一行、整宽</strong>（不同一行排版，2026-12-04 用户反馈同一行效果不好）；密码 <code>Password()</code>，密码只在视图草稿里。</li>
       <li>校验错误显示在对应字段正下方，12 DIP <code>Danger</code> 色：地址为空 → 「请输入代理地址」；端口不是 1–65535 的整数 → 「端口应为 1–65535 的数字」。</li>
     </ul>
   </li>
@@ -173,12 +173,12 @@
   <rect x="892" y="148" width="90" height="32" rx="6" fill="none" stroke="#c8d1da"/>
   <text class="svg-t" x="902" y="168" font-size="12">10808</text>
   <text class="svg-m" x="616" y="204" font-size="12">用户名</text>
-  <text class="svg-m" x="900" y="204" font-size="12">密码</text>
-  <rect x="616" y="212" width="264" height="32" rx="6" fill="none" stroke="#c8d1da"/>
+  <rect x="616" y="212" width="366" height="32" rx="6" fill="none" stroke="#c8d1da"/>
   <text class="svg-m" x="626" y="232" font-size="12">可选</text>
-  <rect x="892" y="212" width="90" height="32" rx="6" fill="none" stroke="#c8d1da"/>
-  <text class="svg-m" x="902" y="232" font-size="12">••••</text>
-  <text class="svg-danger" x="892" y="264" font-size="11">端口应为 1–65535</text>
+  <text class="svg-m" x="616" y="260" font-size="12">密码</text>
+  <rect x="616" y="268" width="366" height="32" rx="6" fill="none" stroke="#c8d1da"/>
+  <text class="svg-m" x="626" y="288" font-size="12">••••</text>
+  <text class="svg-danger" x="892" y="196" font-size="11">端口应为 1–65535</text>
   <rect x="616" y="368" width="96" height="32" rx="8" fill="none" stroke="#c8d1da"/>
   <text class="svg-t" x="664" y="389" font-size="12" text-anchor="middle">取消</text>
   <rect x="1032" y="368" width="96" height="32" rx="8" class="accent-solid"/>
@@ -214,7 +214,7 @@
     <tr><td>AC-46</td><td>选中行样式为淡色底 + 左侧 3 DIP Accent 竖条，不整行 Accent 填充。</td><td>渲染截图对照。</td></tr>
     <tr><td>AC-47</td><td>编辑视图在同一容器内切换：返回箭头 + Esc 回列表；标题区分新增/编辑；删除按钮在标题行右侧且有二次确认。</td><td>UI 测试：<code>ProxyEditing</code> 非空时渲染表单，Esc 触发 <code>OnProxyCancelEdit</code>。</td></tr>
     <tr><td>AC-48</td><td>表单即时校验：地址为空、端口非 1–65535 整数时，字段下方显示错误且「保存」禁用。</td><td>UI 测试：非法端口下 <code>HasText("端口应为 1–65535")</code> 且保存按钮 Disabled。</td></tr>
-    <tr><td>AC-49</td><td>地址+端口、用户名+密码各为一行（Grow 分配），不再纵向堆叠大 Margin。</td><td>布局测试：两输入框 Y 坐标相同。</td></tr>
+    <tr><td>AC-49</td><td>地址+端口同一行（地址 Grow、端口固定 90）；用户名、密码各占一行整宽（不同一行排版）；不再纵向堆叠大 Margin。</td><td>布局测试：地址与端口 Y 坐标相同；用户名与密码 Y 坐标不同且输入框等宽。</td></tr>
     <tr><td>AC-50</td><td>登录前面板宽度 <code>min(520, W-32)</code>、内容可滚动；480 DIP 窗口下不裁剪。</td><td>480×640 渲染截图。</td></tr>
     <tr><td>AC-51</td><td>代理相关日志只含元数据（动作名、proxy_id、类型、成功与否），不含地址原文、密码。</td><td>代码审查 + 日志规范 005 对照。</td></tr>
   </tbody>
@@ -230,6 +230,7 @@
     <tr><td>8.4 删除确认方式</td><td>按钮变「确认删除？」二次点击（3 秒窗口），不弹模态。</td></tr>
     <tr><td>8.5 类型徽标位置</td><td>放在地址下方的小胶囊（图 1）。</td></tr>
     <tr><td>8.6 开关 vs 单选的分工</td><td>「启用代理」用 <code>ui.Switch</code>（开/关）；代理行用圆形 radio（多选一、互斥），不用 checkbox。</td></tr>
+    <tr><td>8.7 用户名/密码是否同一行？</td><td>分两行各占一行整宽（2026-12-04 用户反馈：同一行排版效果不好）；只有地址+端口同一行。</td></tr>
   </tbody>
 </table>
 
