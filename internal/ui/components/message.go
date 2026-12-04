@@ -20,6 +20,11 @@ type MessageItemProps struct {
 	FindChat func(chatID int64) *view.ChatRow
 	// AvatarSource 是上层注入的本地头像加载器；nil 时回退首字母占位。
 	AvatarSource func(path string) ui.ImageSource
+	// MediaSource 是上层注入的本地媒体缩略图加载器；nil 时组件按路径自行解码。
+	MediaSource func(path string) ui.ImageSource
+	// MediaFor 按消息返回本地路径 / 波形 / 播放下载回调（见 MediaExtras）。
+	// nil 时仅使用 msg.Media 中已有的元数据（占位渲染）。
+	MediaFor func(msg view.MessageRow) MediaExtras
 }
 
 // MessageItem 渲染整条消息：一个长方形区域 = 头像 + Bubble（真气泡）+ 外置时间。
@@ -55,10 +60,17 @@ func MessageItem(c *ui.Context, p MessageItemProps) {
 				// + 左右 padding 28 + 尖角 6 = 274 DIP（018-B）。
 				FixedWidth: mediaCardWidth,
 				Content: func(c *ui.Context) {
-					MediaBlock(c, MediaProps{
+					mp := MediaProps{
 						Kind: msg.Kind, Media: msg.Media,
 						Caption: msg.Text, CaptionColor: captionColor,
-					})
+						MediaSource: p.MediaSource,
+					}
+					if p.MediaFor != nil {
+						ex := p.MediaFor(msg)
+						mp.ThumbPath, mp.FilePath = ex.ThumbPath, ex.FilePath
+						mp.Waveform, mp.OnPlay, mp.OnDownload = ex.Waveform, ex.OnPlay, ex.OnDownload
+					}
+					MediaBlock(c, mp)
 				},
 			})
 		} else {
@@ -119,6 +131,9 @@ type MessageListProps struct {
 	FindChat func(chatID int64) *view.ChatRow
 	// AvatarSource 是上层注入的本地头像加载器。
 	AvatarSource func(path string) ui.ImageSource
+	// MediaSource / MediaFor 由上层注入媒体缩略图与消息级媒体附加信息。
+	MediaSource func(path string) ui.ImageSource
+	MediaFor    func(msg view.MessageRow) MediaExtras
 }
 
 // MessageList 渲染消息虚拟列表：日期分隔行 + MessageItem ×N。
@@ -143,7 +158,8 @@ func MessageList(c *ui.Context, p MessageListProps) {
 				ui.Text(c, msg.DateLabel).FontSize(11).TextColor(t.TextMuted)
 			})
 		}
-		MessageItem(c, MessageItemProps{Msg: msg, FindChat: p.FindChat, AvatarSource: p.AvatarSource})
+		MessageItem(c, MessageItemProps{Msg: msg, FindChat: p.FindChat, AvatarSource: p.AvatarSource,
+			MediaSource: p.MediaSource, MediaFor: p.MediaFor})
 	}).Grow(1).Padding(10, 18).Gap(10)
 	if p.Scroll != nil {
 		list.TrackScroll(p.Scroll)

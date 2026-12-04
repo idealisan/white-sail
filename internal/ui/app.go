@@ -2,11 +2,13 @@ package ui
 
 import (
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/idealisan/white-sail/internal/ui/components"
 	"github.com/idealisan/white-sail/internal/view"
 )
 
@@ -79,6 +81,10 @@ type App struct {
 	// 头像解码缓存：键为本地文件路径，失败后不再每帧重试。
 	avatarSources map[string]ui.ImageSource
 	avatarFailed  map[string]bool
+	// 媒体缩略图解码缓存（028 §6）：键为本地缩略图路径；组件每帧渲染，
+	// 缓存避免重复读盘 / 解码。失败后不再重试，待新路径出现再解码。
+	mediaSources map[string]ui.ImageSource
+	mediaFailed  map[string]bool
 }
 
 // New 创建 UI 控制器。handler 通常为上层 app 的实现，也可传 Callbacks。
@@ -88,10 +94,43 @@ func New(state State, handler EventHandler) *App {
 	}
 	a := &App{state: state, handler: handler,
 		avatarSources: make(map[string]ui.ImageSource),
-		avatarFailed:  make(map[string]bool)}
+		avatarFailed:  make(map[string]bool),
+		mediaSources:  make(map[string]ui.ImageSource),
+		mediaFailed:   make(map[string]bool)}
 	a.syncProxyDraft(state)
 	slog.Info("ui app created", "screen", state.Screen, "theme", state.Theme)
 	return a
+}
+
+// mediaSource 读取并缓存本地媒体缩略图（028 §6）；与 avatarSource 同样的
+// 「一次解码、失败不再重试」策略。返回 nil 时组件回退占位卡片。
+func (a *App) mediaSource(path string) ui.ImageSource {
+	if path == "" || a.mediaFailed[path] {
+		return nil
+	}
+	if src, ok := a.mediaSources[path]; ok {
+		return src
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		a.mediaFailed[path] = true
+		return nil
+	}
+	src, err := ui.DecodeImage(data)
+	if err != nil {
+		a.mediaFailed[path] = true
+		return nil
+	}
+	a.mediaSources[path] = src
+	return src
+}
+
+// mediaFor 把上层投影到 MessageRow 的媒体字段交给组件（028 §5/§6）。
+// 当前 worktree 的 view.MessageMedia 尚未同步 ThumbPath/FilePath/Waveform，
+// 因此先返回空 MediaExtras：缩略图/波形/播放下载由集成阶段在 media-support
+// 分支接上（从 cache 投影路径与 mediadownload / mediaengine 回调填充）。
+func (a *App) mediaFor(msg MessageRow) components.MediaExtras {
+	return components.MediaExtras{}
 }
 
 // View 返回 mygo 窗口 Content。view 只读取 state 与本地草稿，
