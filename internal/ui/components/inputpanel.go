@@ -77,7 +77,7 @@ func ConversationHeader(c *ui.Context, p ConversationHeaderProps) {
 		if p.Stacked {
 			backButton(c, p.BackLabel, p.OnBack)
 		}
-		ui.Box(c).Size(34, 34).Radius(17).Background(colorFromRGB(p.AvatarColor)).
+		ui.Box(c).Size(34, 34).Radius(17).Background(avatarColor(p.AvatarColor)).
 			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 			ui.Text(c, p.Initial).FontSize(13).TextColor(white)
 		})
@@ -126,9 +126,6 @@ func backButton(c *ui.Context, label string, onClick func()) {
 		onClick()
 	}
 }
-
-// 向左返回箭头（折线 SVG，不用字符）。与 internal/ui/layout.go 的同名变量保持一致。
-var backArrowSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>`))
 
 // 发送按钮的向上箭头（方案 A：线性圆头，线宽 2）。与 internal/ui/layout.go 的同名变量保持一致。
 var sendArrowSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>`))

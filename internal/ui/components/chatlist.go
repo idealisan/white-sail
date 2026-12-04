@@ -28,7 +28,7 @@ func ChatListItem(c *ui.Context, p ChatListItemProps) {
 	}
 	row.Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-			avatarColor := colorFromRGB(chat.AvatarColor)
+			avatarColor := avatarColor(chat.AvatarColor)
 			avatar := ui.Box(c).Size(38, 38).Radius(19).Background(avatarColor).
 				AlignItems(ui.Center).Justify(ui.Center)
 			avatar.Children(func() {

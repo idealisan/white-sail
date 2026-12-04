@@ -23,7 +23,7 @@ func ChatInfoPanel(c *ui.Context, p ChatInfoPanelProps) {
 	if chat.IsGroup {
 		kind = "群组"
 	}
-	ui.Box(c).Size(72, 72).Radius(36).Background(colorFromRGB(chat.AvatarColor)).
+	ui.Box(c).Size(72, 72).Radius(36).Background(avatarColor(chat.AvatarColor)).
 		AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 		ui.Text(c, chat.Initial).FontSize(28).FontWeight(600).TextColor(white)
 	})
@@ -42,16 +42,6 @@ func ChatInfoPanel(c *ui.Context, p ChatInfoPanelProps) {
 
 	ui.Text(c, "这里只展示本地缓存中的会话元数据，不读取消息内容。").
 		FontSize(12).TextColor(t.TextMuted).Margin(8, 0, 0, 0)
-}
-
-// settingRow 渲染「标签 + 值」的一行信息。（与 internal/ui/settings.go 的同名私有函数保持一致，
-// 组件包无法引用 ui 包的未导出标识符。）
-func settingRow(c *ui.Context, label, value string) {
-	t := c.Theme()
-	ui.Row(c).Gap(16).Children(func() {
-		ui.Text(c, label).FontSize(13).TextColor(t.TextMuted).Width(90)
-		ui.Text(c, value).FontSize(13).TextColor(t.Text)
-	})
 }
 
 // unreadLabel 把未读数量转成展示文案。（与 internal/ui 的同名私有函数保持一致。）

@@ -67,74 +67,9 @@ func MessageAvatar(c *ui.Context, p MessageItemProps) {
 		ui.Box(c).Size(34, 34).Shrink(0)
 		return
 	}
-	ui.Box(c).Size(34, 34).Radius(17).Background(colorFromRGB(chat.AvatarColor)).
+	ui.Box(c).Size(34, 34).Radius(17).Background(avatarColor(chat.AvatarColor)).
 		AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 		ui.Text(c, chat.Initial).FontSize(13).TextColor(white)
-	})
-}
-
-// BubbleProps 是真气泡的输入：正文、方向与发送状态（勾只显示在 outgoing 上）。
-type BubbleProps struct {
-	Text     string
-	Outgoing bool
-	Status   view.MessageStatus
-}
-
-// Bubble 渲染真正的气泡区域：bubbleShape 一体路径（填充 + 描边各一次，
-// 边框沿尖角连续不会断）+ 正文文本 + 气泡内部右下角的状态勾。
-func Bubble(c *ui.Context, p BubbleProps) {
-	t := c.Theme()
-	bubbleBackground := t.Surface
-	bubbleBorder := t.Border
-	if p.Outgoing {
-		if t.Dark {
-			bubbleBackground = ui.RGB(43, 82, 120)
-			bubbleBorder = ui.RGB(58, 104, 148)
-		} else {
-			bubbleBackground = ui.RGBA(220, 240, 255, 1)
-			bubbleBorder = ui.RGB(185, 217, 245)
-		}
-	}
-
-	// 我的消息的状态勾放在气泡内部右下角（Absolute 脱离布局流，不再单独一行）；
-	// outgoing 气泡右 padding 从 14 加到 34，给勾留出空间，避免遮挡正文。
-	padR := float32(14)
-	if p.Outgoing {
-		padR = 34
-	}
-	bubble := ui.Column(c).MaxWidth(460).Padding(9, padR, 9, 14).Radius(10)
-	bubble.Draw(func(painter *ui.Painter, r ui.Rect) {
-		shape := BubbleShape(r, 10, p.Outgoing)
-		painter.FillPath(shape, bubbleBackground)
-		painter.StrokePath(shape, 1, bubbleBorder)
-	})
-	bubble.Children(func() {
-		ui.Text(c, p.Text).FontSize(13).Selectable().TextColor(t.Text)
-		// 状态勾只显示在自己发出的消息上，对方消息不显示（2026-12-04 用户要求）。
-		// 已读双勾 = 两个 Text，第二个负左 Margin -13 DIP：像素实测 11px「✓」的
-		// box 宽（advance）≈11 DIP、勾墨水宽≈4 DIP、行 Gap=4，故 -13 后两勾中心距
-		// = 11+4-13 = 2 DIP = 勾宽的一半，即相互重叠 1/2。注意 Margin 是 CSS 顺序
-		// (top,right,bottom,left)，负值要写在第四个参数（此前写成第一个曾只向上偏移）。
-		// 勾用浅绿色，深色主题换亮绿（2026-12-04 用户要求）。
-		if p.Outgoing {
-			tick := ui.Hex("#22c55e") // 浅绿（浅色主题）
-			if t.Dark {
-				tick = ui.Hex("#4ade80") // 亮绿（深色主题）
-			}
-			ui.Row(c).Absolute().Right(8).Bottom(5).Gap(4).Children(func() {
-				switch p.Status {
-				case view.MessageRead:
-					ui.Text(c, "✓").FontSize(11).TextColor(tick)
-					ui.Text(c, "✓").FontSize(11).TextColor(tick).Margin(0, 0, 0, -13)
-				case view.MessageSent:
-					ui.Text(c, "✓").FontSize(11).TextColor(tick)
-				case view.MessageSending:
-					ui.Text(c, "…").FontSize(11).TextColor(t.TextMuted)
-				case view.MessageFailed:
-					ui.Text(c, "!").FontSize(11).TextColor(t.Danger)
-				}
-			})
-		}
 	})
 }
 
@@ -176,65 +111,4 @@ func MessageList(c *ui.Context, p MessageListProps) {
 	}
 }
 
-// BubbleShape 生成“圆角矩形 + 指向头像的尖角”的单一路径。
-// 尖角在朝向头像的竖边上（outgoing 为右边，否则左边），其中心与头像
-// 中心平齐：头像 34×34 且顶部对齐（AlignItems Start），故尖角中心在
-// y+17。尖端水平伸出 tip（落在 10 DIP 头像间隔内，与头像留 4 DIP 缝隙），
-// 底边沿竖边高 2*half。路径整体闭合，FillPath 填充、StrokePath 描边后
-// 边框沿尖角连续不断。
-//
-// 注意：edge（尖角侧竖边）和 far（远侧竖边）必须同时随 outgoing 镜像。
-// 017 事故：此前只镜像了 edge，incoming 的顶边/底边/远侧竖边坐标仍按
-// 「尖角在右」计算，整条路径塌陷成左缘一条带+尖角，Fill/Stroke 只画出
-// 尖角三角、气泡主体完全透明（像素实测见 docs/017）。
-func BubbleShape(r ui.Rect, radius float32, outgoing bool) *ui.Path {
-	const (
-		tip  = 6 // 尖角伸出长度（行内 Gap 10，与头像留 4 DIP 缝隙）
-		half = 5 // 尖角底边半高（整高 10）
-	)
-	x, y, w, h := r.X, r.Y, r.W, r.H
-	edge, far := x+w, x // edge = 朝向头像的竖边，far = 远离头像的竖边
-	sign := float32(1)
-	if !outgoing {
-		edge, far = x, x+w
-		sign = -1
-	}
-	dir := float32(-1) // far 处圆角切线方向（far 在右侧时向左画）
-	if far == x {
-		dir = 1
-	}
-	startX := far + dir*radius
-	cy := y + 17 // 头像中心高度
-	// 气泡太矮时尖角底边压到下角，收敛到底边圆角之上。
-	baseLo, baseHi := cy-half, cy+half
-	if baseHi > y+h-radius {
-		baseHi = y + h - radius
-	}
-	path := new(ui.Path)
-	path.MoveTo(startX, y).
-		LineTo(edge-sign*radius, y)
-	path.QuadTo(edge, y, edge, y+radius).
-		LineTo(edge, baseLo).
-		LineTo(edge+sign*tip, cy). // 尖端，与头像中心平齐
-		LineTo(edge, baseHi).
-		LineTo(edge, y+h-radius)
-	path.QuadTo(edge, y+h, edge-sign*radius, y+h).
-		LineTo(startX, y+h)
-	path.QuadTo(far, y+h, far, y+h-radius).
-		LineTo(far, y+radius)
-	path.QuadTo(far, y, startX, y).
-		Close()
-	return path
-}
 
-// colorFromRGB 把 0xRRGGBB 转成 mygo 颜色；0 表示未指定，用默认头像色。
-// （与 internal/ui 的同名私有助手保持一致，组件包无法引用 ui 包的未导出标识符。）
-func colorFromRGB(v uint32) ui.Color {
-	if v == 0 {
-		return ui.RGB(123, 167, 232)
-	}
-	return ui.RGB(uint8(v>>16), uint8(v>>8), uint8(v))
-}
-
-// white 用于头像占位文字。
-var white = ui.RGB(255, 255, 255)

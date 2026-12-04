@@ -59,7 +59,7 @@ func NavAvatar(c *ui.Context, p NavAvatarProps) {
 	}
 	cell.Children(func() {
 		avatar := ui.Box(c).Size(40, 40).Radius(20).
-			Background(colorFromRGB(p.AvatarColor)).
+			Background(avatarColor(p.AvatarColor)).
 			AlignItems(ui.Center).Justify(ui.Center)
 		avatar.Children(func() {
 			ui.Text(c, p.Initial).FontSize(16).FontWeight(600).TextColor(white)

@@ -183,15 +183,6 @@ func stackBackButton(c *ui.Context, label string, onClose func()) {
 }
 
 
-// settingRow 渲染「标签 + 值」行，与 internal/ui settings.go 的 settingRow 像素一致。
-func settingRow(c *ui.Context, label, value string) {
-	t := c.Theme()
-	ui.Row(c).Gap(16).Children(func() {
-		ui.Text(c, label).FontSize(13).TextColor(t.TextMuted).Width(90)
-		ui.Text(c, value).FontSize(13).TextColor(t.Text)
-	})
-}
-
 func kindLabel(isGroup bool) string {
 	if isGroup {
 		return "群组"
@@ -199,13 +190,3 @@ func kindLabel(isGroup bool) string {
 	return "私聊"
 }
 
-// avatarColor 把 0xRRGGBB 转成 mygo 颜色；0 表示未指定，用默认头像色（与 ui 包 colorFromRGB 一致）。
-func avatarColor(v uint32) ui.Color {
-	if v == 0 {
-		return ui.RGB(123, 167, 232)
-	}
-	return ui.RGB(uint8(v>>16), uint8(v>>8), uint8(v))
-}
-
-// white 用于头像占位文字。
-var white = ui.RGB(255, 255, 255)

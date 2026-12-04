@@ -67,7 +67,7 @@ func TestTicksOnlyOnOutgoing(t *testing.T) {
 		tester := renderComponent(func(c *ui.Context) {
 			MessageItem(c, MessageItemProps{Msg: tc.msg})
 		}, false)
-		if n := countText(tester, "✓"); n != tc.want {
+		if n := countTextInTester(tester, "✓"); n != tc.want {
 			t.Fatalf("msg=%+v 勾数量 = %d, want %d", tc.msg, n, tc.want)
 		}
 	}
@@ -81,7 +81,7 @@ func TestDoubleTickOverlap(t *testing.T) {
 	tester := renderComponent(func(c *ui.Context) {
 		MessageItem(c, MessageItemProps{Msg: msg})
 	}, false)
-	if n := countText(tester, "✓"); n != 2 {
+	if n := countTextInTester(tester, "✓"); n != 2 {
 		t.Fatalf("已读应有两个勾，实际 %d", n)
 	}
 	img := tester.Image()
