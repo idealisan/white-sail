@@ -160,130 +160,51 @@ func navItem(c *ui.Context, label string, active bool, onClick func()) {
 	}
 }
 
-// chatPane 是中栏：搜索、过滤标签与会话虚拟列表。
+// chatPane 薄包装器：中栏（搜索、过滤标签与会话虚拟列表）委托给
+// components.ChatListPanel（019 §5-3）；草稿（a.d.search/filter）与列表状态
+// 仍由 App 持有，经 props/回调传入，组件不留跨帧状态。
 func (a *App) chatPane(c *ui.Context, width float32) {
-	t := c.Theme()
-	ui.Column(c).Width(width).FillHeight().Background(t.Background).
-		BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
-		ui.Row(c).Padding(10, 10, 6, 10).Children(func() {
-			// 搜索框为胶囊形（pill）：高 36、圆角 18 = 高的一半，左右两侧呈半圆
-			// （2026-12-04 用户要求，不再是圆角矩形）。
-			// Padding 上下 5/7（默认 6/6）：像素实测默认 padding 下文字墨水中心偏下 1 DIP
-			// （line box 居中但 baseline 偏下），上减 1、下加 1 正好抵消（2026-12-04 修订）。
-			search := ui.TextInput(c, &a.d.search).Placeholder("搜索会话...").Grow(1).Height(36).Radius(18).
-				Padding(5, 10, 7, 10).Label("搜索会话")
-			if search.Changed() {
-				logAction("chat_search", "query_len", len(a.d.search))
-				a.handler.OnSearch(a.d.search)
+	components.ChatListPanel(c, components.ChatListPanelProps{
+		Width:      width,
+		List:       &a.chatList,
+		Chats:      a.state.Chats,
+		SelectedID: a.state.SelectedChatID,
+		Query:      &a.d.search,
+		OnSearch: func(query string) {
+			logAction("chat_search", "query_len", len(query))
+			a.handler.OnSearch(query)
+		},
+		Filter: &a.d.filter,
+		OnFilter: func(filter ChatFilter) {
+			logAction("chat_filter", "filter", int(filter))
+			a.handler.OnFilter(filter)
+		},
+		OnSelectChat: func(id int64) {
+			logAction("chat_select", "chat_id", id)
+			a.handler.OnSelectChat(id)
+			// 窄屏下选中会话后第三列作为覆盖页滑入（AC-38 / AC-39）。
+			if a.d.mode == modeNarrow {
+				a.d.stackContent = true
 			}
-		})
-		ui.Row(c).Padding(0, 10, 10, 10).Children(func() {
-			filter := ui.Segmented(c, &a.d.filter, "全部", "未读", "群组").Label("会话过滤")
-			if filter.Changed() {
-				logAction("chat_filter", "filter", a.d.filter)
-				a.handler.OnFilter(ChatFilter(a.d.filter))
-			}
-		})
-
-		a.chatList.Key = func(i int) any {
-			if i < len(a.state.Chats) {
-				return a.state.Chats[i].ID
-			}
-			return i
-		}
-		ui.List(c, &a.chatList, len(a.state.Chats), func(i int) {
-			if i >= len(a.state.Chats) {
-				return
-			}
-			a.chatRow(c, a.state.Chats[i])
-		}).Grow(1)
+		},
 	})
 }
 
-// chatRow 是一行会话：左侧头像；中间标题（末尾跟免打扰图标）与摘要；
-// 右侧上下两行分别是未读数量和时间。
+// chatRow 薄包装器：一行会话（头像/标题/免打扰图标/摘要/未读徽标/时间）委托给
+// components.ChatListItem（019 §5-3）。保留未导出方法名，ui_test.go 可直接调用。
 func (a *App) chatRow(c *ui.Context, chat ChatRow) {
-	t := c.Theme()
-	selected := chat.ID == a.state.SelectedChatID
-	row := ui.Box(c).Height(60).Padding(9, 12).Cursor(ui.CursorPointer).Label(chat.Title)
-	if selected {
-		row.Background(t.Accent)
-	} else if row.Hovered() {
-		row.Background(t.SurfaceHover)
-	}
-	row.Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-			avatarColor := colorFromRGB(chat.AvatarColor)
-			avatar := ui.Box(c).Size(38, 38).Radius(19).Background(avatarColor).
-				AlignItems(ui.Center).Justify(ui.Center)
-			avatar.Children(func() {
-				ui.Text(c, chat.Initial).FontSize(15).FontWeight(600).TextColor(white)
-			})
-
-			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
-					titleColor := t.Text
-					if selected {
-						titleColor = t.AccentText
-					}
-					ui.Text(c, chat.Title).FontSize(14).FontWeight(600).TextColor(titleColor).
-						MaxLines(1).Ellipsis("...").Shrink(1).MinWidth(0)
-					mutedIcon(c, chat.Muted, selected)
-					if chat.IsGroup {
-						badgeBackground, badgeText := t.SurfaceHover, t.TextMuted
-						if selected {
-							// 选中行底色是 Accent，次要标记也跟着换成 AccentText。
-							badgeBackground = t.AccentText.Alpha(0.18)
-							badgeText = t.AccentText
-						}
-						ui.Box(c).Padding(1, 5).Radius(4).Background(badgeBackground).Shrink(0).Children(func() {
-							ui.Text(c, "群").FontSize(10).TextColor(badgeText)
-						})
-					}
-				})
-				// 选中行底色是 Accent，摘要不能再用 TextMuted，否则对比度不足。
-				summaryColor := t.TextMuted
-				if selected {
-					summaryColor = t.AccentText
-				}
-				ui.Text(c, chat.LastMessage).FontSize(12).TextColor(summaryColor).
-					MaxLines(1).Ellipsis("...")
-			})
-
-			ui.Column(c).AlignItems(ui.End).Gap(4).Children(func() {
-				if chat.UnreadCount > 0 {
-					badgeBackground := t.Danger
-					badgeText := white
-					if chat.Muted {
-						badgeBackground = t.TextMuted
-						badgeText = t.Background
-					}
-					// 胶囊形徽标：宽度随数量文字自适应，长数量不贴边。
-					ui.Box(c).MinWidth(18).Height(17).Padding(1, 6).Radius(9).
-						Shrink(0).Background(badgeBackground).Label("未读数量").
-						AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-						ui.Text(c, formatCount(chat.UnreadCount)).FontSize(11).TextColor(badgeText)
-					})
-				} else {
-					// 保留未读徽标的高度，让时间始终贴在右下角。
-					ui.Box(c).Height(17)
-				}
-				timeColor := t.TextMuted
-				if selected {
-					timeColor = t.AccentText
-				}
-				ui.Text(c, chat.TimeLabel).FontSize(11).TextColor(timeColor)
-			})
-		})
+	components.ChatListItem(c, components.ChatListItemProps{
+		Chat:     chat,
+		Selected: chat.ID == a.state.SelectedChatID,
+		OnSelect: func() {
+			logAction("chat_select", "chat_id", chat.ID)
+			a.handler.OnSelectChat(chat.ID)
+			// 窄屏下选中会话后第三列作为覆盖页滑入（AC-38 / AC-39）。
+			if a.d.mode == modeNarrow {
+				a.d.stackContent = true
+			}
+		},
 	})
-	if row.Clicked() {
-		logAction("chat_select", "chat_id", chat.ID)
-		a.handler.OnSelectChat(chat.ID)
-		// 窄屏下选中会话后第三列作为覆盖页滑入（AC-38 / AC-39）。
-		if a.d.mode == modeNarrow {
-			a.d.stackContent = true
-		}
-	}
 }
 
 func formatCount(n int) string {
@@ -301,36 +222,10 @@ func formatCount(n int) string {
 	return itoa(n)
 }
 
-// mutedIcon 在标题末尾绘制带斜线的铃铛；非免打扰会话不占位。
-// 选中行底色是 Accent，图标改用 AccentText 才看得清。
+// mutedIcon 薄包装器：委托给 components.MutedIcon（019 §5-3）。
+// 在标题末尾绘制带斜线的铃铛；非免打扰会话不占位。
 func mutedIcon(c *ui.Context, muted, selected bool) {
-	if !muted {
-		return
-	}
-	t := c.Theme()
-	ink := t.TextMuted
-	if selected {
-		ink = t.AccentText
-	}
-	icon := ui.Box(c).Size(16, 16).Shrink(0)
-	icon.Draw(func(p *ui.Painter, r ui.Rect) {
-		var bell ui.Path
-		bell.MoveTo(r.X+r.W*0.22, r.Y+r.H*0.72).
-			LineTo(r.X+r.W*0.30, r.Y+r.H*0.54).
-			QuadTo(r.X+r.W*0.34, r.Y+r.H*0.22, r.X+r.W*0.50, r.Y+r.H*0.22).
-			QuadTo(r.X+r.W*0.66, r.Y+r.H*0.22, r.X+r.W*0.70, r.Y+r.H*0.54).
-			LineTo(r.X+r.W*0.78, r.Y+r.H*0.72).
-			Close()
-		p.StrokePath(&bell, 1.3, ink)
-		var clapper ui.Path
-		clapper.MoveTo(r.X+r.W*0.43, r.Y+r.H*0.82).
-			QuadTo(r.X+r.W*0.50, r.Y+r.H*0.90, r.X+r.W*0.57, r.Y+r.H*0.82)
-		p.StrokePath(&clapper, 1.3, ink)
-		var slash ui.Path
-		slash.MoveTo(r.X+r.W*0.16, r.Y+r.H*0.88).
-			LineTo(r.X+r.W*0.84, r.Y+r.H*0.12)
-		p.StrokePath(&slash, 1.5, ink)
-	})
+	components.MutedIcon(c, muted, selected)
 }
 
 func formatCompact(n, unit int, suffix string) string {
