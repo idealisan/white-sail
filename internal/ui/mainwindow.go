@@ -380,6 +380,15 @@ func connectionLabel(s ConnectionState) string {
 // messages 渲染消息虚拟列表（列表渲染委托给 components.MessageList，019 §5-2）；
 // 向上滚动到头部自动加载更早消息（AC-04）。
 func (a *App) messages(c *ui.Context) {
+	// 加载态：按服务端已读位置打开会话、首屏尚未就绪时，只显示加载提示，
+	// 不渲染任何旧数据，避免「先闪最新页再跳回」。
+	if a.state.MessagesLoading && len(a.state.Messages) == 0 {
+		t := c.Theme()
+		ui.Column(c).Fill().Grow(1).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			ui.Text(c, "正在加载消息…").FontSize(13).TextColor(t.TextMuted)
+		})
+		return
+	}
 	// 不能用 KeepOffset：加载更早消息时新行插到顶部，按像素偏移保持会让
 	// 视图跟着内容平移，用户看不到刚加载的消息。用 Key（消息 ID）按 item
 	// 锚定，FollowEnd 在用户离开底部时自动关闭，从而停留在原消息位置。

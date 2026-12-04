@@ -307,6 +307,18 @@ func (a *App) applyChatFilter() {
 	a.setState(func(s *view.State) { s.Chats = rows })
 }
 
+// cacheHasAround 判断缓存里是否已有已读位置附近的消息（能直接定位，不必等网络）。
+func (a *App) cacheHasAround(chatID int64, readID int64) bool {
+	if a.cache == nil {
+		return false
+	}
+	msgs, err := a.cache.LoadBefore(a.ctx, chatID, int(readID)+1, 1)
+	if err != nil || len(msgs) == 0 {
+		return false
+	}
+	return true
+}
+
 // readPositionOf 返回会话在服务端的已读消息 ID；0 表示无记录。
 func (a *App) readPositionOf(chatID int64) int64 {
 	a.mu.RLock()
@@ -349,6 +361,7 @@ func (a *App) loadHistory(chatID int64) {
 	a.hasMore[chatID] = len(msgs) >= pageSize
 	a.hasMoreNewer[chatID] = hasMoreNewer
 	a.mu.Unlock()
+	a.setState(func(s *view.State) { s.MessagesLoading = false })
 	// 从缓存补齐已知发送者（同步、只查本地），保证从缓存渲染的群聊头像/昵称为空时
 	// 能尽量恢复；网络补全由 fetch_history 路径负责，避免无谓后台 goroutine。
 	a.fillSendersFromCache(msgs)
@@ -415,7 +428,23 @@ func (a *App) OnSelectChat(id int64) {
 		s.ChatInfoPanel = false
 		s.Error = ""
 	})
-	a.loadHistory(id)
+	// 有服务端已读位置、且缓存里没有含已读位置的消息时，先清空消息区并显示
+	// 加载态，避免先闪一下最新页再跳回已读处；等 fetch_history 直接渲染已读位置。
+	if readID := a.readPositionOf(id); readID > 0 && !a.cacheHasAround(id, readID) {
+		a.mu.Lock()
+		a.history[id] = nil
+		a.hasMore[id] = false
+		a.hasMoreNewer[id] = false
+		a.mu.Unlock()
+		a.setState(func(s *view.State) {
+			s.Messages = nil
+			s.HasMoreMessages = false
+			s.HasMoreNewer = false
+			s.MessagesLoading = true
+		})
+	} else {
+		a.loadHistory(id)
+	}
 
 	a.runAsync("app.fetch_history", func() {
 		c, err := a.ensureClient()
@@ -447,6 +476,9 @@ func (a *App) OnSelectChat(id int64) {
 			if err != nil {
 				slog.Warn("fetch history failed, showing cache", "action", "app.fetch_history",
 					"chat_id", id, "err", err)
+				// 网络失败：退出加载态并回退缓存，避免一直卡在「正在加载」。
+				a.setState(func(s *view.State) { s.MessagesLoading = false })
+				a.loadHistory(id)
 				return
 			}
 		}
@@ -473,6 +505,8 @@ func (a *App) OnSelectChat(id int64) {
 		a.hasMoreNewer[id] = readID > 0 && len(msgs) > 0 &&
 			int64(msgs[len(msgs)-1].ID) <= readID
 		a.mu.Unlock()
+		// 清掉加载态再渲染，避免闪现。
+		a.setState(func(s *view.State) { s.MessagesLoading = false })
 		a.refreshMessages(id)
 	})
 }

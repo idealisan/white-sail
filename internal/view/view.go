@@ -269,7 +269,10 @@ type State struct {
 	SelectedContactID int64
 	HasMoreMessages   bool
 	HasMoreNewer      bool
-	ChatInfoPanel     bool
+	// MessagesLoading 为真时消息区显示加载态（不渲染旧数据），
+	// 用于按服务端已读位置打开会话、首屏尚未就绪时避免闪现最新页。
+	MessagesLoading bool
+	ChatInfoPanel   bool
 
 	// 设置页
 	SettingsSection      SettingsSection

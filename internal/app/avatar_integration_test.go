@@ -137,3 +137,48 @@ func TestReadPositionFromServerMock(t *testing.T) {
 	}
 	t.Logf("服务端已读位置定位到 %d..%d，未读不默认展示 ✓", first, last)
 }
+
+// TestNoFlashLatestOnReadPosition 验证有已读位置且本地无缓存时，打开会话不会先闪最新页：
+// OnSelectChat 同步阶段应清空消息区并进入加载态。
+func TestNoFlashLatestOnReadPosition(t *testing.T) {
+	st := newFakeStore()
+	st.settings.APIID = 1
+	st.settings.APIHash = "0123456789abcdef"
+	fc := newFakeCache() // 空缓存
+	// 缓存里预置「最新页」81..100，模拟本地只有最新页。
+	for i := 81; i <= 100; i++ {
+		_ = fc.SaveMessages(context.Background(), &tg.Message{
+			ID: i, Message: "latest", Date: int(1700000000) + i, PeerID: &tg.PeerChat{ChatID: 600},
+		})
+	}
+	dialog := &tg.Dialog{TopMessage: 100, ReadInboxMaxID: 60}
+	// Start 阻塞，确保 fetch 不会在断言前完成。
+	release := make(chan struct{})
+	client := &fakeClient{
+		dialogs:    []telegram.DialogEntry{{Dialog: dialog, Chat: &tg.Channel{ID: 600, Title: "合成"}}},
+		startBlock: release,
+		historyFrom: func(int64, int64, int) ([]*tg.Message, error) {
+			return []*tg.Message{{ID: 60, Message: "read", Date: 1700000060, PeerID: &tg.PeerChat{ChatID: 600}}}, nil
+		},
+	}
+	a := newTestAppWithCache(t, st, client, fc)
+	a.setState(func(s *view.State) { s.Screen = view.ScreenMain })
+	entries, _ := client.Dialogs(context.Background())
+	_ = a.st.SaveChats(dialogEntriesToRecords(entries))
+	a.loadChats()
+
+	a.OnSelectChat(600)
+	// 同步阶段：不应出现最新页 81..100，且应进入加载态。
+	s := a.State()
+	for _, m := range s.Messages {
+		if m.ID >= 81 {
+			t.Fatalf("打开会话不应先显示最新页（出现 ID=%d）", m.ID)
+		}
+	}
+	if !s.MessagesLoading {
+		t.Fatalf("有已读位置且无缓存时应进入加载态，实际 MessagesLoading=false, msgs=%d", len(s.Messages))
+	}
+	close(release)
+	waitFor(t, func() bool { return !a.State().MessagesLoading })
+	t.Logf("打开会话未闪最新页，先进入加载态 ✓")
+}

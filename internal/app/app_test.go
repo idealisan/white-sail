@@ -321,6 +321,7 @@ type fakeClient struct {
 	avatar        func(int64) ([]byte, error)
 	send          func(int64, string) (*tg.Message, error)
 	callback      func(int64, *tg.Message)
+	startBlock    chan struct{}
 	captured      telegram.Options
 	starts        int
 	closed        bool
@@ -339,10 +340,17 @@ func (f *fakeClient) Auth() telegram.AuthFlow {
 	return f.auth
 }
 
-func (f *fakeClient) Start(context.Context) error {
+func (f *fakeClient) Start(ctx context.Context) error {
 	f.mu.Lock()
 	f.starts++
+	block := f.startBlock
 	f.mu.Unlock()
+	if block != nil {
+		select {
+		case <-block:
+		case <-ctx.Done():
+		}
+	}
 	return nil
 }
 
