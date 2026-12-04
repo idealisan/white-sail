@@ -5,9 +5,9 @@ import (
 )
 
 // contactsPane 渲染第二列的联系人列表：只展示会话元数据，不读取消息内容。
-func (a *App) contactsPane(c *ui.Context) {
+func (a *App) contactsPane(c *ui.Context, width float32) {
 	t := c.Theme()
-	ui.Column(c).Width(340).FillHeight().Background(t.Background).
+	ui.Column(c).Width(width).FillHeight().Background(t.Background).
 		BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
 		ui.Column(c).Padding(16, 18).Gap(3).Children(func() {
 			ui.Text(c, "联系人").FontSize(18).FontWeight(600).TextColor(t.Text)
@@ -69,15 +69,25 @@ func (a *App) contactRow(c *ui.Context, contact ContactRow) {
 		logAction("contacts_select", "chat_id", contact.ID)
 		// 只切换第三列详情，不自动打开会话（AC-31）。
 		a.handler.OnSelectContact(contact.ID)
+		// 窄屏下第三列作为覆盖页滑入（013）。
+		if a.d.mode == modeNarrow {
+			a.d.stackContent = true
+		}
 	}
 }
 
 // contactDetail 渲染第三列：联系人资料与「发消息」入口。
-func (a *App) contactDetail(c *ui.Context) {
+// stacked 为 true 时是窄屏覆盖页，顶部显示返回箭头（AC-39）。
+func (a *App) contactDetail(c *ui.Context, stacked bool) {
 	t := c.Theme()
 	contact := a.findContact(a.state.SelectedContactID)
 	ui.Scroll(c).Grow(1).Scrollbars(true).Children(func() {
 		ui.Column(c).Fill().Padding(28, 32).Gap(14).Children(func() {
+			if stacked {
+				ui.Row(c).AlignItems(ui.Center).Children(func() {
+					a.stackBackButton(c, "返回联系人", "content")
+				})
+			}
 			ui.Text(c, "联系人详情").FontSize(20).FontWeight(600).TextColor(t.Text)
 
 			if contact == nil {

@@ -5,10 +5,10 @@ import (
 )
 
 // settingsPane 渲染第二列设置菜单；第三列只显示选中项的具体内容。
-func (a *App) settingsPane(c *ui.Context) {
+func (a *App) settingsPane(c *ui.Context, width float32) {
 	t := c.Theme()
 	section := a.currentSettingsSection()
-	ui.Column(c).Width(340).FillHeight().Background(t.Background).
+	ui.Column(c).Width(width).FillHeight().Background(t.Background).
 		BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
 		ui.Column(c).Padding(16, 18).Gap(3).Children(func() {
 			ui.Text(c, "设置").FontSize(18).FontWeight(600).TextColor(t.Text)
@@ -46,6 +46,10 @@ func (a *App) settingsMenuItem(c *ui.Context, label string, item, active Setting
 		logAction("settings_section", "section", item)
 		// 设置项只切换第三列内容，不改变左侧导航选中态（AC-32）。
 		a.handler.OnSettingsSection(item)
+		// 窄屏下第三列作为覆盖页滑入（013）。
+		if a.d.mode == modeNarrow {
+			a.d.stackContent = true
+		}
 	}
 }
 
@@ -60,11 +64,17 @@ func (a *App) currentSettingsSection() SettingsSection {
 }
 
 // settingsContent 渲染第三列：当前设置项的详细内容。
-func (a *App) settingsContent(c *ui.Context) {
+// stacked 为 true 时是窄屏覆盖页，顶部显示返回箭头（AC-39）。
+func (a *App) settingsContent(c *ui.Context, stacked bool) {
 	t := c.Theme()
 	section := a.currentSettingsSection()
 	ui.Scroll(c).Grow(1).Scrollbars(true).Children(func() {
 		ui.Column(c).Fill().Padding(28, 32).Gap(12).Children(func() {
+			if stacked {
+				ui.Row(c).AlignItems(ui.Center).Children(func() {
+					a.stackBackButton(c, "返回设置", "content")
+				})
+			}
 			ui.Text(c, settingsTitle(section)).FontSize(20).FontWeight(600).TextColor(t.Text)
 
 			switch section {

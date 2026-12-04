@@ -273,30 +273,112 @@ func TestSettingsMenuSwitchesSectionOnly(t *testing.T) {
 	}
 }
 
-// 第四列详情层默认隐藏，打开后覆盖第三列右侧，不改变前三列位置。
-func TestChatInfoOverlayCoversContentOnly(t *testing.T) {
+// 第四列详情层默认隐藏（AC-37/AC-38）。
+func TestChatInfoPanelHiddenByDefault(t *testing.T) {
 	base := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
 		Chats:          []ChatRow{{ID: 1, Title: "Synthetic Chat", Initial: "S"}},
 		SelectedChatID: 1}
-
-	closed := New(base, Callbacks{})
-	closedTester := ui.NewTester(closed.view, 1100, 720)
-	closedTester.Frame()
-	if closedTester.HasText("会话信息") {
-		t.Fatal("详情层默认不应显示")
+	for _, w := range []float32{600, 1000, 1280} {
+		closed := New(base, Callbacks{})
+		tester := ui.NewTester(closed.view, int(w), 720)
+		tester.Frame()
+		if tester.HasText("会话信息") {
+			t.Fatalf("宽度 %v 下详情层默认不应显示", w)
+		}
 	}
+}
 
-	open := base
-	open.ChatInfoPanel = true
-	openApp := New(open, Callbacks{})
-	openTester := ui.NewTester(openApp.view, 1100, 720)
-	openTester.Frame()
-	info, ok := openTester.Find("会话信息")
+// 宽屏（W ≥ 1112）打开详情为四列并排：第四列固定 340 贴右，第三列仍在（AC-37）。
+func TestChatInfoPanelWideFourColumns(t *testing.T) {
+	state := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
+		Chats:          []ChatRow{{ID: 1, Title: "Synthetic Chat", Initial: "S"}},
+		SelectedChatID: 1, ChatInfoPanel: true}
+	app := New(state, Callbacks{})
+	tester := ui.NewTester(app.view, 1280, 720)
+	tester.Frame()
+	info, ok := tester.Find("会话信息")
 	if !ok {
-		t.Fatalf("详情层缺少标题，实际文本: %v", openTester.Texts())
+		t.Fatalf("详情层缺少标题，实际文本: %v", tester.Texts())
 	}
-	if info.X < 700 || info.X+info.W > 1100 {
-		t.Fatalf("详情层应贴在内容区右侧：x=%v w=%v", info.X, info.W)
+	if info.X < 1280-detailW-1 {
+		t.Fatalf("宽屏第四列应贴右固定 340：x=%v", info.X)
+	}
+	if !tester.HasText("关闭") {
+		t.Fatal("宽屏第四列应保留「关闭」按钮（AC-39）")
+	}
+}
+
+// 中宽（772 ≤ W < 1112）打开详情时第四列覆盖第三列，第二列仍在（AC-38）。
+func TestChatInfoPanelMidWidthStacksOverContent(t *testing.T) {
+	state := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
+		Chats:          []ChatRow{{ID: 1, Title: "Synthetic Chat", Initial: "S"}},
+		SelectedChatID: 1, ChatInfoPanel: true}
+	app := New(state, Callbacks{})
+	tester := ui.NewTester(app.view, 1000, 720)
+	tester.Frame()
+	info, ok := tester.Find("会话信息")
+	if !ok {
+		t.Fatalf("详情层缺少标题，实际文本: %v", tester.Texts())
+	}
+	if info.X < navW+listW-1 {
+		t.Fatalf("中宽第四列应从第二列右侧开始覆盖：x=%v", info.X)
+	}
+	if _, ok := tester.Find("搜索会话"); !ok {
+		t.Fatal("中宽第二列应仍然可见")
+	}
+}
+
+// 窄屏（W < 772）打开详情时第四列覆盖第二、第三列，只留导航（AC-38）。
+func TestChatInfoPanelNarrowCoversAll(t *testing.T) {
+	state := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
+		Chats:          []ChatRow{{ID: 1, Title: "Synthetic Chat", Initial: "S"}},
+		SelectedChatID: 1, ChatInfoPanel: true}
+	app := New(state, Callbacks{})
+	tester := ui.NewTester(app.view, 600, 720)
+	tester.Frame()
+	info, ok := tester.Find("会话信息")
+	if !ok {
+		t.Fatalf("详情层缺少标题，实际文本: %v", tester.Texts())
+	}
+	if info.X < navW-1 {
+		t.Fatalf("窄屏第四列应只留导航列：x=%v", info.X)
+	}
+	if tester.HasText("搜索会话") {
+		t.Fatal("窄屏打开详情后第二列应被覆盖")
+	}
+}
+
+// 布局阈值与 8 DIP 迟滞（AC-38）。
+func TestLayoutModeThresholdsAndHysteresis(t *testing.T) {
+	app := New(State{Screen: ScreenMain}, Callbacks{})
+	cases := []struct {
+		w     float32
+		panel bool
+		want  layoutMode
+	}{
+		{600, false, modeNarrow},
+		{771, false, modeNarrow},
+		{772, false, modeThree},
+		{1111, false, modeThree},
+		{1112, true, modeFour},
+		{1000, true, modeListDetail},
+		{600, true, modeDetail},
+	}
+	for _, tc := range cases {
+		app.state.ChatInfoPanel = tc.panel
+		app.d.mode = rawMode(tc.w, tc.panel)
+		if got := app.currentMode(tc.w); got != tc.want {
+			t.Fatalf("w=%v panel=%v 期望模式 %v，实际 %v", tc.w, tc.panel, tc.want, got)
+		}
+	}
+	// 迟滞：从 modeThree 收窄到 772+4 仍保持三列，到 772-8 才切回窄屏。
+	app.state.ChatInfoPanel = false
+	app.d.mode = modeThree
+	if got := app.currentMode(wideThree + 4); got != modeThree {
+		t.Fatalf("迟滞内不应切换：got=%v", got)
+	}
+	if got := app.currentMode(wideThree - hystDIP); got != modeNarrow {
+		t.Fatalf("越过迟滞下界应切换：got=%v", got)
 	}
 }
 

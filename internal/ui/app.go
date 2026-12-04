@@ -30,6 +30,16 @@ type drafts struct {
 	proxyTypeIndex                             int // 0 = socks5, 1 = http
 	proxyAddr, proxyPort, proxyUser, proxyPass string
 	proxyEditingKey                            string // 避免每次 SetState 覆盖正在输入的内容
+
+	// 013 自适应布局的视图本地状态（只在渲染主线程访问）。
+	mode         layoutMode // 当前布局模式（带 8 DIP 迟滞）
+	lastPanel    bool       // 上一帧第四列是否打开，用于触发宽度过渡
+	panelAnim    bool       // 第三列宽度过渡进行中
+	stackContent bool       // 窄屏下第三列作为覆盖页显示（保留选中对象）
+	stackShown   bool       // 覆盖页滑入动画已播过起始跳转
+	stackClosing bool       // 覆盖页滑出动画进行中
+	closeFired   bool       // 滑出完成后的收尾只触发一次
+	closingKind  string     // 正在关闭的覆盖页："detail" 或 "content"
 }
 
 // App 持有一个 State 快照与事件处理器，并把 view 暴露给 mygo 窗口。

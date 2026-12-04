@@ -6,37 +6,58 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// main 渲染四区主窗口：窄导航、第二列（会话 / 联系人 / 设置菜单）、
-// 第三列内容区，以及覆盖在内容区右侧的第四列详情层。
+// main 渲染主窗口（013 自适应布局）：第一列固定 72 DIP；宽屏第四列参与布局，
+// 窄屏按“第二 → 第三 → 第四”的栈关系覆盖，优先保留右侧、上层区域。
 func (a *App) main(c *ui.Context) {
+	w, _ := c.Size()
+	mode := a.currentMode(w)
+	a.d.mode = mode
+	stackRendered := false
 	ui.Row(c).Fill().Grow(1).Children(func() {
 		a.navBar(c)
-		a.sidePane(c)
-		ui.Column(c).Grow(1).FillHeight().Children(func() {
-			switch a.state.Screen {
-			case ScreenSettings:
-				a.settingsContent(c)
-			case ScreenContacts:
-				a.contactDetail(c)
-			default:
-				a.conversation(c)
+		switch mode {
+		case modeFour:
+			// 四列并排：第四列固定 340 参与布局，第三列宽度过渡收窄（AC-37）。
+			a.sidePane(c, listW)
+			a.contentColumn(c, w-navW-listW-detailW)
+			a.chatInfoColumn(c)
+		case modeThree:
+			a.sidePane(c, listW)
+			a.contentColumn(c, w-navW-listW)
+		case modeListDetail:
+			// 第二 + 第四：第四列覆盖第三列（AC-38）。
+			a.sidePane(c, listW)
+			stackRendered = true
+			a.chatInfoStackPage(c, w-navW-listW)
+		case modeDetail:
+			// 仅第四列：覆盖第二、第三列（AC-38）。
+			stackRendered = true
+			a.chatInfoStackPage(c, w-navW)
+		default:
+			// 窄屏：默认显示第二列；点击条目后第三列作为覆盖页滑入。
+			if a.d.stackContent {
+				a.sidePane(c, w-navW)
+				stackRendered = true
+				a.contentStackPage(c, w-navW)
+			} else {
+				a.sidePane(c, w-navW)
 			}
-		})
-		if a.state.ChatInfoPanel && a.state.Screen == ScreenMain {
-			a.chatInfoOverlay(c)
 		}
 	})
+	if !stackRendered {
+		a.resetStackAnim()
+	}
 }
 
 // sidePane 是第二列：随导航切换会话列表、联系人列表或设置菜单。
-func (a *App) sidePane(c *ui.Context) {
+func (a *App) sidePane(c *ui.Context, width float32) {
 	switch a.state.Screen {
 	case ScreenSettings:
-		a.settingsPane(c)
+		a.settingsPane(c, width)
 	case ScreenContacts:
-		a.contactsPane(c)
+		a.contactsPane(c, width)
 	default:
-		a.chatPane(c)
+		a.chatPane(c, width)
 	}
 }
 
@@ -49,14 +70,17 @@ func (a *App) navBar(c *ui.Context) {
 		a.navAvatar(c)
 		navItem(c, "会话", a.state.Screen == ScreenMain, func() {
 			logAction("navigate", "screen", ScreenMain)
+			a.d.stackContent = false
 			a.handler.OnNavigate(ScreenMain)
 		})
 		navItem(c, "联系人", a.state.Screen == ScreenContacts, func() {
 			logAction("navigate", "screen", ScreenContacts)
+			a.d.stackContent = false
 			a.handler.OnNavigate(ScreenContacts)
 		})
 		navItem(c, "设置", a.state.Screen == ScreenSettings, func() {
 			logAction("navigate", "screen", ScreenSettings)
+			a.d.stackContent = false
 			a.handler.OnNavigate(ScreenSettings)
 		})
 	})
@@ -73,11 +97,13 @@ func (a *App) navAvatar(c *ui.Context) {
 	if cell.Hovered() {
 		cell.Background(t.SurfaceHover)
 	}
-	avatar := ui.Box(c).Size(40, 40).Radius(20).
-		Background(colorFromRGB(a.state.Account.AvatarColor)).
-		AlignItems(ui.Center).Justify(ui.Center)
-	avatar.Children(func() {
-		ui.Text(c, accountInitial(a.state.Account)).FontSize(16).FontWeight(600).TextColor(white)
+	cell.Children(func() {
+		avatar := ui.Box(c).Size(40, 40).Radius(20).
+			Background(colorFromRGB(a.state.Account.AvatarColor)).
+			AlignItems(ui.Center).Justify(ui.Center)
+		avatar.Children(func() {
+			ui.Text(c, accountInitial(a.state.Account)).FontSize(16).FontWeight(600).TextColor(white)
+		})
 	})
 	if cell.Clicked() {
 		logAction("nav_avatar", "screen", ScreenSettings, "section", SettingsAccount)
@@ -129,9 +155,9 @@ func navItem(c *ui.Context, label string, active bool, onClick func()) {
 }
 
 // chatPane 是中栏：搜索、过滤标签与会话虚拟列表。
-func (a *App) chatPane(c *ui.Context) {
+func (a *App) chatPane(c *ui.Context, width float32) {
 	t := c.Theme()
-	ui.Column(c).Width(340).FillHeight().Background(t.Background).
+	ui.Column(c).Width(width).FillHeight().Background(t.Background).
 		BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
 		ui.Row(c).Padding(10, 10, 6, 10).Children(func() {
 			search := ui.TextInput(c, &a.d.search).Placeholder("搜索会话...").Grow(1).Label("搜索会话")
@@ -242,6 +268,10 @@ func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 	if row.Clicked() {
 		logAction("chat_select", "chat_id", chat.ID)
 		a.handler.OnSelectChat(chat.ID)
+		// 窄屏下选中会话后第三列作为覆盖页滑入（AC-38 / AC-39）。
+		if a.d.mode == modeNarrow {
+			a.d.stackContent = true
+		}
 	}
 }
 
@@ -318,56 +348,97 @@ func itoa(n int) string {
 	return string(buf[i:])
 }
 
-// chatInfoOverlay 是覆盖第三列右侧的第四列详情层：默认隐藏，从会话
-// 头部菜单打开，不挤压导航栏、列表列或内容区。
-func (a *App) chatInfoOverlay(c *ui.Context) {
+// chatInfoColumn 是宽屏（W ≥ 1112）下的第四列：作为普通布局列固定 340 DIP，
+// 第三列自动收窄（AC-37）；保留「关闭」按钮。
+func (a *App) chatInfoColumn(c *ui.Context) {
 	chat := a.findChat(a.state.SelectedChatID)
 	if chat == nil {
 		return
 	}
 	t := c.Theme()
+	col := ui.Column(c).Width(detailW).FillHeight().Background(t.Surface).
+		BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Padding(22, 24).Gap(14)
+	col.Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "会话信息").FontSize(18).FontWeight(600).TextColor(t.Text)
+			ui.Spacer(c).Grow(1)
+			if ui.Button(c, "关闭").Clicked() {
+				logAction("chat_info_close", "chat_id", chat.ID, "source", "button")
+				a.handler.OnCloseChatInfo()
+			}
+		})
+		a.chatInfoBody(c, chat)
+	})
+}
+
+// chatInfoStackPage 是窄屏下的第四列覆盖页：从右侧滑入，左上角为返回箭头（AC-38/39/40）。
+func (a *App) chatInfoStackPage(c *ui.Context, pageW float32) {
+	chat := a.findChat(a.state.SelectedChatID)
+	if chat == nil {
+		return
+	}
+	t := c.Theme()
+	ui.Overlay(c, func() {
+		page := ui.Column(c).Width(pageW).Absolute().Top(0).Bottom(0).Right(0).
+			Background(t.Surface).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).
+			Padding(22, 24).Gap(14)
+		a.stackSlide(page, pageW)
+		page.Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				a.stackBackButton(c, "返回会话", "detail")
+				ui.Text(c, "会话信息").FontSize(18).FontWeight(600).TextColor(t.Text)
+			})
+			a.chatInfoBody(c, chat)
+		})
+		if page.OverlayShortcut(0, ui.KeyEscape) {
+			logAction("chat_info_close", "chat_id", chat.ID, "source", "escape")
+			a.requestStackClose("detail")
+		}
+	})
+}
+
+// chatInfoBody 是第四列的主体内容（宽屏列与窄屏覆盖页共用）。
+func (a *App) chatInfoBody(c *ui.Context, chat *ChatRow) {
+	t := c.Theme()
 	kind := "私聊"
 	if chat.IsGroup {
 		kind = "群组"
 	}
+	ui.Box(c).Size(72, 72).Radius(36).Background(colorFromRGB(chat.AvatarColor)).
+		AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+		ui.Text(c, chat.Initial).FontSize(28).FontWeight(600).TextColor(white)
+	})
+	ui.Text(c, chat.Title).FontSize(18).FontWeight(600).TextColor(t.Text).
+		MaxLines(2).Ellipsis("...")
+	ui.Text(c, kind).FontSize(12).TextColor(t.TextMuted)
+
+	ui.Box(c).Height(1).Background(t.Border)
+	settingRow(c, "类型", kind)
+	settingRow(c, "未读", unreadLabel(chat.UnreadCount))
+	muteLabel := "否"
+	if chat.Muted {
+		muteLabel = "是"
+	}
+	settingRow(c, "免打扰", muteLabel)
+
+	ui.Text(c, "这里只展示本地缓存中的会话元数据，不读取消息内容。").
+		FontSize(12).TextColor(t.TextMuted).Margin(8, 0, 0, 0)
+}
+
+// contentStackPage 是窄屏下第三列的覆盖页：从右侧滑入，头部带返回箭头，
+// 返回时只隐藏覆盖页、保留选中对象（AC-38/39/40）。
+func (a *App) contentStackPage(c *ui.Context, pageW float32) {
+	t := c.Theme()
 	ui.Overlay(c, func() {
-		// 第四列贴在窗口右侧；内容区本身已延伸到右边界，所以它只覆盖
-		// 第三列，不占位、不挤压前两列。
-		panel := ui.Column(c).Width(340).Absolute().Top(0).Bottom(0).Right(0).
-			Background(t.Surface).Border(1, t.Border).Padding(22, 24).Gap(14)
-		panel.Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "会话信息").FontSize(18).FontWeight(600).TextColor(t.Text)
-				ui.Spacer(c).Grow(1)
-				if ui.Button(c, "关闭").Clicked() {
-					logAction("chat_info_close", "chat_id", chat.ID)
-					a.handler.OnCloseChatInfo()
-				}
-			})
-
-			ui.Box(c).Size(72, 72).Radius(36).Background(colorFromRGB(chat.AvatarColor)).
-				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, chat.Initial).FontSize(28).FontWeight(600).TextColor(white)
-			})
-			ui.Text(c, chat.Title).FontSize(18).FontWeight(600).TextColor(t.Text).
-				MaxLines(2).Ellipsis("...")
-			ui.Text(c, kind).FontSize(12).TextColor(t.TextMuted)
-
-			ui.Box(c).Height(1).Background(t.Border)
-			settingRow(c, "类型", kind)
-			settingRow(c, "未读", unreadLabel(chat.UnreadCount))
-			muteLabel := "否"
-			if chat.Muted {
-				muteLabel = "是"
-			}
-			settingRow(c, "免打扰", muteLabel)
-
-			ui.Text(c, "这里只展示本地缓存中的会话元数据，不读取消息内容。").
-				FontSize(12).TextColor(t.TextMuted).Margin(8, 0, 0, 0)
+		page := ui.Column(c).Width(pageW).Absolute().Top(0).Bottom(0).Right(0).
+			Background(t.Background).BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
+		a.stackSlide(page, pageW)
+		page.Children(func() {
+			a.contentBody(c)
 		})
-		if panel.OverlayShortcut(0, ui.KeyEscape) {
-			logAction("chat_info_close", "chat_id", chat.ID, "source", "escape")
-			a.handler.OnCloseChatInfo()
+		if page.OverlayShortcut(0, ui.KeyEscape) {
+			logAction("stack_back", "source", "escape")
+			a.requestStackClose("content")
 		}
 	})
 }
@@ -380,7 +451,8 @@ func unreadLabel(n int) string {
 }
 
 // conversation 渲染右栏：会话头部、消息虚拟列表与输入区。
-func (a *App) conversation(c *ui.Context) {
+// stacked 为 true 时是窄屏覆盖页，头部左侧显示返回箭头（AC-39）。
+func (a *App) conversation(c *ui.Context, stacked bool) {
 	t := c.Theme()
 	if a.state.SelectedChatID == 0 || len(a.state.Chats) == 0 {
 		ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
@@ -392,6 +464,9 @@ func (a *App) conversation(c *ui.Context) {
 	chat := a.findChat(a.state.SelectedChatID)
 	ui.Column(c).Fill().Grow(1).Children(func() {
 		ui.Row(c).Height(56).AlignItems(ui.Center).Gap(10).Padding(0, 18).Children(func() {
+			if stacked {
+				a.stackBackButton(c, "返回会话列表", "content")
+			}
 			avatarColor := uint32(0)
 			initial := "?"
 			if chat != nil {
@@ -513,12 +588,14 @@ func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
 		}
 	}
 
+	// 自己的消息：头像在气泡右侧；对方的消息：头像在气泡左侧。
+	// 尖角始终画在气泡朝向头像的一侧（drawBubbleTail）。
 	ui.Row(c).AlignItems(ui.Start).Gap(8).Children(func() {
 		if msg.Outgoing {
 			ui.Spacer(c).Grow(1)
+		} else {
+			a.messageAvatar(c, msg)
 		}
-
-		a.messageAvatar(c, msg)
 
 		bubble := ui.Column(c).MaxWidth(460).Padding(9, 14).Radius(10).
 			Background(bubbleBackground).Border(1, bubbleBorder)
@@ -532,7 +609,9 @@ func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
 			})
 		})
 
-		if !msg.Outgoing {
+		if msg.Outgoing {
+			a.messageAvatar(c, msg)
+		} else {
 			ui.Spacer(c).Grow(1)
 		}
 	})
@@ -594,9 +673,13 @@ func (a *App) composer(c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c).Height(64).AlignItems(ui.Center).Gap(10).Padding(10, 16).Background(t.Background).Children(func() {
 		in := ui.TextInput(c, &a.d.message).Placeholder("输入消息...").Grow(1).Label("消息")
-		// 发送键为圆角矩形，只用向上箭头，不再显示文字；无障碍名称仍为「发送」。
-		send := ui.PrimaryButton(c, "↑").Width(44).Height(36).Radius(t.Radius).FontSize(18).
+		// 发送键为圆角矩形，箭头用 SVG 绘制（方案 A：线性圆头，线宽 2），
+		// 不再使用字符；无障碍名称仍为「发送」。
+		send := ui.PrimaryButton(c, "").Width(44).Height(36).Radius(t.Radius).
 			Label("发送").Tooltip("发送").Disabled(strings.TrimSpace(a.d.message) == "")
+		send.Children(func() {
+			ui.Icon(c, sendArrowSVG).Size(20, 20)
+		})
 		if send.Clicked() || in.Submitted() {
 			text := strings.TrimSpace(a.d.message)
 			if text != "" {
