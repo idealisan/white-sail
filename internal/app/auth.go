@@ -9,6 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gotd/td/tg"
+
+	"github.com/idealisan/white-sail/internal/domain"
+	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/view"
 )
@@ -271,6 +275,7 @@ func (a *App) afterAuthorized() {
 		s.Screen = view.ScreenMain
 		s.LoginStep = view.LoginPhone
 		s.Account.Phone = maskPhone(phone)
+		s.Account.PhoneFull = phone
 		// 头像底色按原始手机号做确定性哈希，同一账号颜色稳定（014）。
 		s.Account.AvatarColor = avatarColor(phone, 0)
 		s.Connection = view.ConnectionOnline
@@ -278,6 +283,7 @@ func (a *App) afterAuthorized() {
 		s.Error = ""
 	})
 	a.loadChats()
+	a.loadSelfProfile()
 	slog.Info("login flow completed", "action", "app.after_authorized", "screen", view.ScreenMain)
 
 	// 会话列表刷新在后台进行，不阻塞进入主界面。
@@ -288,10 +294,77 @@ func (a *App) afterAuthorized() {
 			a.setState(func(s *view.State) { s.Error = "会话列表拉取失败，当前显示本地缓存" })
 			return
 		}
-		if err := a.st.SaveChats(chats); err != nil {
-			slog.Error("save dialogs failed", "action", "app.after_authorized", "err", err, "count", len(chats))
+		records := dialogEntriesToRecords(chats)
+		if err := a.st.SaveChats(records); err != nil {
+			slog.Error("save dialogs failed", "action", "app.after_authorized", "err", err, "count", len(records))
 			return
+		}
+		// Dialogs 自带每条会话的最后一条消息：一并写入缓存，
+		// 这样会话列表摘要无需等用户点开会话就能显示（docs/026 缓存预热）。
+		if a.cache != nil {
+			lastMsgs := make([]*tg.Message, 0, len(chats))
+			for _, e := range chats {
+				if e.Last != nil {
+					lastMsgs = append(lastMsgs, e.Last)
+				}
+			}
+			if len(lastMsgs) > 0 {
+				if err := a.cache.SaveMessages(a.ctx, lastMsgs...); err != nil {
+					slog.Warn("warm last messages failed", "action", "app.dialogs", "count", len(lastMsgs), "err", err)
+				}
+			}
 		}
 		a.loadChats()
 	}()
+}
+
+// dialogEntriesToRecords 把 telegram.DialogEntry 投影成 store.ChatRecord。
+func dialogEntriesToRecords(entries []telegram.DialogEntry) []store.ChatRecord {
+	out := make([]store.ChatRecord, 0, len(entries))
+	now := time.Now()
+	for _, e := range entries {
+		if e.Dialog == nil {
+			continue
+		}
+		var id int64
+		var title string
+		chatType := "group"
+		switch {
+		case e.User != nil:
+			id = e.User.ID
+			chatType = "private"
+			title = domain.DisplayName(e.User)
+		case e.Chat != nil:
+			id = domain.ChatIDOf(e.Chat)
+			if domain.IsChannel(e.Chat) {
+				chatType = "channel"
+			}
+			title = domain.Title(e.Chat)
+		default:
+			continue
+		}
+		if id == 0 {
+			continue
+		}
+		if title == "" {
+			title = "会话 " + strconv.FormatInt(id, 10)
+		}
+		rec := store.ChatRecord{
+			ID:          id,
+			Type:        chatType,
+			Title:       title,
+			UnreadCount: e.Dialog.UnreadCount,
+			Pinned:      e.Dialog.Pinned,
+			Muted:       domain.Muted(e.Dialog.GetNotifySettings().MuteUntil, now),
+			SortKey:     0,
+		}
+		rec.LastMessageID = int64(e.Dialog.GetTopMessage())
+		// 服务端已读位置：打开会话时 UI 停在这里，而不是最新一条。
+		rec.ReadInboxMaxID = int64(e.Dialog.GetReadInboxMaxID())
+		if e.Last != nil {
+			rec.SortKey = int64(e.Last.Date)
+		}
+		out = append(out, rec)
+	}
+	return out
 }

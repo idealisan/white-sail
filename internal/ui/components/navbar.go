@@ -8,9 +8,12 @@ import (
 
 // NavBarProps 是左侧导航栏的输入。
 type NavBarProps struct {
-	// 当前用户头像格：AvatarColor/Initial 与点击回调 OnAvatarClick（进入「设置 → 账号」AC-42）。
+	// 当前用户头像格：AvatarColor/Initial/AvatarPath 与点击回调 OnAvatarClick
+	// （进入「设置 → 账号」AC-42）。AvatarSource 为上层注入的本地图片加载器。
 	AvatarColor   uint32
 	Initial       string
+	AvatarPath    string
+	AvatarSource  func(path string) ui.ImageSource
 	OnAvatarClick func()
 
 	// Active 为当前屏幕，用于标记激活导航项；OnNavigate 在点击导航项时触发。
@@ -27,9 +30,11 @@ func NavBar(c *ui.Context, p NavBarProps) {
 	ui.Column(c).Width(72).FillHeight().Background(t.Surface).
 		BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
 		NavAvatar(c, NavAvatarProps{
-			AvatarColor: p.AvatarColor,
-			Initial:     p.Initial,
-			OnClick:     p.OnAvatarClick,
+			AvatarColor:  p.AvatarColor,
+			Initial:      p.Initial,
+			AvatarPath:   p.AvatarPath,
+			AvatarSource: p.AvatarSource,
+			OnClick:      p.OnAvatarClick,
 		})
 		NavItem(c, NavItemProps{Label: "会话", Active: p.Active == view.ScreenMain,
 			OnClick: func() { p.OnNavigate(view.ScreenMain) }})
@@ -42,9 +47,11 @@ func NavBar(c *ui.Context, p NavBarProps) {
 
 // NavAvatarProps 是导航栏顶部头像格的输入。
 type NavAvatarProps struct {
-	AvatarColor uint32
-	Initial     string
-	OnClick     func()
+	AvatarColor  uint32
+	Initial      string
+	AvatarPath   string
+	AvatarSource func(path string) ui.ImageSource
+	OnClick      func()
 }
 
 // NavAvatar 渲染第一列顶部的当前用户头像格：72×72 的正方形格内放
@@ -58,11 +65,12 @@ func NavAvatar(c *ui.Context, p NavAvatarProps) {
 		cell.Background(t.SurfaceHover)
 	}
 	cell.Children(func() {
-		avatar := ui.Box(c).Size(40, 40).Radius(20).
-			Background(avatarColor(p.AvatarColor)).
-			AlignItems(ui.Center).Justify(ui.Center)
-		avatar.Children(func() {
-			ui.Text(c, p.Initial).FontSize(16).FontWeight(600).TextColor(white)
+		Avatar(c, AvatarProps{
+			Initial: p.Initial,
+			Color:   avatarColor(p.AvatarColor),
+			Size:    40,
+			Source:  loadAvatar(p.AvatarSource, p.AvatarPath),
+			Label:   "头像：我",
 		})
 	})
 	if cell.Clicked() && p.OnClick != nil {

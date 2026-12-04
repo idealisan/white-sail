@@ -25,6 +25,7 @@ type drafts struct {
 	search         string
 	filter         int // ui.Segmented 需要 *int，回调时再转 ChatFilter
 	message        string
+	showPhone      bool // 设置页手机号是否临时显示完整值
 
 	// 代理输入草稿：密码只在这里，绝不写入 State 或日志。
 	proxyEnabled                               bool
@@ -57,8 +58,27 @@ type App struct {
 
 	// messageScroll 跟踪消息列表滚动位置，用于到顶自动加载更早消息。
 	messageScroll ui.ScrollState
-	// loadEarlierArmed 防止同一滚动位置每帧重复触发加载。
+	// loadEarlierArmed / loadNewerArmed 防止同一滚动位置每帧重复触发加载。
 	loadEarlierArmed bool
+	loadNewerArmed   bool
+	// scrolledOnce 表示消息列表已经完成过一次布局（MaxY > 0），
+	// 用于区分「首帧还没布局」和「内容真的不满一屏」。
+	scrolledOnce bool
+	// loadedChatID 记录当前消息列表对应的会话，切换会话时复位触发表记。
+	loadedChatID int64
+	// prevMsgCount / prevChatID 用于检测「加载更早消息导致列表变长」，
+	// 变长后主动滚到顶部，让用户看到刚加载的历史。
+	prevMsgCount int
+	prevChatID   int64
+	// readAnchorID 是当前会话的 Telegram 服务端已读消息 ID（read_inbox_max_id），
+	// 打开会话时停在这条，而不是最新一条。0 表示跟随最新。
+	readAnchorID int64
+	// needRestore 为真时，下一帧把列表滚到 readAnchorID。
+	needRestore bool
+
+	// 头像解码缓存：键为本地文件路径，失败后不再每帧重试。
+	avatarSources map[string]ui.ImageSource
+	avatarFailed  map[string]bool
 }
 
 // New 创建 UI 控制器。handler 通常为上层 app 的实现，也可传 Callbacks。
@@ -66,7 +86,9 @@ func New(state State, handler EventHandler) *App {
 	if handler == nil {
 		handler = Callbacks{}
 	}
-	a := &App{state: state, handler: handler}
+	a := &App{state: state, handler: handler,
+		avatarSources: make(map[string]ui.ImageSource),
+		avatarFailed:  make(map[string]bool)}
 	a.syncProxyDraft(state)
 	slog.Info("ui app created", "screen", state.Screen, "theme", state.Theme)
 	return a

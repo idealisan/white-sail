@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>025 - 富化需求清单（基于组件化主分支）</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa; --warn:#9a6700; --warn-bg:#fff8c5; --done:#1a7f37; --doing:#0969da; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 1rem 4rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:1040px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .3rem; font-size:1.9rem; }
+  h2 { margin-top:2.4rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.35rem; }
+  h3 { margin-top:1.6rem; font-size:1.1rem; }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code,pre { font-family:Consolas,"Courier New",monospace; }
+  code { font-size:.88em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.1em .35em; }
+  pre { background:var(--code-bg); border:1px solid var(--border); border-radius:6px; padding:.8rem 1rem; overflow:auto; font-size:.86rem; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .note strong { color:var(--warn); }
+  .todo { color:var(--warn); font-weight:600; }
+  .doing { color:var(--doing); font-weight:600; }
+  .done { color:var(--done); font-weight:600; }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>025 — 富化需求清单（基于组件化主分支）</h1>
+  <div class="sub">把 feature-enrichment 的独有功能在重构后的 UI 架构上重做</div>
+</header>
+
+<table>
+  <tr><th>文档编号</th><td>025</td></tr>
+  <tr><th>状态</th><td>本轮实现完成，全量测试通过，待合并</td></tr>
+  <tr><th>日期</th><td>2026-12-04</td></tr>
+  <tr><th>相关</th><td>001 产品设计、013 会话信息、014 导航栏、018/019/024 组件化与富媒体、021 待办</td></tr>
+</table>
+
+<div class="note">
+  <strong>基线说明：</strong>本轮以主分支（组件化后的 <code>internal/ui/components</code> 架构）为唯一基线，
+  旧 <code>feature-enrichment</code> 分支只作为功能参考，不再整体合并。文档编号从主分支已有的
+  <code>024</code> 之后重新编排，本页为 <code>025</code>。
+</div>
+
+<h2>1. 需求总表</h2>
+<table>
+  <thead>
+    <tr><th style="width:9%">编号</th><th style="width:23%">需求</th><th>验收要点</th><th style="width:12%">状态</th><th style="width:20%">落地位置</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>REQ-01</td>
+      <td>消息双向自动分页</td>
+      <td>列表接近顶部自动加载更早消息，接近底部自动加载更晚消息；本地不足时向 Telegram 云端补齐；
+          保持滚动位置，不重复触发；加载中有明确状态，失败可重试。</td>
+      <td class="done">已完成</td>
+      <td><code>store.MessagesBefore/After</code>、<code>telegram.HistoryAfter</code>、<code>app.OnLoadNewer</code>、<code>ui/messages</code></td>
+    </tr>
+    <tr>
+      <td>REQ-02</td>
+      <td>真实头像资源</td>
+      <td>会话列表、联系人列表/详情、消息气泡、左侧个人头像优先显示 Telegram 头像；
+          本地缓存到数据目录；无头像或加载失败回退首字母纯色占位。不得为调试读取真实用户资料。</td>
+      <td class="done">已完成</td>
+      <td><code>telegram.Self/Avatar</code>、<code>app.downloadAvatar/syncAvatars</code>、<code>ui/avatar.go</code>、<code>components/avatar.go</code></td>
+    </tr>
+    <tr>
+      <td>REQ-03</td>
+      <td>会话列表消息摘要</td>
+      <td>最新消息有文本（含 caption）时提取文本作为摘要；纯媒体时显示方括号类型，如
+          <code>[图片]</code>、<code>[视频]</code>、<code>[语音]</code>、<code>[文件]</code>、<code>[链接]</code> 等。</td>
+      <td class="done">已完成</td>
+      <td><code>domain.MessageKind</code>、<code>telegram/media.go</code>、<code>app.convert.messageSummary/mediaLabel</code>、<code>store</code> 持久化</td>
+    </tr>
+    <tr>
+      <td>REQ-04</td>
+      <td>第二栏列表改为整栏矩形</td>
+      <td>会话、联系人、设置第二栏的列表项不再使用圆角矩形和左右留白；
+          每一项直接占满栏目宽度，用分隔线切分，行与行之间无间隙。</td>
+      <td class="done">已完成</td>
+      <td><code>components/chatlist.go</code>、<code>contacts.go</code>、<code>settings.go</code></td>
+    </tr>
+    <tr>
+      <td>REQ-05</td>
+      <td>左侧栏个人头像与在线状态</td>
+      <td>最左侧导航栏顶部显示自己的头像（无头像时首字母占位）；移除底部“在线 / 连接中 / 离线”状态行。</td>
+      <td class="done">主分支已有；本分支补真实头像</td>
+      <td><code>components/navbar.go</code>、<code>ui/navBar</code></td>
+    </tr>
+    <tr>
+      <td>REQ-06</td>
+      <td>设置第二栏 iOS / iPadOS 风格</td>
+      <td>设置菜单按分组呈现，使用图标、标题、右侧箭头与分隔线；仍是整栏矩形行，不回到圆角卡片列表。
+          第三列内容采用系统设置式分组信息卡。</td>
+      <td class="done">已完成</td>
+      <td><code>components/settings.go</code></td>
+    </tr>
+    <tr>
+      <td>REQ-07</td>
+      <td>界面颜色自适应与对比度</td>
+      <td>自己消息的气泡使用主题 Accent / AccentHover 底与 AccentText 文字；incoming 气泡保持 Surface；
+          会话行、联系人行、设置行使用 Accent / AccentText / Surface / Text / TextMuted；
+          浅色、深色、选中、悬停状态下文字和图标均可辨识，不再硬编码浅蓝背景。</td>
+      <td class="done">已完成</td>
+      <td><code>components/chatlist.go</code>、<code>contacts.go</code>、<code>settings.go</code>、<code>bubble.go</code></td>
+    </tr>
+    <tr>
+      <td>REQ-08</td>
+      <td>手机号眼睛显示开关</td>
+      <td>设置-账号中的手机号默认隐藏（保留国家码/末四位）；右侧眼睛按钮点一下显示完整号码，再点隐藏。
+          用户名等非敏感信息正常显示。日志仍只记录脱敏手机号。</td>
+      <td class="done">已完成</td>
+      <td><code>view.Account.PhoneFull</code>、<code>app.loadSelfProfile</code>、<code>components/settings.go</code>、<code>ui/drafts.showPhone</code></td>
+    </tr>
+    <tr>
+      <td>REQ-09</td>
+      <td>重新设计应用图标</td>
+      <td>主题为蓝天碧海 + 白色帆船；构图干净、比例精致；兼容 macOS 26 Liquid Glass 与旧版 ICNS。</td>
+      <td class="done">采用主分支用户提供的位图帆船</td>
+      <td><code>assets/icon-1024.png</code>、<code>assets/AppIcon.icon</code>、<code>assets/icon.icns</code></td>
+    </tr>
+    <tr>
+      <td>REQ-10</td>
+      <td>消息气泡布局与尖角</td>
+      <td>自己发出的消息头像在气泡右侧，对方消息头像在左侧；气泡尖角朝外指向对应头像，
+          不落在气泡内部；自己消息靠右、对方消息靠左，窄窗口不溢出。</td>
+      <td class="done">主分支已有</td>
+      <td><code>components/message.go</code>、<code>bubble.go</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>2. 与旧分支的取舍</h2>
+<ul>
+  <li><strong>采用主分支：</strong>组件化目录、富媒体 <code>Kind + *MessageMedia</code> 数据模型、GUI/TUI 媒体卡片、
+      导航栏个人头像、气泡尖角与头像方位、用户提供的位图帆船图标。</li>
+  <li><strong>从旧分支重做：</strong>双向分页、真实头像下载与缓存、会话媒体摘要、整栏矩形列表、
+      iOS 风格设置页、手机号眼睛开关、主题自适应气泡色。</li>
+  <li><strong>不再保留：</strong>旧分支的粗粒度 <code>MediaType</code> 字段、把纯媒体消息 <code>Text</code>
+      替换成方括号文案的做法、旧分支自绘的矢量图标与对应 <code>Assets.car</code>。</li>
+</ul>
+
+<h2>3. 已知约束</h2>
+<ul>
+  <li>调试、截图与测试只能使用合成数据；不得读取、打印或转述真实用户消息、联系人和媒体内容。</li>
+  <li>手机号完整值只在 UI 本地显示开关中使用；日志、错误信息和提交说明仍保持脱敏。</li>
+  <li>头像下载与缓存目录放在应用数据目录下的 <code>avatars/</code>，不引入 cgo，不新增配置文件。</li>
+  <li>数据库迁移必须兼容旧库：启动时自动补 <code>messages.kind</code> 与 <code>messages.media_json</code> 列。</li>
+  <li>本轮不发布 Release；只做功能补齐与本地验证。</li>
+</ul>
+
+<h2>4. 验收与回归</h2>
+<ul>
+  <li>每项完成后运行 <code>gofmt</code>、<code>go build ./...</code>、<code>go test -count=1 ./...</code>。</li>
+  <li>本轮同时修复主分支遗留的 4 个像素级用例：气泡描边单点采样、媒体气泡宽度重复计算
+      padding、时间底边对齐容差。全量 <code>go test -count=1 ./...</code> 通过。</li>
+  <li>滚动加载用合成消息覆盖顶部、底部、空会话、不足一页和网络失败场景。</li>
+  <li>头像相关只使用合成图片与假账号验证，不接触真实会话资料。</li>
+</ul>
+
+<footer>White Sail · 文档 025 · 需求变化时同步更新此页</footer>
+</div>
+</body>
+</html>

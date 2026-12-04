@@ -106,10 +106,14 @@ func TestSchemaCreatesTablesAndIndexes(t *testing.T) {
 		}
 		found[name] = true
 	}
-	for _, name := range []string{"users", "chats", "messages", "state", "idx_chats_sort_key", "idx_messages_chat_date"} {
+	for _, name := range []string{"users", "chats", "state", "idx_chats_sort_key"} {
 		if !found[name] {
 			t.Errorf("缺少表或索引 %q", name)
 		}
+	}
+	// docs/026 AC-C4：主库不含任何消息历史。
+	if found["messages"] || found["idx_messages_chat_date"] {
+		t.Error("主库不应包含 messages 表或其索引")
 	}
 }
 
@@ -238,10 +242,10 @@ func TestChatsRoundTripAndOrdering(t *testing.T) {
 		t.Fatalf("新库应无会话，实际 %d 条", len(chats))
 	}
 
-	seed := []domain.Chat{
-		{ID: 1, Type: domain.ChatPrivate, Title: "Alice", UnreadCount: 2, SortKey: 100},
-		{ID: 2, Type: domain.ChatGroup, Title: "Group", Pinned: true, SortKey: 300},
-		{ID: 3, Type: domain.ChatChannel, Title: "News", Muted: true, SortKey: 200},
+	seed := []ChatRecord{
+		{ID: 1, Type: "private", Title: "Alice", UnreadCount: 2, SortKey: 100},
+		{ID: 2, Type: "group", Title: "Group", Pinned: true, SortKey: 300},
+		{ID: 3, Type: "channel", Title: "News", Muted: true, SortKey: 200},
 	}
 	if err := s.SaveChats(seed); err != nil {
 		t.Fatalf("保存会话失败: %v", err)
@@ -259,7 +263,7 @@ func TestChatsRoundTripAndOrdering(t *testing.T) {
 			t.Errorf("第 %d 个会话 ID = %d，期望 %d", i, chats[i].ID, wantID)
 		}
 	}
-	if chats[0].Type != domain.ChatGroup || !chats[0].Pinned {
+	if chats[0].Type != "group" || !chats[0].Pinned {
 		t.Errorf("会话字段往返丢失: %+v", chats[0])
 	}
 	if !chats[1].Muted {
@@ -267,9 +271,9 @@ func TestChatsRoundTripAndOrdering(t *testing.T) {
 	}
 
 	// upsert：同一 id 更新字段，不应新增行。
-	updated := domain.Chat{ID: 1, Type: domain.ChatPrivate, Title: "Alice Renamed",
+	updated := ChatRecord{ID: 1, Type: "private", Title: "Alice Renamed",
 		LastMessageID: 42, UnreadCount: 0, Pinned: true, SortKey: 400}
-	if err := s.SaveChats([]domain.Chat{updated}); err != nil {
+	if err := s.SaveChats([]ChatRecord{updated}); err != nil {
 		t.Fatalf("更新会话失败: %v", err)
 	}
 	chats, err = s.Chats()
@@ -281,76 +285,5 @@ func TestChatsRoundTripAndOrdering(t *testing.T) {
 	}
 	if chats[0] != updated {
 		t.Fatalf("upsert 结果不符: got %+v, want %+v", chats[0], updated)
-	}
-}
-
-func TestMessagesPaginationAndUpsert(t *testing.T) {
-	s, _ := openTestStore(t)
-	defer s.Close()
-
-	seed := []domain.Message{
-		{ID: 1, ChatID: 10, SenderID: 2, Text: "oldest", Date: 100, Status: domain.MessageRead},
-		{ID: 2, ChatID: 10, SenderID: 2, Text: "middle", Date: 200, Status: domain.MessageSent},
-		{ID: 3, ChatID: 10, SenderID: 1, Text: "newest", Date: 300, Outgoing: true, Status: domain.MessageSent},
-		{ID: 4, ChatID: 20, SenderID: 2, Text: "other chat", Date: 400, Status: domain.MessageSending},
-	}
-	if err := s.SaveMessages(seed); err != nil {
-		t.Fatalf("保存消息失败: %v", err)
-	}
-
-	// before=0 取最新一页，按时间升序返回。
-	page, err := s.Messages(10, 0, 2)
-	if err != nil {
-		t.Fatalf("读取最新消息失败: %v", err)
-	}
-	if len(page) != 2 || page[0].ID != 2 || page[1].ID != 3 {
-		t.Fatalf("最新一页不符: %+v", page)
-	}
-	if !page[1].Outgoing || page[1].Status != domain.MessageSent || page[1].SenderID != 1 {
-		t.Errorf("消息字段往返丢失: %+v", page[1])
-	}
-
-	// before=300 只取更早的消息。
-	older, err := s.Messages(10, 300, 10)
-	if err != nil {
-		t.Fatalf("按游标读取消息失败: %v", err)
-	}
-	if len(older) != 2 || older[0].ID != 1 || older[1].ID != 2 {
-		t.Fatalf("游标分页结果不符: %+v", older)
-	}
-
-	// 会话隔离。
-	other, err := s.Messages(20, 0, 10)
-	if err != nil {
-		t.Fatalf("读取其他会话消息失败: %v", err)
-	}
-	if len(other) != 1 || other[0].Text != "other chat" {
-		t.Fatalf("会话隔离失败: %+v", other)
-	}
-
-	// limit <= 0 使用默认页大小。
-	all, err := s.Messages(10, 0, 0)
-	if err != nil {
-		t.Fatalf("默认页大小读取失败: %v", err)
-	}
-	if len(all) != 3 {
-		t.Fatalf("默认页大小应返回全部 3 条，实际 %d", len(all))
-	}
-
-	// upsert：相同 (chat_id, id) 更新内容，不新增行。
-	replacement := domain.Message{ID: 2, ChatID: 10, SenderID: 9, Text: "edited", Date: 250,
-		Outgoing: true, Status: domain.MessageFailed}
-	if err := s.SaveMessages([]domain.Message{replacement}); err != nil {
-		t.Fatalf("更新消息失败: %v", err)
-	}
-	all, err = s.Messages(10, 0, 0)
-	if err != nil {
-		t.Fatalf("更新后读取消息失败: %v", err)
-	}
-	if len(all) != 3 {
-		t.Fatalf("upsert 后消息数应为 3，实际 %d", len(all))
-	}
-	if all[1] != replacement {
-		t.Fatalf("upsert 结果不符: got %+v, want %+v", all[1], replacement)
 	}
 }

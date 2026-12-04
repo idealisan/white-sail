@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>027 - 领域行为收拢方案（路径 3）</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa;
+          --warn:#9a6700; --warn-bg:#fff8c5; --ok:#1a7f37; --ok-bg:#dafbe1; --bad:#cf222e; --bad-bg:#ffebe9;
+          --blue:#0969da; --blue-bg:#ddf4ff; --purple:#8250df; --purple-bg:#f3e8ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 1rem 5rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+         font-size:15px; line-height:1.72; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:1060px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .35rem; font-size:1.85rem; }
+  header.doc-head .sub { color:var(--muted); font-size:.95rem; }
+  h2 { margin-top:2.4rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.32rem; }
+  h3 { margin-top:1.7rem; font-size:1.08rem; }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code,pre { font-family:"SF Mono",Consolas,"Courier New",monospace; }
+  code { font-size:.85em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.08em .35em; }
+  pre { background:var(--code-bg); border:1px solid var(--border); border-radius:6px; padding:.9rem 1rem; overflow:auto; font-size:.83rem; line-height:1.55; }
+  pre code { background:none; border:none; padding:0; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.86rem; }
+  th,td { border:1px solid var(--border); padding:.45rem .6rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .ok { border-left:4px solid var(--ok); background:var(--ok-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .bad { border-left:4px solid var(--bad); background:var(--bad-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .info { border-left:4px solid var(--blue); background:var(--blue-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .mono-small { font-size:.82rem; color:var(--muted); }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>027 — 领域行为收拢方案（路径 3）</h1>
+  <div class="sub">不新建模型与 struct；每个 gotd 模型一个文件，所有函数集中在该文件里；domain 直接依赖 gotd</div>
+</header>
+
+<table>
+  <tr><th style="width:130px">文档编号</th><td>027</td></tr>
+  <tr><th>状态</th><td>方案设计，待评审</td></tr>
+  <tr><th>日期</th><td>2026-12-04</td></tr>
+  <tr><th>前置</th><td>026 缓存方案暂停（保留待议）；本页只解决「行为散落、架构混乱」</td></tr>
+  <tr><th>约束来源</th><td>AGENTS.md：<code>ui</code> / <code>view</code> 不得泄漏 gotd 类型；<code>domain</code> 不在此限制内</td></tr>
+</table>
+
+<h2>1. 背景与问题</h2>
+<p>当前所有「如何展示一个对象」的逻辑散落在多处：</p>
+<table>
+  <thead><tr><th style="width:30%">规则</th><th>现在写在哪</th><th>问题</th></tr></thead>
+  <tbody>
+    <tr><td>消息摘要（<code>[图片]</code> / 文本压缩）</td><td><code>app/convert.go</code></td><td>测试 fixture 可手填摘要，与消息数据不一致</td></tr>
+    <tr><td>时间标签 / 日期分隔</td><td><code>app/convert.go</code></td><td>规则分散，无法单测</td></tr>
+    <tr><td>发送者名称</td><td><code>app/convert.go</code> 的 <code>chatTitle</code></td><td>群聊里用群名当发送者 → 头像和昵称都不对</td></tr>
+    <tr><td>首字母 / 头像色</td><td><code>app/convert.go</code> + <code>ui/mainwindow.go</code></td><td>两处各写一份</td></tr>
+    <tr><td>媒体标签</td><td><code>app/convert.go</code> + <code>ui/components/media.go</code></td><td>两处各写一份</td></tr>
+    <tr><td>手机号脱敏</td><td><code>app/convert.go</code></td><td>日志与 UI 共用一处是对的，但位置不在领域</td></tr>
+  </tbody>
+</table>
+<p>结果是「一条消息长什么样」没有唯一的定义来源，谁都能在别处再拼一遍。</p>
+
+<h2>2. 方案：函数集中到模型文件</h2>
+
+<h3>2.1 原则</h3>
+<ul>
+  <li><b>不新建任何 struct</b>：直接使用 gotd 的 <code>*tg.Message</code>、<code>*tg.User</code>、<code>tg.ChatClass</code> 等</li>
+  <li><b>一个模型一个文件</b>：<code>message.go</code> 放所有与消息有关的函数</li>
+  <li><b>函数名不带类型前缀</b>：<code>Summary(m)</code> 而非 <code>MessageSummary(m)</code></li>
+  <li><b>其他包只能调用，不得再写同名逻辑</b></li>
+  <li><code>internal/domain</code> 直接 <code>import "github.com/gotd/td/tg"</code></li>
+</ul>
+
+<div class="info">
+  <strong>为什么用函数而不是方法：</strong>Go 不允许给其他包的类型定义方法。
+  函数接收 <code>*tg.Message</code> 同样能访问全部字段与 <code>GetXxx()</code>，效果一致，且零转换成本。
+</div>
+
+<h3>2.2 当前登录账号：直接用 <code>tg.User</code></h3>
+<p>Telegram 的 <code>tg.User</code> 自带 <code>Self</code> 标记（<code>GetSelf()</code>），当前登录者就是 <code>self=true</code> 的那个 user。
+因此<b>不需要 Account 结构</b>，设置页、头像、脱敏全部基于 <code>*tg.User</code>：</p>
+<pre><code>// 判断当前登录者
+func IsSelf(u *tg.User) bool { return u.GetSelf() }
+
+// 手机号脱敏
+func MaskedPhone(u *tg.User) string</code></pre>
+<p class="mono-small">完整手机号来自 <code>u.Phone</code>，仅用于设置页开关，日志仍只打脱敏值。</p>
+
+<h3>2.3 目录结构</h3>
+<pre><code>internal/domain/
+├── message.go     ← 消息相关的全部函数
+├── chat.go        ← 会话（Chat / Channel）相关的全部函数
+├── user.go        ← 用户相关的全部函数（含 Self 判断、脱敏）
+├── media.go       ← 媒体相关的全部函数
+└── settings.go    ← 设置的校验与派生值</code></pre>
+<p class="mono-small">全部基于 gotd 类型，无任何本地数据 struct。</p>
+
+<h2>3. 各文件内容</h2>
+
+<h3>3.1 message.go</h3>
+<pre><code>// 所有函数均以 *tg.Message 为输入，不做任何结构复制。
+
+// Summary 生成会话列表摘要：有文本压缩空白，纯媒体走 Label。
+func Summary(m *tg.Message) string
+
+// Label 返回 "[图片]" / "[语音]" 等；纯文本返回 ""。
+func Label(m *tg.Message) string
+
+// TimeLabel 返回 "15:04"。
+func TimeLabel(m *tg.Message, loc *time.Location) string
+
+// ChatTimeLabel 返回 "15:04" / "昨天" / "01-02" / "2026-01-02"。
+func ChatTimeLabel(m *tg.Message, now time.Time, loc *time.Location) string
+
+// DateKey 返回 "2026-12-04"，用于日期分隔行。
+func DateKey(m *tg.Message, loc *time.Location) string
+
+// SenderName 解析发送者名称：FromID 是用户时查 users；查不到回退空串。
+func SenderName(m *tg.Message, users map[int64]*tg.User) string
+
+// SenderID 返回 FromID 中的用户 ID；非用户（匿名管理员）返回 0。
+func SenderID(m *tg.Message) int64
+
+// Before 是排序谓词：(Date, ID) 字典序。
+func Before(a, b *tg.Message) bool
+
+// IsEdited / IsReply / IsForwarded / IsPost 等布尔判断。
+func IsEdited(m *tg.Message) bool
+func IsReply(m *tg.Message) bool
+func IsForwarded(m *tg.Message) bool</code></pre>
+
+<h3>3.2 chat.go</h3>
+<pre><code>// 会话在 Telegram 侧有两种类型：tg.Chat（基础群）与 tg.Channel（超级群 / 频道）。
+
+// Title 取会话标题。
+func Title(chat tg.ChatClass) string
+
+// IsChannel 判断是否广播频道（Broadcast 且非 Megagroup）。
+func IsChannel(chat tg.ChatClass) bool
+
+// IsGroup 判断是否群（基础群或超级群）。
+func IsGroup(chat tg.ChatClass) bool
+
+// CanPost 判断当前用户能否发消息。
+func CanPost(chat tg.ChatClass) bool
+
+// ChatSummary 委托 Summary 于最后一条消息；无消息返回 ""。
+func ChatSummary(last *tg.Message) string</code></pre>
+
+<h3>3.3 user.go</h3>
+<pre><code>// DisplayName 返回「名 姓」，都为空时回退 @username。
+func DisplayName(u *tg.User) string
+
+// Initial 返回显示名的首个字符，用于头像占位。
+func Initial(u *tg.User) string
+
+// Handle 返回 "@username"；无用户名返回 ""。
+func Handle(u *tg.User) string
+
+// AvatarColor 按 ID 做确定性哈希，返回 0xRRGGBB。
+func AvatarColor(u *tg.User) uint32
+
+// IsSelf 判断是否当前登录账号（tg.User.Self）。
+func IsSelf(u *tg.User) bool
+
+// MaskedPhone 返回 "+86 **** **** 1234"；无号码返回 ""。
+func MaskedPhone(u *tg.User) string</code></pre>
+
+<h3>3.4 media.go</h3>
+<pre><code>// Kind 把 tg.MessageMediaClass 归类为本地枚举。
+func Kind(media tg.MessageMediaClass) MediaType
+
+// MediaLabel 返回中文标签："图片" / "语音" / "视频" ...
+func MediaLabel(media tg.MessageMediaClass) string
+
+// AspectRatio 返回宽高比；未知返回 0。
+func AspectRatio(media tg.MessageMediaClass) float32
+
+// ThumbHint 返回 "320×240" 之类的尺寸提示；未知返回 ""。
+func ThumbHint(media tg.MessageMediaClass) string</code></pre>
+
+<h3>3.5 settings.go</h3>
+<pre><code>// Settings 仍是现有的本地 struct（来自 main 分支），
+// 这里只把散在 app 里的派生逻辑收拢过来。
+
+// SelectedProxy 返回当前选中的代理。
+func SelectedProxy(s Settings) (ProxyEntry, bool)
+
+// Validate 校验 API 凭据与代理配置。
+func Validate(s Settings) error</code></pre>
+
+<h2>4. 调用方改造</h2>
+<table>
+  <thead><tr><th style="width:32%">现有代码</th><th>改为调用</th></tr></thead>
+  <tbody>
+    <tr><td><code>app/convert.go: messageSummary</code></td><td><code>domain.Summary</code></td></tr>
+    <tr><td><code>app/convert.go: mediaLabel</code></td><td><code>domain.MediaLabel</code></td></tr>
+    <tr><td><code>app/convert.go: timeLabel / chatTimeLabel / dateLabel</code></td><td><code>domain.TimeLabel</code> / <code>ChatTimeLabel</code> / <code>DateKey</code></td></tr>
+    <tr><td><code>app/convert.go: initial / avatarColor</code></td><td><code>domain.Initial</code> / <code>domain.AvatarColor</code></td></tr>
+    <tr><td><code>app/convert.go: maskPhone</code></td><td><code>domain.MaskedPhone</code></td></tr>
+    <tr><td><code>app/convert.go: selectedProxy</code></td><td><code>domain.SelectedProxy</code></td></tr>
+    <tr><td><code>app/convert.go: chatTitle</code>（群聊当发送者）</td><td><code>domain.SenderName</code></td></tr>
+    <tr><td><code>app/chats.go: sort.SliceStable</code></td><td><code>domain.Before</code></td></tr>
+    <tr><td><code>ui/components/media.go: mediaKindLabel</code></td><td>删除，UI 只读 <code>view.MessageRow.KindLabel</code></td></tr>
+    <tr><td><code>ui/mainwindow.go: accountInitial</code></td><td><code>domain.Initial</code></td></tr>
+    <tr><td>设置页当前账号</td><td>用 <code>*tg.User</code>（<code>IsSelf</code> 判定）+ <code>MaskedPhone</code></td></tr>
+  </tbody>
+</table>
+
+<h2>5. 禁止事项（评审检查项）</h2>
+<ul>
+  <li>其他包不得再定义 <code>summary</code> / <code>timeLabel</code> / <code>mediaLabel</code> / <code>initial</code> / <code>maskPhone</code> 等函数</li>
+  <li>UI 组件不得硬编码 <code>[图片]</code>、<code>语音</code> 等文案</li>
+  <li>不得在 <code>domain</code> 外再实现「发送者名称」逻辑</li>
+  <li>不得新建复制 gotd 字段的 struct</li>
+</ul>
+
+<h2>6. 与 UI 的隔离边界</h2>
+<p><code>domain</code> 依赖 <code>tg</code> 是允许的；关键在于 <b>UI 与 view 不依赖 gotd</b>：</p>
+<pre><code>internal/telegram → tg
+internal/domain   → tg          ✅ 允许
+internal/app      → domain + tg ✅ 允许（做投影）
+internal/view     → 只认自有类型 ✅
+internal/ui, tui  → 只认 view   ✅</code></pre>
+<p>CI 增加断言：<code>go list -deps ./internal/ui</code> 与 <code>./internal/view</code> 中不得出现 <code>gotd/td</code>。</p>
+
+<h2>7. 分期</h2>
+<table>
+  <thead><tr><th style="width:8%">阶段</th><th style="width:32%">内容</th><th>验收</th></tr></thead>
+  <tbody>
+    <tr><td>P1</td><td><code>message.go</code>：摘要、标签、时间、日期、排序、发送者名称 + 表驱动单测</td><td>全部单测通过；app 改调</td></tr>
+    <tr><td>P2</td><td><code>media.go</code> + <code>user.go</code>：媒体归类与标签、显示名与首字母、Self 判定、脱敏</td><td>UI 内联文案删除</td></tr>
+    <tr><td>P3</td><td><code>chat.go</code>：标题、群 / 频道判断、能否发言、摘要</td><td>会话列表行为不变</td></tr>
+    <tr><td>P4</td><td><code>settings.go</code>：代理选择、校验</td><td>日志脱敏测试通过</td></tr>
+    <tr><td>P5</td><td>清理 <code>app/convert.go</code> 中的重复实现；CI 加 UI 不依赖 gotd 断言</td><td>grep 检查无重复</td></tr>
+  </tbody>
+</table>
+
+<h2>8. 验收标准</h2>
+<table>
+  <thead><tr><th style="width:8%">编号</th><th>标准</th><th style="width:32%">验证</th></tr></thead>
+  <tbody>
+    <tr><td>AC-A1</td><td>每个模型一个文件，函数与模型同文件</td><td>目录结构检查</td></tr>
+    <tr><td>AC-A2</td><td>不新建任何数据 struct</td><td>代码评审</td></tr>
+    <tr><td>AC-A3</td><td><code>[图片]</code> 等文案只在 <code>domain</code> 出现</td><td><code>grep -rn "\[图片\]" internal</code></td></tr>
+    <tr><td>AC-A4</td><td>群聊消息显示发送者昵称</td><td>合成截图 + 单测</td></tr>
+    <tr><td>AC-A5</td><td>UI / view 不依赖 gotd</td><td><code>go list -deps</code> 断言</td></tr>
+    <tr><td>AC-A6</td><td>当前账号用 <code>tg.User.Self</code> 判定，不新建 Account</td><td>代码中无 Account 类型</td></tr>
+    <tr><td>AC-A7</td><td>全量 <code>go test -count=1 ./...</code> 通过</td><td>CI</td></tr>
+  </tbody>
+</table>
+
+<h2>9. 待确认</h2>
+<ol>
+  <li>P1~P5 分批提交还是一次做完？</li>
+</ol>
+
+<footer>White Sail · 文档 027 · 变更时同步更新本页</footer>
+</div>
+</body>
+</html>

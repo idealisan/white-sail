@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"math"
 	"testing"
 
 	"github.com/gotd/td/tg"
@@ -8,9 +9,9 @@ import (
 	"github.com/idealisan/white-sail/internal/domain"
 )
 
-// 以下用例全部使用合成的 tg.Message，不涉及任何真实会话数据（018-B）。
+// 以下用例全部使用合成的 tg 对象，不涉及任何真实会话数据。
 
-func baseTGMessage(media tg.MessageMediaClass) *tg.Message {
+func tgMessageWithMedia(media tg.MessageMediaClass) *tg.Message {
 	return &tg.Message{
 		ID:      101,
 		PeerID:  &tg.PeerUser{UserID: 7},
@@ -21,29 +22,23 @@ func baseTGMessage(media tg.MessageMediaClass) *tg.Message {
 	}
 }
 
-func TestMessageFromTGPlainText(t *testing.T) {
+func TestDomainKindPlainText(t *testing.T) {
 	for _, media := range []tg.MessageMediaClass{nil, &tg.MessageMediaEmpty{}} {
-		got, ok := messageFromTG(baseTGMessage(media))
-		if !ok {
-			t.Fatalf("普通消息应展示: media=%T", media)
+		if got := domain.Kind(media); got != "text" {
+			t.Fatalf("无媒体应为 text: %T -> %q", media, got)
 		}
-		if got.Kind != domain.MessageKindText || got.Media != nil {
-			t.Fatalf("无媒体应为纯文本: kind=%q media=%+v", got.Kind, got.Media)
+		msg := tgMessageWithMedia(media)
+		if got := domain.Label(msg); got != "" {
+			t.Fatalf("纯文本 Label 应为空: %q", got)
 		}
-		if got.Text != "caption 文本" {
-			t.Fatalf("Text 应为消息正文: %q", got.Text)
+		if got := domain.Summary(msg); got != "caption 文本" {
+			t.Fatalf("Summary 应为消息正文: %q", got)
 		}
 	}
 }
 
-func TestMessageFromTGServiceMessage(t *testing.T) {
-	if _, ok := messageFromTG(&tg.MessageService{ID: 1}); ok {
-		t.Fatal("service message 仍应返回 false 不展示")
-	}
-}
-
-func TestMessageFromTGPhoto(t *testing.T) {
-	msg := baseTGMessage(&tg.MessageMediaPhoto{
+func TestDomainLabelPhoto(t *testing.T) {
+	media := &tg.MessageMediaPhoto{
 		Photo: &tg.Photo{
 			ID: 1,
 			Sizes: []tg.PhotoSizeClass{
@@ -53,40 +48,46 @@ func TestMessageFromTGPhoto(t *testing.T) {
 				&tg.PhotoStrippedSize{Type: "i", Bytes: []byte{1, 2, 3}},
 			},
 		},
-	})
-	got, ok := messageFromTG(msg)
-	if !ok {
-		t.Fatal("photo 消息应展示")
 	}
-	if got.Kind != domain.MessageKindPhoto {
-		t.Fatalf("kind=%q, want photo", got.Kind)
+	if got := domain.Kind(media); got != "photo" {
+		t.Fatalf("kind=%q, want photo", got)
 	}
-	if got.Media == nil {
-		t.Fatal("photo 应有 Media")
+	if got := domain.Label(tgMessageWithMedia(media)); got != "[图片]" {
+		t.Fatalf("Label=%q, want [图片]", got)
 	}
-	if got.Media.Width != 1280 || got.Media.Height != 720 {
-		t.Fatalf("应选面积最大的尺寸: %dx%d", got.Media.Width, got.Media.Height)
+	if got := domain.ThumbHint(media); got != "1280×720" {
+		t.Fatalf("应选面积最大的尺寸: %q", got)
 	}
-	if got.Media.ThumbHint != "1280×720" {
-		t.Fatalf("ThumbHint=%q, want 1280×720", got.Media.ThumbHint)
+	if got := domain.AspectRatio(media); math.Abs(float64(got)-1280.0/720.0) > 0.001 {
+		t.Fatalf("AspectRatio=%v", got)
 	}
-	if got.Text != "caption 文本" {
-		t.Fatalf("caption 应进 Text: %q", got.Text)
+	// 有 caption 时 Summary 走正文。
+	if got := domain.Summary(tgMessageWithMedia(media)); got != "caption 文本" {
+		t.Fatalf("有正文时 Summary 应为正文: %q", got)
 	}
-}
-
-func TestMessageFromTGPhotoEmpty(t *testing.T) {
-	got, ok := messageFromTG(baseTGMessage(&tg.MessageMediaPhoto{Photo: &tg.PhotoEmpty{}}))
-	if !ok || got.Kind != domain.MessageKindPhoto || got.Media == nil {
-		t.Fatalf("PhotoEmpty 也应为 photo: kind=%q media=%v ok=%v", got.Kind, got.Media, ok)
-	}
-	if got.Media.Width != 0 || got.Media.Height != 0 || got.Media.ThumbHint != "" {
-		t.Fatalf("无尺寸时应为零值: %+v", got.Media)
+	// 无正文时 Summary 回退到媒体标签。
+	msg := tgMessageWithMedia(media)
+	msg.Message = ""
+	if got := domain.Summary(msg); got != "[图片]" {
+		t.Fatalf("纯媒体 Summary 应为媒体标签: %q", got)
 	}
 }
 
-func TestMessageFromTGAudioVoice(t *testing.T) {
-	msg := baseTGMessage(&tg.MessageMediaDocument{
+func TestDomainThumbHintPhotoEmpty(t *testing.T) {
+	media := &tg.MessageMediaPhoto{Photo: &tg.PhotoEmpty{}}
+	if got := domain.Kind(media); got != "photo" {
+		t.Fatalf("PhotoEmpty 也应为 photo: %q", got)
+	}
+	if got := domain.ThumbHint(media); got != "" {
+		t.Fatalf("无尺寸时 ThumbHint 应为空: %q", got)
+	}
+	if got := domain.AspectRatio(media); got != 0 {
+		t.Fatalf("无尺寸时 AspectRatio 应为 0: %v", got)
+	}
+}
+
+func TestDomainKindAudioVoice(t *testing.T) {
+	media := &tg.MessageMediaDocument{
 		Voice: true,
 		Document: &tg.Document{
 			ID:         2,
@@ -94,18 +95,17 @@ func TestMessageFromTGAudioVoice(t *testing.T) {
 			Size:       12345,
 			Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeAudio{Voice: true, Duration: 7}},
 		},
-	})
-	got, _ := messageFromTG(msg)
-	if got.Kind != domain.MessageKindAudio {
-		t.Fatalf("voice 应为 audio: %q", got.Kind)
 	}
-	if got.Media.DurationSec != 7 || got.Media.MimeType != "audio/ogg" || got.Media.SizeBytes != 12345 {
-		t.Fatalf("audio 元数据错误: %+v", got.Media)
+	if got := domain.Kind(media); got != "voice" {
+		t.Fatalf("voice 应为 voice: %q", got)
+	}
+	if got := domain.Label(tgMessageWithMedia(media)); got != "[语音]" {
+		t.Fatalf("Label=%q, want [语音]", got)
 	}
 }
 
-func TestMessageFromTGAudioMusic(t *testing.T) {
-	msg := baseTGMessage(&tg.MessageMediaDocument{
+func TestDomainKindAudioMusic(t *testing.T) {
+	media := &tg.MessageMediaDocument{
 		Document: &tg.Document{
 			ID:       3,
 			MimeType: "audio/mpeg",
@@ -115,33 +115,28 @@ func TestMessageFromTGAudioMusic(t *testing.T) {
 				&tg.DocumentAttributeFilename{FileName: "song.mp3"},
 			},
 		},
-	})
-	got, _ := messageFromTG(msg)
-	if got.Kind != domain.MessageKindAudio {
-		t.Fatalf("音乐应为 audio: %q", got.Kind)
 	}
-	if got.Media.DurationSec != 183 || got.Media.FileName != "song.mp3" {
-		t.Fatalf("audio 元数据错误: %+v", got.Media)
+	if got := domain.Kind(media); got != "audio" {
+		t.Fatalf("音乐应为 audio: %q", got)
+	}
+	if got := domain.Label(tgMessageWithMedia(media)); got != "[音频]" {
+		t.Fatalf("Label=%q, want [音频]", got)
 	}
 }
 
-func TestMessageFromTGMediaLevelVoiceFlag(t *testing.T) {
-	// 媒体级 Voice 标志（无 audio 属性）也算 audio（018-B）。
-	msg := baseTGMessage(&tg.MessageMediaDocument{
+func TestDomainKindMediaLevelVoiceFlag(t *testing.T) {
+	// 媒体级 Voice 标志（无 audio 属性）也算语音。
+	media := &tg.MessageMediaDocument{
 		Voice:    true,
 		Document: &tg.Document{ID: 4, MimeType: "audio/ogg", Size: 10, Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeFilename{FileName: "v.ogg"}}},
-	})
-	got, _ := messageFromTG(msg)
-	if got.Kind != domain.MessageKindAudio {
-		t.Fatalf("媒体级 Voice 应为 audio: %q", got.Kind)
 	}
-	if got.Media.FileName != "v.ogg" {
-		t.Fatalf("FileName 应保留: %+v", got.Media)
+	if got := domain.Kind(media); got != "voice" {
+		t.Fatalf("媒体级 Voice 应为 voice: %q", got)
 	}
 }
 
-func TestMessageFromTGVideo(t *testing.T) {
-	msg := baseTGMessage(&tg.MessageMediaDocument{
+func TestDomainKindVideo(t *testing.T) {
+	media := &tg.MessageMediaDocument{
 		Video: true,
 		Document: &tg.Document{
 			ID:       5,
@@ -152,21 +147,52 @@ func TestMessageFromTGVideo(t *testing.T) {
 				&tg.DocumentAttributeFilename{FileName: "clip.mp4"},
 			},
 		},
-	})
-	got, _ := messageFromTG(msg)
-	if got.Kind != domain.MessageKindVideo {
-		t.Fatalf("应为 video: %q", got.Kind)
 	}
-	if got.Media.DurationSec != 12 || got.Media.Width != 640 || got.Media.Height != 480 {
-		t.Fatalf("video 元数据错误: %+v", got.Media)
+	if got := domain.Kind(media); got != "video" {
+		t.Fatalf("应为 video: %q", got)
 	}
-	if got.Media.FileName != "clip.mp4" || got.Media.MimeType != "video/mp4" || got.Media.SizeBytes != 2048 {
-		t.Fatalf("video 文件元数据错误: %+v", got.Media)
+	if got := domain.Label(tgMessageWithMedia(media)); got != "[视频]" {
+		t.Fatalf("Label=%q, want [视频]", got)
+	}
+	if got := domain.ThumbHint(media); got != "640×480" {
+		t.Fatalf("ThumbHint=%q, want 640×480", got)
 	}
 }
 
-func TestMessageFromTGFile(t *testing.T) {
-	msg := baseTGMessage(&tg.MessageMediaDocument{
+func TestDomainKindVideoNote(t *testing.T) {
+	media := &tg.MessageMediaDocument{
+		Document: &tg.Document{
+			ID:         9,
+			MimeType:   "video/mp4",
+			Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeVideo{RoundMessage: true, W: 240, H: 240}},
+		},
+	}
+	if got := domain.Kind(media); got != "video_note" {
+		t.Fatalf("应为 video_note: %q", got)
+	}
+	if got := domain.Label(tgMessageWithMedia(media)); got != "[视频消息]" {
+		t.Fatalf("Label=%q, want [视频消息]", got)
+	}
+}
+
+func TestDomainKindGIF(t *testing.T) {
+	media := &tg.MessageMediaDocument{
+		Document: &tg.Document{
+			ID:         10,
+			MimeType:   "image/gif",
+			Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeAnimated{}},
+		},
+	}
+	if got := domain.Kind(media); got != "gif" {
+		t.Fatalf("应为 gif: %q", got)
+	}
+	if got := domain.Label(tgMessageWithMedia(media)); got != "[动图]" {
+		t.Fatalf("Label=%q, want [动图]", got)
+	}
+}
+
+func TestDomainKindFile(t *testing.T) {
+	media := &tg.MessageMediaDocument{
 		Document: &tg.Document{
 			ID:       6,
 			MimeType: "application/pdf",
@@ -175,56 +201,53 @@ func TestMessageFromTGFile(t *testing.T) {
 				&tg.DocumentAttributeFilename{FileName: "doc.pdf"},
 			},
 		},
-	})
-	got, _ := messageFromTG(msg)
-	if got.Kind != domain.MessageKindFile {
-		t.Fatalf("应为 file: %q", got.Kind)
 	}
-	if got.Media.FileName != "doc.pdf" || got.Media.MimeType != "application/pdf" || got.Media.SizeBytes != 4096 {
-		t.Fatalf("file 元数据错误: %+v", got.Media)
+	if got := domain.Kind(media); got != "file" {
+		t.Fatalf("应为 file: %q", got)
+	}
+	if got := domain.Label(tgMessageWithMedia(media)); got != "[文件]" {
+		t.Fatalf("Label=%q, want [文件]", got)
 	}
 }
 
-func TestMessageFromTGFileNoAttributes(t *testing.T) {
-	msg := baseTGMessage(&tg.MessageMediaDocument{
+func TestDomainKindFileNoAttributes(t *testing.T) {
+	media := &tg.MessageMediaDocument{
 		Document: &tg.Document{ID: 7, MimeType: "application/zip", Size: 1},
-	})
-	got, _ := messageFromTG(msg)
-	if got.Kind != domain.MessageKindFile || got.Media == nil {
-		t.Fatalf("无属性也应为 file: kind=%q media=%v", got.Kind, got.Media)
 	}
-	if got.Media.FileName != "" {
-		t.Fatalf("无 filename 属性时 FileName 应为空: %+v", got.Media)
+	if got := domain.Kind(media); got != "file" {
+		t.Fatalf("无属性也应为 file: %q", got)
 	}
 }
 
-func TestMessageFromTGSticker(t *testing.T) {
-	msg := baseTGMessage(&tg.MessageMediaDocument{
+func TestDomainKindSticker(t *testing.T) {
+	media := &tg.MessageMediaDocument{
 		Document: &tg.Document{
 			ID:         8,
 			MimeType:   "image/webp",
 			Size:       64,
 			Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeSticker{Alt: "🐳"}},
 		},
-	})
-	got, _ := messageFromTG(msg)
-	if got.Kind != domain.MessageKindOther {
-		t.Fatalf("贴纸应为 other: %q", got.Kind)
 	}
-	if got.Media == nil || got.Media.MimeType != "image/webp" {
-		t.Fatalf("贴纸仍应带 document 元数据: %+v", got.Media)
+	if got := domain.Kind(media); got != "sticker" {
+		t.Fatalf("贴纸应为 sticker: %q", got)
 	}
-}
-
-func TestMessageFromTGDocumentEmpty(t *testing.T) {
-	got, _ := messageFromTG(baseTGMessage(&tg.MessageMediaDocument{Document: &tg.DocumentEmpty{}}))
-	if got.Kind != domain.MessageKindOther || got.Media == nil {
-		t.Fatalf("DocumentEmpty 应兜底为 other: kind=%q", got.Kind)
+	if got := domain.Label(tgMessageWithMedia(media)); got != "[贴纸]" {
+		t.Fatalf("Label=%q, want [贴纸]", got)
 	}
 }
 
-func TestMessageFromTGWebPage(t *testing.T) {
-	msg := baseTGMessage(&tg.MessageMediaWebPage{
+func TestDomainKindDocumentEmpty(t *testing.T) {
+	media := &tg.MessageMediaDocument{Document: &tg.DocumentEmpty{}}
+	if got := domain.Kind(media); got != "other" {
+		t.Fatalf("DocumentEmpty 应兜底为 other: %q", got)
+	}
+	if got := domain.Label(tgMessageWithMedia(media)); got != "[附件]" {
+		t.Fatalf("Label=%q, want [附件]", got)
+	}
+}
+
+func TestDomainKindWebPage(t *testing.T) {
+	media := &tg.MessageMediaWebPage{
 		Webpage: &tg.WebPage{
 			ID:          1,
 			URL:         "https://example.com/article",
@@ -232,49 +255,44 @@ func TestMessageFromTGWebPage(t *testing.T) {
 			Title:       "示例标题",
 			Description: "很长的描述……（保持原文，截断由渲染层负责）",
 		},
-	})
-	got, _ := messageFromTG(msg)
-	if got.Kind != domain.MessageKindLink {
-		t.Fatalf("webpage 应为 link: %q", got.Kind)
 	}
-	if got.Media == nil {
-		t.Fatal("link 应有 Media")
+	if got := domain.Kind(media); got != "link" {
+		t.Fatalf("webpage 应为 link: %q", got)
 	}
-	if got.Media.URL != "https://example.com/article" || got.Media.Title != "示例标题" {
-		t.Fatalf("link 元数据错误: %+v", got.Media)
-	}
-	if got.Media.Description != "很长的描述……（保持原文，截断由渲染层负责）" {
-		t.Fatalf("Description 应保持原文: %q", got.Media.Description)
-	}
-	if got.Text != "caption 文本" {
-		t.Fatalf("caption 应进 Text: %q", got.Text)
+	if got := domain.Label(tgMessageWithMedia(media)); got != "[链接]" {
+		t.Fatalf("Label=%q, want [链接]", got)
 	}
 }
 
-func TestMessageFromTGWebPageEmpty(t *testing.T) {
-	got, _ := messageFromTG(baseTGMessage(&tg.MessageMediaWebPage{Webpage: &tg.WebPageEmpty{}}))
-	if got.Kind != domain.MessageKindLink || got.Media == nil {
-		t.Fatalf("WebPageEmpty 仍为 link（字段为空）: kind=%q", got.Kind)
-	}
-	if got.Media.URL != "" || got.Media.Title != "" {
-		t.Fatalf("WebPageEmpty 字段应为空: %+v", got.Media)
+func TestDomainKindWebPageEmpty(t *testing.T) {
+	media := &tg.MessageMediaWebPage{Webpage: &tg.WebPageEmpty{}}
+	if got := domain.Kind(media); got != "link" {
+		t.Fatalf("WebPageEmpty 仍为 link: %q", got)
 	}
 }
 
-func TestMessageFromTGOtherMedia(t *testing.T) {
-	cases := []tg.MessageMediaClass{
-		&tg.MessageMediaContact{PhoneNumber: "+861234567890", FirstName: "合成"},
-		&tg.MessageMediaGeo{Geo: &tg.GeoPoint{Long: 116.4, Lat: 39.9}},
-		&tg.MessageMediaDice{Value: 6},
-		&tg.MessageMediaUnsupported{},
+func TestDomainKindOtherMedia(t *testing.T) {
+	cases := []struct {
+		media tg.MessageMediaClass
+		want  string
+		label string
+	}{
+		{&tg.MessageMediaContact{PhoneNumber: "+861234567890", FirstName: "合成"}, "contact", "[联系人]"},
+		{&tg.MessageMediaGeo{Geo: &tg.GeoPoint{Long: 116.4, Lat: 39.9}}, "location", "[位置]"},
+		{&tg.MessageMediaVenue{Geo: &tg.GeoPoint{Long: 116.4, Lat: 39.9}, Title: "合成地点"}, "location", "[位置]"},
+		{&tg.MessageMediaGeoLive{Geo: &tg.GeoPoint{Long: 116.4, Lat: 39.9}}, "location", "[位置]"},
+		{&tg.MessageMediaPoll{}, "poll", "[投票]"},
+		{&tg.MessageMediaDice{Value: 6}, "dice", "[骰子]"},
+		{&tg.MessageMediaGame{}, "game", "[游戏]"},
+		{&tg.MessageMediaStory{}, "story", "[故事]"},
+		{&tg.MessageMediaUnsupported{}, "other", "[附件]"},
 	}
-	for _, media := range cases {
-		got, ok := messageFromTG(baseTGMessage(media))
-		if !ok {
-			t.Fatalf("%T 应展示", media)
+	for _, tc := range cases {
+		if got := domain.Kind(tc.media); got != tc.want {
+			t.Fatalf("%T kind=%q, want %q", tc.media, got, tc.want)
 		}
-		if got.Kind != domain.MessageKindOther || got.Media != nil {
-			t.Fatalf("%T 应为 other 且无媒体元数据: kind=%q media=%v", media, got.Kind, got.Media)
+		if got := domain.Label(tgMessageWithMedia(tc.media)); got != tc.label {
+			t.Fatalf("%T Label=%q, want %q", tc.media, got, tc.label)
 		}
 	}
 }

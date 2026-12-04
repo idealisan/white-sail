@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>026 - 领域模型方案 v3：严格对齐 Telegram TL 数据结构</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa;
+          --warn:#9a6700; --warn-bg:#fff8c5; --ok:#1a7f37; --ok-bg:#dafbe1; --bad:#cf222e; --bad-bg:#ffebe9;
+          --blue:#0969da; --blue-bg:#ddf4ff; --purple:#8250df; --purple-bg:#f3e8ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 1rem 5rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+         font-size:15px; line-height:1.72; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:1140px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .35rem; font-size:1.85rem; }
+  header.doc-head .sub { color:var(--muted); font-size:.95rem; }
+  h2 { margin-top:2.6rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.35rem; }
+  h3 { margin-top:1.8rem; font-size:1.1rem; }
+  h4 { margin-top:1.3rem; font-size:1rem; color:var(--blue); }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code,pre { font-family:"SF Mono",Consolas,"Courier New",monospace; }
+  code { font-size:.85em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.08em .35em; }
+  pre { background:var(--code-bg); border:1px solid var(--border); border-radius:6px; padding:.9rem 1rem; overflow:auto; font-size:.82rem; line-height:1.55; }
+  pre code { background:none; border:none; padding:0; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.85rem; }
+  th,td { border:1px solid var(--border); padding:.4rem .55rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .ok { border-left:4px solid var(--ok); background:var(--ok-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .bad { border-left:4px solid var(--bad); background:var(--bad-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .info { border-left:4px solid var(--blue); background:var(--blue-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .tag { display:inline-block; font-size:.7rem; font-weight:600; padding:.02rem .35rem; border-radius:4px; white-space:nowrap; }
+  .tag.yes { background:var(--ok-bg); color:var(--ok); }
+  .tag.no { background:var(--code-bg); color:var(--muted); }
+  .tag.cond { background:var(--warn-bg); color:var(--warn); }
+  .tag.store { background:var(--purple-bg); color:var(--purple); }
+  .tag.raw { background:var(--blue-bg); color:var(--blue); }
+  .mono-small { font-size:.82rem; color:var(--muted); }
+  code.f { color:var(--blue); }
+  .toc { background:var(--code-bg); border:1px solid var(--border); border-radius:8px; padding:.8rem 1.2rem; margin:1.2rem 0; }
+  .toc a { color:var(--blue); text-decoration:none; }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+  td.c { text-align:center; white-space:nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>026 — 领域模型方案 <span style="font-size:.62em;color:var(--purple)">v3 · 严格对齐 Telegram TL</span></h1>
+  <div class="sub">以官方 TL 结构为唯一事实来源：字段同名、同语义、同可选性；本地只额外保存「会话内状态」与「适配层元数据」</div>
+</header>
+
+<table>
+  <tr><th style="width:120px">文档编号</th><td>026（v3，替代 v1 / v2）</td></tr>
+  <tr><th>状态</th><td>方案设计，待评审；<b>本页字段以 <code>gotd/td@v0.167.1</code> 实际 struct 为准</b></td></tr>
+  <tr><th>关键变化</th><td>不再"挑字段"，改为<b>照官方 TL 全量建模</b>；是否实现、是否持久化由能力矩阵决定，模型本身不裁剪</td></tr>
+  <tr><th>对照版本</th><td><code>go.mod</code> 锁定 <code>gotd/td v0.167.1</code>，对应 Telegram API layer 已在生成代码中固定</td></tr>
+</table>
+
+<div class="info">
+  <strong>核心原则（回应「尽量遵循 Telegram 官方数据结构」）：</strong>
+  领域包 <code>internal/domain</code> 按 TL 结构<b>一一对应</b>地建模，字段名与官方一致（Go 风格导出名），
+  可选字段用指针或 <code>Has*</code> 方法表达，禁止在模型层"合并"或"重命名"官方语义。
+  本地新增的只有两类：① 会话内状态（未读数、已读位置、草稿）；② 适配层元数据（本地 ID、缓存键）。
+  这两类统一挂 <code class="tag raw">local</code> 标记，与官方字段明确区分。
+</div>
+
+<h2>1. 调研证据</h2>
+<pre><code>$ grep "gotd/td v" go.mod
+github.com/gotd/td v0.167.1
+
+# 逐 struct 读取（排除注释与 Flags），共核对 33 个 TL 结构：
+$ python3 scan_tl_fields.py
+Message               51 字段
+User                  54 字段
+Chat                  16 字段
+Channel               55 字段
+ChannelFull           71 字段
+ChatFull              22 字段
+Dialog                17 字段
+MessageFwdHeader      14 字段
+MessageReplyHeader    16 字段
+MessageReplies         8 字段
+MessageReactions       7 字段
+MessageMediaPhoto      6 字段 / MessageMediaDocument 11 / WebPage 21 / Document 11 / Photo 9 / Poll 18 ...
+MessageEntityBold/TextURL/MentionName/Pre/CustomEmoji/Blockquote/FormattedDate ...</code></pre>
+<p class="mono-small">共 <b>33 个结构体、约 430 个字段</b>被逐一列出（见第 3~7 章表格）。以下所有取舍都基于这份清单，而不是回忆。</p>
+
+<h2>2. 建模约定</h2>
+<table>
+  <thead><tr><th style="width:22%">约定</th><th>规则</th><th style="width:30%">理由</th></tr></thead>
+  <tbody>
+    <tr><td>命名</td><td>类型与字段与 TL 一致：<code>MessageFwdHeader</code>、<code>ReplyTo</code>、"<code>FwdFrom</code>" 保持原名，不改成 <code>ForwardInfo</code></td><td>与官方文档 / 其他客户端可对照，降低沟通成本</td></tr>
+    <tr><td>可选性</td><td>TL 的 <code>flags.N?T</code> 用指针（<code>*T</code>）或方法的 <code>(v, ok)</code> 表达；不得用零值冒充"已设置"</td><td>零值 <code>0</code> / <code>""</code> 在 TL 中通常是合法值</td></tr>
+    <tr><td>联合类型</td><td>用 Go 接口 + 具体类型（<code>MessageMediaClass</code> 风格），避免一个大 struct 把所有媒体字段平铺</td><td>与官方一致，且利于穷举</td></tr>
+    <tr><td>布尔标志</td><td>保留全部官方布尔字段，不做合并（如 <code>Mentioned</code> 与 <code>MediaUnread</code> 各自独立）</td><td>官方语义独立，合并会丢信息</td></tr>
+    <tr><td>本地状态</td><td>新增字段统一前缀注释 <code class="tag raw">local</code>，与官方字段分区</td><td>便于升级 TL 时快速定位哪些需要重新生成</td></tr>
+    <tr><td>领域行为</td><td>方法挂在对应 TL 结构上（充血），如 <code>Message.Summary()</code>、<code>Chat.CanPost()</code></td><td>行为与数据同源</td></tr>
+  </tbody>
+</table>
+
+<h2>3. message（51 字段，全量）</h2>
+<p class="mono-small">来源：<code>tg/tl_message_gen.go</code>。<span class="tag yes">建模</span> 进领域模型；<span class="tag cond">条件</span> 建模但仅透传；<span class="tag no">不建模</span> 明确不支持（见第 8 章）。</p>
+<table>
+  <thead><tr><th style="width:16%">TL 字段</th><th style="width:10%">类型</th><th style="width:34%">含义</th><th style="width:8%">建模</th><th style="width:10%">界面</th><th style="width:8%">持久化</th></tr></thead>
+  <tbody>
+    <tr><td><code class="f">Out</code></td><td>bool</td><td>我发出的</td><td class="c"><span class="tag yes">是</span></td><td class="c">已用</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">Mentioned</code></td><td>bool</td><td>提到了我</td><td class="c"><span class="tag yes">是</span></td><td class="c">P1</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">MediaUnread</code></td><td>bool</td><td>媒体未读（需上报阅读）</td><td class="c"><span class="tag yes">是</span></td><td class="c">P2</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">Silent</code></td><td>bool</td><td>静音发送</td><td class="c"><span class="tag yes">是</span></td><td class="c">P1</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">Post</code></td><td>bool</td><td>频道帖</td><td class="c"><span class="tag yes">是</span></td><td class="c">已需</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">FromScheduled</code></td><td>bool</td><td>定时消息</td><td class="c"><span class="tag yes">是</span></td><td class="c">P2</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">Legacy</code></td><td>bool</td><td>旧层消息，需重拉</td><td class="c"><span class="tag cond">透传</span></td><td class="c">—</td><td class="c">—</td></tr>
+    <tr><td><code class="f">EditHide</code></td><td>bool</td><td>隐藏编辑时间</td><td class="c"><span class="tag yes">是</span></td><td class="c">P2</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">Pinned</code></td><td>bool</td><td>已置顶</td><td class="c"><span class="tag yes">是</span></td><td class="c">P1</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">Noforwards</code></td><td>bool</td><td>禁止转发</td><td class="c"><span class="tag yes">是</span></td><td class="c">P1</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">InvertMedia</code></td><td>bool</td><td>预览显示在上方</td><td class="c"><span class="tag yes">是</span></td><td class="c">P2</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">Offline</code></td><td>bool</td><td>离线自动回复</td><td class="c"><span class="tag cond">透传</span></td><td class="c">P3</td><td class="c">—</td></tr>
+    <tr><td><code class="f">VideoProcessingPending</code></td><td>bool</td><td>视频转码中</td><td class="c"><span class="tag yes">是</span></td><td class="c">P2</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">PaidSuggestedPostStars/Ton</code></td><td>bool</td><td>付费建议帖</td><td class="c"><span class="tag no">否</span></td><td class="c">—</td><td class="c">—</td></tr>
+    <tr><td><code class="f">ID</code></td><td>int</td><td>消息 ID</td><td class="c"><span class="tag yes">是</span></td><td class="c">已用</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">FromID</code></td><td>Peer</td><td>发送者（用户 / 频道匿名）</td><td class="c"><span class="tag yes">是</span></td><td class="c">已需</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">FromBoostsApplied</code></td><td>int</td><td>助力数</td><td class="c"><span class="tag yes">是</span></td><td class="c">P3</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">FromRank</code></td><td>string</td><td>成员头衔</td><td class="c"><span class="tag yes">是</span></td><td class="c">P1</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">PeerID</code></td><td>Peer</td><td>所属会话</td><td class="c"><span class="tag yes">是</span></td><td class="c">已用</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">SavedPeerID</code></td><td>Peer</td><td>收藏消息的真实来源</td><td class="c"><span class="tag yes">是</span></td><td class="c">P1</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">FwdFrom</code></td><td>MessageFwdHeader</td><td>转发来源</td><td class="c"><span class="tag yes">是</span></td><td class="c">已需</td><td class="c"><span class="tag store">JSON</span></td></tr>
+    <tr><td><code class="f">ViaBotID</code></td><td>int64</td><td>经 Bot 发送</td><td class="c"><span class="tag yes">是</span></td><td class="c">P1</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">ViaBusinessBotID</code></td><td>int64</td><td>商业 Bot</td><td class="c"><span class="tag cond">透传</span></td><td class="c">P3</td><td class="c">—</td></tr>
+    <tr><td><code class="f">GuestchatViaFrom</code></td><td>Peer</td><td>访客代理</td><td class="c"><span class="tag no">否</span></td><td class="c">—</td><td class="c">—</td></tr>
+    <tr><td><code class="f">ReplyTo</code></td><td>MessageReplyHeader</td><td>回复 / 话题 / 引用</td><td class="c"><span class="tag yes">是</span></td><td class="c">已需</td><td class="c"><span class="tag store">JSON</span></td></tr>
+    <tr><td><code class="f">Date</code></td><td>int</td><td>发送时间</td><td class="c"><span class="tag yes">是</span></td><td class="c">已用</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">Message</code></td><td>string</td><td>正文 / caption</td><td class="c"><span class="tag yes">是</span></td><td class="c">已用</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">Media</code></td><td>MessageMedia</td><td>媒体联合类型</td><td class="c"><span class="tag yes">是</span></td><td class="c">已用</td><td class="c"><span class="tag store">JSON</span></td></tr>
+    <tr><td><code class="f">ReplyMarkup</code></td><td>ReplyMarkup</td><td>内联键盘</td><td class="c"><span class="tag yes">是</span></td><td class="c">P1</td><td class="c"><span class="tag store">JSON</span></td></tr>
+    <tr><td><code class="f">Entities</code></td><td>[]MessageEntity</td><td>富文本实体</td><td class="c"><span class="tag yes">是</span></td><td class="c">P1</td><td class="c"><span class="tag store">JSON</span></td></tr>
+    <tr><td><code class="f">Views</code></td><td>int</td><td>浏览数</td><td class="c"><span class="tag yes">是</span></td><td class="c">P1</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">Forwards</code></td><td>int</td><td>转发数</td><td class="c"><span class="tag yes">是</span></td><td class="c">P1</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">Replies</code></td><td>MessageReplies</td><td>评论区 / 讨论串</td><td class="c"><span class="tag yes">是</span></td><td class="c">已需</td><td class="c"><span class="tag store">JSON</span></td></tr>
+    <tr><td><code class="f">EditDate</code></td><td>int</td><td>编辑时间</td><td class="c"><span class="tag yes">是</span></td><td class="c">已需</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">PostAuthor</code></td><td>string</td><td>频道署名</td><td class="c"><span class="tag yes">是</span></td><td class="c">已需</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">GroupedID</code></td><td>int64</td><td>相册分组</td><td class="c"><span class="tag yes">是</span></td><td class="c">P1</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">Reactions</code></td><td>MessageReactions</td><td>表情回应</td><td class="c"><span class="tag yes">是</span></td><td class="c">P1</td><td class="c"><span class="tag store">JSON</span></td></tr>
+    <tr><td><code class="f">RestrictionReason</code></td><td>[]RestrictionReason</td><td>受限原因</td><td class="c"><span class="tag yes">是</span></td><td class="c">P2</td><td class="c"><span class="tag store">JSON</span></td></tr>
+    <tr><td><code class="f">TTLPeriod</code></td><td>int</td><td>阅后即焚</td><td class="c"><span class="tag yes">是</span></td><td class="c">P2</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">QuickReplyShortcutID</code></td><td>int</td><td>快捷回复</td><td class="c"><span class="tag yes">是</span></td><td class="c">P3</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">Effect</code></td><td>int64</td><td>消息特效</td><td class="c"><span class="tag yes">是</span></td><td class="c">P2</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">Factcheck</code></td><td>FactCheck</td><td>事实核查</td><td class="c"><span class="tag yes">是</span></td><td class="c">P3</td><td class="c"><span class="tag store">JSON</span></td></tr>
+    <tr><td><code class="f">ReportDeliveryUntilDate</code></td><td>int</td><td>举报延迟</td><td class="c"><span class="tag cond">透传</span></td><td class="c">P3</td><td class="c">—</td></tr>
+    <tr><td><code class="f">PaidMessageStars</code></td><td>int64</td><td>付费消息</td><td class="c"><span class="tag yes">是</span></td><td class="c">P3</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">SuggestedPost</code></td><td>SuggestedPost</td><td>建议帖</td><td class="c"><span class="tag cond">透传</span></td><td class="c">P3</td><td class="c">—</td></tr>
+    <tr><td><code class="f">ScheduleRepeatPeriod</code></td><td>int</td><td>定时重复</td><td class="c"><span class="tag yes">是</span></td><td class="c">P3</td><td class="c"><span class="tag store">列</span></td></tr>
+    <tr><td><code class="f">SummaryFromLanguage</code></td><td>string</td><td>AI 摘要语言</td><td class="c"><span class="tag no">否</span></td><td class="c">—</td><td class="c">—</td></tr>
+    <tr><td><code class="f">RichMessage</code></td><td>RichMessage</td><td>富消息（新）</td><td class="c"><span class="tag no">否</span></td><td class="c">—</td><td class="c">—</td></tr>
+  </tbody>
+</table>
+<div class="note"><strong>说明：</strong>「建模=否」的只有 3 项（付费建议帖、访客代理、AI 摘要语言、富消息），属于 White Sail 明确不做的特性，记录在此而非静默丢弃。其余字段全部进入领域模型，哪怕界面暂时不展示。</div>
+
+<h2>4. message 关联子结构（全量）</h2>
+
+<h3>4.1 MessageFwdHeader（14 字段，全量建模）</h3>
+<table>
+  <thead><tr><th style="width:20%">字段</th><th style="width:14%">类型</th><th>含义</th><th style="width:12%">界面</th></tr></thead>
+  <tbody>
+    <tr><td><code class="f">Imported</code></td><td>bool</td><td>导入的消息</td><td>—</td></tr>
+    <tr><td><code class="f">SavedOut</code></td><td>bool</td><td>从自己的收藏转发</td><td>—</td></tr>
+    <tr><td><code class="f">FromID</code></td><td>Peer</td><td>原发送者</td><td>已需</td></tr>
+    <tr><td><code class="f">FromName</code></td><td>string</td><td>原发送者名（无 ID 时）</td><td>已需</td></tr>
+    <tr><td><code class="f">Date</code></td><td>int</td><td>原发送时间</td><td>已需</td></tr>
+    <tr><td><code class="f">ChannelPost</code></td><td>int</td><td>原频道帖 ID</td><td>P2</td></tr>
+    <tr><td><code class="f">PostAuthor</code></td><td>string</td><td>频道署名</td><td>P1</td></tr>
+    <tr><td><code class="f">SavedFromPeer</code></td><td>Peer</td><td>收藏来源会话</td><td>P2</td></tr>
+    <tr><td><code class="f">SavedFromMsgID</code></td><td>int</td><td>收藏来源消息</td><td>P2</td></tr>
+    <tr><td><code class="f">SavedFromID</code></td><td>Peer</td><td>收藏来源发送者</td><td>P2</td></tr>
+    <tr><td><code class="f">SavedFromName</code></td><td>string</td><td>同上（无名时）</td><td>P2</td></tr>
+    <tr><td><code class="f">SavedDate</code></td><td>int</td><td>收藏来源时间</td><td>P2</td></tr>
+    <tr><td><code class="f">PsaType</code></td><td>string</td><td>官方公告类型</td><td>P3</td></tr>
+  </tbody>
+</table>
+
+<h3>4.2 MessageReplyHeader（16 字段，全量建模）</h3>
+<table>
+  <thead><tr><th style="width:20%">字段</th><th style="width:22%">类型</th><th>含义</th><th style="width:12%">界面</th></tr></thead>
+  <tbody>
+    <tr><td><code class="f">ReplyToMsgID</code></td><td>int</td><td>被回复消息 ID</td><td>已需</td></tr>
+    <tr><td><code class="f">ReplyToPeerID</code></td><td>Peer</td><td>跨会话回复目标</td><td>已需</td></tr>
+    <tr><td><code class="f">ReplyToTopID</code></td><td>int</td><td>话题根消息</td><td>已需</td></tr>
+    <tr><td><code class="f">ForumTopic</code></td><td>bool</td><td>论坛话题</td><td>已需</td></tr>
+    <tr><td><code class="f">ReplyFrom</code></td><td>MessageFwdHeader</td><td>被回复消息的转发来源</td><td>P1</td></tr>
+    <tr><td><code class="f">ReplyMedia</code></td><td>MessageMedia</td><td>被回复消息媒体缩略</td><td>P1</td></tr>
+    <tr><td><code class="f">Quote</code> / <code class="f">QuoteText</code></td><td>bool / string</td><td>引用片段</td><td>P1</td></tr>
+    <tr><td><code class="f">QuoteEntities</code></td><td>[]MessageEntity</td><td>引用片段实体</td><td>P1</td></tr>
+    <tr><td><code class="f">QuoteOffset</code></td><td>int</td><td>引用起始偏移</td><td>P2</td></tr>
+    <tr><td><code class="f">ReplyToScheduled</code></td><td>bool</td><td>回复定时消息</td><td>P2</td></tr>
+    <tr><td><code class="f">ReplyToEphemeral</code></td><td>bool</td><td>回复阅后即焚</td><td>P2</td></tr>
+    <tr><td><code class="f">TodoItemID</code></td><td>int</td><td>待办条目</td><td>P3</td></tr>
+    <tr><td><code class="f">PollOption</code></td><td>[]byte</td><td>回复中投票选项</td><td>P3</td></tr>
+    <tr><td><code class="f">QuoteRich</code></td><td>[]RichText</td><td>富文本引用</td><td>P3</td></tr>
+  </tbody>
+</table>
+
+<h3>4.3 MessageReplies（8 字段）与 MessageReactions（7 字段）</h3>
+<table>
+  <thead><tr><th style="width:24%">MessageReplies</th><th>含义</th><th style="width:26%">MessageReactions</th><th>含义</th></tr></thead>
+  <tbody>
+    <tr><td><code class="f">Comments</code></td><td>指向讨论群</td><td><code class="f">Min</code></td><td>精简对象</td></tr>
+    <tr><td><code class="f">Replies</code></td><td>回复总数</td><td><code class="f">CanSeeList</code></td><td>可查看列表</td></tr>
+    <tr><td><code class="f">RepliesPts</code></td><td>更新序列号</td><td><code class="f">ReactionsAsTags</code></td><td>作为标签</td></tr>
+    <tr><td><code class="f">RecentRepliers</code></td><td>最近回复者</td><td><code class="f">Results</code></td><td>[]ReactionCount</td></tr>
+    <tr><td><code class="f">ChannelID</code></td><td>讨论群 ID</td><td><code class="f">RecentReactions</code></td><td>[]MessagePeerReaction</td></tr>
+    <tr><td><code class="f">MaxID</code></td><td>最大回复 ID</td><td><code class="f">TopReactors</code></td><td>活跃回应者</td></tr>
+    <tr><td><code class="f">ReadMaxID</code></td><td>已读位置</td><td>—</td><td>—</td></tr>
+  </tbody>
+</table>
+<p class="mono-small">ReactionCount = <code>ChosenOrder int / Reaction ReactionClass / Count int</code>，Reaction 联合类型 = <code>ReactionEmoji{Emoticon}</code> / <code>ReactionCustomEmoji{DocumentID}</code> / <code>ReactionPaid{}</code>。</p>
+
+<h3>4.4 消息实体（MessageEntity）全部子类型</h3>
+<table>
+  <thead><tr><th style="width:26%">子类型</th><th>字段</th></tr></thead>
+  <tbody>
+    <tr><td>Bold / Italic / Underline / Strike / Spoiler / Code / Blockquote(无折叠)</td><td>Offset, Length（Blockquote 含 Collapsed）</td></tr>
+    <tr><td>Pre</td><td>Offset, Length, Language</td></tr>
+    <tr><td>TextURL</td><td>Offset, Length, URL</td></tr>
+    <tr><td>MentionName</td><td>Offset, Length, UserID</td></tr>
+    <tr><td>CustomEmoji</td><td>Offset, Length, DocumentID</td></tr>
+    <tr><td>FormattedDate</td><td>Offset, Length, Date, Relative, ShortTime, LongTime, ShortDate, LongDate, DayOfWeek</td></tr>
+    <tr><td>Mention / Hashtag / Cashtag / BotCommand / Url / Email / Phone / BankCard</td><td>Offset, Length</td></tr>
+  </tbody>
+</table>
+
+<h2>5. MessageMedia 联合类型（全部 14 种）</h2>
+<table>
+  <thead><tr><th style="width:24%">Type</th><th style="width:30%">字段（官方）</th><th>领域映射</th><th style="width:10%">界面状态</th></tr></thead>
+  <tbody>
+    <tr><td>MessageMediaEmpty</td><td>—</td><td>非媒体</td><td>已用</td></tr>
+    <tr><td>MessageMediaPhoto</td><td>Spoiler, LivePhoto, Photo, TTLSeconds, Video</td><td>Photo</td><td>已用（占位）</td></tr>
+    <tr><td>MessageMediaDocument</td><td>Nopremium, Spoiler, Video, Round, Voice, Document, AltDocuments, VideoCover, VideoTimestamp, TTLSeconds</td><td>Voice / Audio / Video / VideoNote / Sticker / GIF / File</td><td>已用（占位）</td></tr>
+    <tr><td>MessageMediaWebPage</td><td>ForceLargeMedia, ForceSmallMedia, Manual, Safe, Webpage</td><td>Link</td><td>已用</td></tr>
+    <tr><td>MessageMediaGeo</td><td>Geo</td><td>Location</td><td>占位</td></tr>
+    <tr><td>MessageMediaGeoLive</td><td>Geo, Heading, Period, ProximityNotificationRadius</td><td>LiveLocation</td><td>占位</td></tr>
+    <tr><td>MessageMediaVenue</td><td>Geo, Title, Address, Provider, VenueID, VenueType</td><td>Venue</td><td>占位</td></tr>
+    <tr><td>MessageMediaContact</td><td>PhoneNumber, FirstName, LastName, Vcard, UserID</td><td>Contact</td><td>占位</td></tr>
+    <tr><td>MessageMediaPoll</td><td>Poll, Results, AttachedMedia</td><td>Poll</td><td>占位</td></tr>
+    <tr><td>MessageMediaDice</td><td>Value, Emoticon, GameOutcome</td><td>Dice</td><td>占位</td></tr>
+    <tr><td>MessageMediaGame</td><td>Game</td><td>Game</td><td>占位</td></tr>
+    <tr><td>MessageMediaStory</td><td>ViaMention, Peer, ID, Story</td><td>Story</td><td>P3</td></tr>
+    <tr><td>MessageMediaPaidMedia</td><td>StarsAmount, ExtendedMedia</td><td>Paid</td><td>P3</td></tr>
+    <tr><td>MessageMediaUnsupported / Invoice</td><td>—</td><td>Other</td><td>占位</td></tr>
+  </tbody>
+</table>
+
+<h3>5.1 WebPage（21 字段）与 Document（11 字段）/ Photo（9 字段）</h3>
+<table>
+  <thead><tr><th style="width:33%">WebPage</th><th style="width:33%">Document</th><th>Photo</th></tr></thead>
+  <tbody>
+    <tr><td>HasLargeMedia, VideoCoverPhoto</td><td>ID, AccessHash, FileReference</td><td>HasStickers</td></tr>
+    <tr><td>ID, URL, DisplayURL, Hash, Type, SiteName</td><td>Date, MimeType, Size</td><td>ID, AccessHash, FileReference</td></tr>
+    <tr><td>Title, Description, Author</td><td>Thumbs, VideoThumbs</td><td>Date, Sizes, VideoSizes, DCID</td></tr>
+    <tr><td>Photo, Document, CachedPage</td><td>DCID, Attributes</td><td>—</td></tr>
+    <tr><td>EmbedURL, EmbedType, EmbedWidth, EmbedHeight, Duration</td><td>—</td><td>—</td></tr>
+    <tr><td>Attributes</td><td>—</td><td>—</td></tr>
+  </tbody>
+</table>
+
+<h2>6. 会话相关：User / Chat / Channel / Dialog（全量）</h2>
+
+<h3>6.1 User（54 字段）</h3>
+<table>
+  <thead><tr><th style="width:26%">字段</th><th>含义</th><th style="width:10%">界面</th><th style="width:10%">持久化</th></tr></thead>
+  <tbody>
+    <tr><td>Self / Contact / MutualContact / CloseFriend</td><td>自己 / 联系人 / 双向 / 亲密</td><td>P1</td><td><span class="tag store">列</span></td></tr>
+    <tr><td>Deleted / Restricted / Min</td><td>已注销 / 受限 / 精简</td><td>P0</td><td><span class="tag store">列</span></td></tr>
+    <tr><td>Bot / BotChatHistory / BotNochats / BotInlineGeo / BotAttachMenu / BotBusiness / BotHasMainApp / BotForumView / BotForumCanManageTopics / BotCanManageBots / BotGuestchat / BotGuard / BotForumSidebar</td><td>Bot 能力标志（全部保留）</td><td>P2</td><td><span class="tag store">JSON</span></td></tr>
+    <tr><td>Verified / Support / Scam / Fake / Premium / ApplyMinPhoto</td><td>账号标记</td><td>P1</td><td><span class="tag store">列</span></td></tr>
+    <tr><td>StoriesHidden / StoriesUnavailable / ContactRequirePremium</td><td>故事 / 联系人限制</td><td>P3</td><td><span class="tag store">JSON</span></td></tr>
+    <tr><td>ID, AccessHash</td><td>标识 / 访问哈希</td><td>P0</td><td><span class="tag store">列（AccessHash 敏感，不入日志）</span></td></tr>
+    <tr><td>FirstName, LastName, Username, Usernames</td><td>名字 / 用户名</td><td>P0</td><td><span class="tag store">列</span></td></tr>
+    <tr><td>Phone</td><td>手机号</td><td>P1</td><td><span class="tag store">列（敏感）</span></td></tr>
+    <tr><td>Photo</td><td>头像</td><td>P0</td><td><span class="tag store">缓存文件</span></td></tr>
+    <tr><td>Status</td><td>在线状态</td><td>P1</td><td><span class="tag store">JSON</span></td></tr>
+    <tr><td>BotInfoVersion, BotInlinePlaceholder</td><td>Bot 信息</td><td>P2</td><td><span class="tag store">列</span></td></tr>
+    <tr><td>RestrictionReason, LangCode</td><td>限制原因 / 语言</td><td>P2</td><td><span class="tag store">JSON</span></td></tr>
+    <tr><td>EmojiStatus, Color, ProfileColor</td><td>状态表情 / 主题色</td><td>P2</td><td><span class="tag store">JSON</span></td></tr>
+    <tr><td>StoriesMaxID, BotActiveUsers, BotVerificationIcon, SendPaidMessagesStars, LinkedCommunityID</td><td>故事 / Bot 运营 / 社区</td><td>P3</td><td><span class="tag store">JSON</span></td></tr>
+  </tbody>
+</table>
+
+<h3>6.2 Chat（16）/ Channel（55）/ ChatFull（22）/ ChannelFull（71）</h3>
+<table>
+  <thead><tr><th style="width:16%">结构</th><th>字段分组</th></tr></thead>
+  <tbody>
+    <tr><td>Chat</td><td>Creator, Left, Deactivated, CallActive, CallNotEmpty, Noforwards；ID, Title, Photo, ParticipantsCount, Date, Version, MigratedTo, AdminRights, DefaultBannedRights</td></tr>
+    <tr><td>Channel</td><td>Creator, Left, Broadcast, Verified, Megagroup, Restricted, Signatures, Min, Scam, HasLink, HasGeo, SlowmodeEnabled, CallActive, CallNotEmpty, Fake, Gigagroup, Noforwards, JoinToSend, JoinRequest, Forum；StoriesHidden*, SignatureProfiles, Autotranslation, BroadcastMessagesAllowed, Monoforum, ForumTabs, InNews, ForumSidebar；ID, AccessHash, Title, Username, Photo, Date, RestrictionReason, AdminRights, BannedRights, DefaultBannedRights, ParticipantsCount, Usernames, StoriesMaxID, Color, ProfileColor, EmojiStatus, Level, SubscriptionUntilDate, BotVerificationIcon, SendPaidMessagesStars, LinkedMonoforumID, LinkedCommunityID, PinnedMsgID</td></tr>
+    <tr><td>ChatFull</td><td>CanSetUsername, HasScheduled, TranslationsDisabled, HasWelcomeMessages；ID, About, Participants, ChatPhoto, NotifySettings, ExportedInvite, BotInfo, PinnedMsgID, FolderID, Call, TTLPeriod, GroupcallDefaultJoinAs, ThemeEmoticon, RequestsPending, RecentRequesters, AvailableReactions, ReactionsLimit</td></tr>
+    <tr><td>ChannelFull</td><td>权限类（CanViewParticipants, CanSetUsername, CanSetStickers, HiddenPrehistory, CanSetLocation, HasScheduled, CanViewStats, Blocked, CanDeleteChannel, Antispam, ParticipantsHidden, TranslationsDisabled, StoriesPinnedAvailable, ViewForumAsMessages, RestrictedSponsored, CanViewRevenue, PaidMediaAllowed, CanViewStarsRevenue, PaidReactionsAvailable, StargiftsAvailable, PaidMessagesAvailable, HasWelcomeMessages）；统计（ParticipantsCount, AdminsCount, KickedCount, BannedCount, OnlineCount, UnreadCount）；内容（About, ChatPhoto, PinnedMsgID, MigratedFromChatID, MigratedFromMaxID, AvailableMinID, FolderID, LinkedChatID, Location, SlowmodeSeconds, SlowmodeNextDate, StatsDC, Pts, Call, TTLPeriod, ThemeEmoticon, DefaultSendAs, AvailableReactions, ReactionsLimit）；运营（Stories, Wallpaper, BoostsApplied, BoostsUnrestrict, Emojiset, BotVerification, StargiftsCount, SendPaidMessagesStars, MainTab, GuardBotID, ShareTheme, PendingSuggestions, GroupcallDefaultJoinAs, RequestsPending, RecentRequesters, Stickerset, BotInfo, ExportedInvite, NotifySettings, ReadInboxMaxID, ReadOutboxMaxID）</td></tr>
+  </tbody>
+</table>
+
+<h3>6.3 Dialog（17）与 PeerNotifySettings（12）</h3>
+<table>
+  <thead><tr><th style="width:22%">Dialog</th><th>PeerNotifySettings</th></tr></thead>
+  <tbody>
+    <tr><td>Pinned, UnreadMark, ViewForumAsMessages</td><td>ShowPreviews, Silent</td></tr>
+    <tr><td>Peer, TopMessage</td><td>MuteUntil</td></tr>
+    <tr><td>ReadInboxMaxID, ReadOutboxMaxID</td><td>IosSound, AndroidSound, OtherSound</td></tr>
+    <tr><td>UnreadCount, UnreadMentionsCount, UnreadReactionsCount, UnreadPollVotesCount</td><td>StoriesMuted, StoriesHideSender</td></tr>
+    <tr><td>NotifySettings, Pts, Draft, FolderID, TTLPeriod</td><td>StoriesIosSound, StoriesAndroidSound, StoriesOtherSound</td></tr>
+  </tbody>
+</table>
+
+<h2>7. 领域包结构</h2>
+<pre><code>internal/domain/
+├── tl/                     ← 与 Telegram TL 一一对应（自动生成可后续考虑）
+│   ├── message.go          Message, MessageFwdHeader, MessageReplyHeader, ...
+│   ├── media.go            MessageMedia* 联合类型 + Document/Photo/WebPage
+│   ├── entity.go           MessageEntity* 子类型
+│   ├── peer.go             Peer, User, Chat, Channel, ChatFull, ChannelFull
+│   ├── dialog.go           Dialog, PeerNotifySettings, DraftMessage
+│   └── enums.go            PhotoSize, UserStatus, Reaction ...
+├── behavior_message.go     Message 方法：Summary / Label / Time / Sender / Before
+├── behavior_chat.go        Chat 方法：CanPost / HasComments / Summary / SortLess
+├── behavior_user.go        User 方法：DisplayName / Initial / Presence
+├── participant.go          会话成员（本地聚合，连接 User/Chat 与 chat）
+├── account.go              Account（local：当前登录状态打包）
+└── clock.go                Clock 接口（单方法，按需引入）</code></pre>
+<div class="info">
+  <strong>为什么拆 <code>tl/</code>：</strong>把「官方结构镜像」和「本地行为/聚合」分开，可以在 TL 升级时只重新生成 <code>tl/</code>；
+  行为方法单独放，方便评审「逻辑改动」与「字段同步」两类 diff。
+</div>
+
+<h2>8. 明确不支持（记录而非静默丢弃）</h2>
+<table>
+  <thead><tr><th style="width:26%">特性</th><th>相关字段</th><th>原因</th></tr></thead>
+  <tbody>
+    <tr><td>Stories（故事）</td><td>User.StoriesMaxID, Channel.StoriesMaxID, MessageMediaStory, StoryItem.*</td><td>产品范围外；保留 ID 但界面不展示</td></tr>
+    <tr><td>付费内容</td><td>PaidMessageStars, MessageMediaPaidMedia, SendPaidMessagesStars, PaidSuggestedPost*</td><td>无支付通道</td></tr>
+    <tr><td>AI 富消息 / 事实核查</td><td>RichMessage, SummaryFromLanguage, Factcheck, AiStyle</td><td>新产品能力，暂不接入</td></tr>
+    <tr><td>访客聊天 / Monoforum</td><td>GuestchatViaFrom, Monoforum, LinkedMonoforumID</td><td>实验性功能</td></tr>
+    <tr><td>快捷回复</td><td>QuickReplyShortcutID</td><td>无快捷回复编辑界面</td></tr>
+    <tr><td>定时消息编辑</td><td>FromScheduled, ScheduleRepeatPeriod</td><td>只读展示“定时”，不提供编辑</td></tr>
+  </tbody>
+</table>
+
+<h2>9. 持久化原则</h2>
+<ul>
+  <li>查询 / 排序 / 过滤用到的字段：独立列（date, id, sender_id, outgoing, unread, pinned, muted ...）。</li>
+  <li>结构化子对象：JSON 列（reply_json, forward_json, reactions_json, entities_json, media_json ...），与官方字段同名。</li>
+  <li>敏感字段（AccessHash、FileReference、Phone）：可不入库；需要时重新拉取。</li>
+  <li>升级 TL：新增字段默认零值，读取旧 JSON 缺失字段不报错。</li>
+</ul>
+
+<h2>10. 分期落地</h2>
+<table>
+  <thead><tr><th style="width:8%">阶段</th><th style="width:30%">内容</th><th>验收</th></tr></thead>
+  <tbody>
+    <tr><td>D0</td><td><code>tl/</code> 镜像层全量落地（含 430 字段），telegram 适配层填写</td><td>单测：合成 TL 对象 → 领域对象字段一一对应（逐字段断言）</td></tr>
+    <tr><td>D1</td><td>Message 行为：Summary / KindLabel / TimeLabel / DateKey / Before / Sender</td><td>表驱动单测；app 改调</td></tr>
+    <tr><td>D2</td><td>Chat / User / Participant 行为；群聊身份修复</td><td>合成群聊截图</td></tr>
+    <tr><td>D3</td><td>P0 场景 UI：回复 / 转发 / 编辑 / 频道帖 / 署名 / 话题 / 评论区入口</td><td>每种一张合成截图</td></tr>
+    <tr><td>D4</td><td>P1 分批：反应 / 阅读数 / @我 / 置顶 / 富文本</td><td>每批截图</td></tr>
+    <tr><td>D5</td><td>清理旧转换、枚举统一、CI 断言 domain 无内部依赖</td><td>AC 全绿</td></tr>
+  </tbody>
+</table>
+
+<h2>11. 验收标准</h2>
+<table>
+  <thead><tr><th style="width:8%">编号</th><th>标准</th><th style="width:32%">验证</th></tr></thead>
+  <tbody>
+    <tr><td>AC-T1</td><td>领域 <code>tl/</code> 结构与 gotd 对应 struct 字段数一致（Allowlist 之外无缺漏）</td><td>脚本对比字段名集合；差异必须出现在本章「不支持」表</td></tr>
+    <tr><td>AC-T2</td><td>可选字段不丢语义（指针 / ok 返回值）</td><td>表驱动单测覆盖 TL 零值 flags</td></tr>
+    <tr><td>AC-T3</td><td>domain 不依赖其他内部包</td><td><code>go list -deps</code></td></tr>
+    <tr><td>AC-T4</td><td>会话摘要只来自最后一条消息</td><td>类型上无手填字段</td></tr>
+    <tr><td>AC-T5</td><td>群聊消息显示真实发送者</td><td>合成截图 + 单测</td></tr>
+    <tr><td>AC-T6</td><td>敏感字段（AccessHash / FileReference / Phone）不出现在日志</td><td>日志泄漏测试</td></tr>
+    <tr><td>AC-T7</td><td>旧库升级不丢数据</td><td>迁移单测</td></tr>
+    <tr><td>AC-T8</td><td>全量 <code>go test -count=1 ./...</code> 通过</td><td>CI</td></tr>
+  </tbody>
+</table>
+
+<h2>12. 待确认</h2>
+<ol>
+  <li><b>是否接受「官方全量建模 + 能力矩阵」</b>，即模型里保留 P3 字段，只是界面不展示？（本方案的前提）</li>
+  <li><b>是否按 <code>tl/</code> 子包拆分</b>，还是全部平铺在 <code>domain</code>？</li>
+  <li><b>首期 D0~D3 是否一次做完</b>，还是先做 D0+D1 验证模型可行？</li>
+  <li><b>Clock</b>：接受「S1 直接传 <code>now</code>，D2 按需引入单方法接口」吗？</li>
+</ol>
+
+<footer>White Sail · 文档 026 v3 · 字段来源 gotd/td@v0.167.1（33 个 struct / ~430 字段逐一核对）· 变更时同步更新本页</footer>
+</div>
+</body>
+</html>

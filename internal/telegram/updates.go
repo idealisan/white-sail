@@ -6,21 +6,24 @@ import (
 	"sync"
 
 	"github.com/gotd/td/tg"
-
-	"github.com/idealisan/white-sail/internal/domain"
 )
 
-// updateHandler 实现 telegram.UpdateHandler，把 gotd/td 更新转成 domain.Message（AC-06）。
+// updateHandler 实现 telegram.UpdateHandler，把 gotd/td 更新转成 (chatID, *tg.Message) 投递（AC-06）。
 // 回调通过缓冲 channel 串行投递，避免在 gotd/td 的 update goroutine 中做阻塞操作。
 type updateHandler struct {
 	mu     sync.RWMutex
-	cb     func(domain.Message)
-	ch     chan domain.Message
+	cb     func(chatID int64, m *tg.Message)
+	ch     chan updateMessage
 	client *client
 }
 
+type updateMessage struct {
+	chatID int64
+	msg    *tg.Message
+}
+
 func newUpdateHandler() *updateHandler {
-	h := &updateHandler{ch: make(chan domain.Message, 256)}
+	h := &updateHandler{ch: make(chan updateMessage, 256)}
 	go h.deliver()
 	return h
 }
@@ -31,19 +34,19 @@ func (h *updateHandler) bind(c *client) {
 	h.mu.Unlock()
 }
 
-func (h *updateHandler) SetCallback(cb func(domain.Message)) {
+func (h *updateHandler) SetCallback(cb func(chatID int64, m *tg.Message)) {
 	h.mu.Lock()
 	h.cb = cb
 	h.mu.Unlock()
 }
 
 func (h *updateHandler) deliver() {
-	for msg := range h.ch {
+	for item := range h.ch {
 		h.mu.RLock()
 		cb := h.cb
 		h.mu.RUnlock()
 		if cb != nil {
-			cb(msg)
+			cb(item.chatID, item.msg)
 		}
 	}
 }
@@ -65,25 +68,24 @@ func (h *updateHandler) Handle(ctx context.Context, u tg.UpdatesClass) error {
 
 	selfID, _, hasSelf := c.raw.SelfID()
 	for _, m := range msgs {
-		dm, ok := messageFromTG(m)
+		msg, ok := m.(*tg.Message)
 		if !ok {
+			// service message 等没有文本内容，正式版不展示。
 			continue
 		}
-		if dm.ChatID == 0 {
-			dm.ChatID = dm.SenderID
+		chatID := idFromPeer(msg.PeerID)
+		if chatID == 0 && hasSelf {
+			chatID = selfID
 		}
-		if hasSelf && dm.Outgoing {
-			dm.SenderID = selfID
+		if msg.FromID == nil && hasSelf {
+			msg.SetFromID(&tg.PeerUser{UserID: selfID})
 		}
-		if dm.SenderID == 0 && hasSelf {
-			dm.SenderID = selfID
-		}
-		slog.Info("telegram update message", "id", dm.ID, "chat_id", dm.ChatID,
-			"sender_id", dm.SenderID, "outgoing", dm.Outgoing)
+		// 只记元数据，不记消息正文。
+		slog.Info("telegram update message", "id", msg.ID, "chat_id", chatID, "outgoing", msg.Out)
 		select {
-		case h.ch <- dm:
+		case h.ch <- updateMessage{chatID: chatID, msg: msg}:
 		default:
-			slog.Warn("telegram update callback queue full", "id", dm.ID, "chat_id", dm.ChatID)
+			slog.Warn("telegram update callback queue full", "id", msg.ID, "chat_id", chatID)
 		}
 	}
 	return nil

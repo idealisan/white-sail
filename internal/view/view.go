@@ -99,10 +99,14 @@ const (
 
 // Account 是当前登录账号在设置页与标题栏展示的信息。
 type Account struct {
-	Phone    string // 已脱敏，如 +86 **** **** 1234
-	Username string
+	Phone       string // 已脱敏，如 +86 **** **** 1234；日志与 TUI 默认使用
+	PhoneFull   string // 完整手机号，仅供设置页眼睛开关在本机显示
+	Username    string
+	DisplayName string
 	// AvatarColor 是导航栏头像的底色（0xRRGGBB），由 app 层按手机号哈希计算（014）。
 	AvatarColor uint32
+	// AvatarPath 是本地头像文件路径；为空时回退首字母占位。
+	AvatarPath string
 }
 
 // ChatRow 是会话列表的一行。
@@ -111,12 +115,16 @@ type ChatRow struct {
 	Title       string
 	Initial     string // 头像占位字符（首字）
 	AvatarColor uint32 // 0xRRGGBB，确定性配色，由 app 层计算
+	AvatarPath  string // 本地头像文件；为空时回退首字母占位
 	LastMessage string
 	TimeLabel   string
 	UnreadCount int
 	IsGroup     bool
 	Muted       bool
 	Pinned      bool
+	// ReadPosition 是 Telegram 服务端记录的已读消息 ID；打开会话时 UI 停在这里，
+	// 0 表示无记录（跟随最新）。
+	ReadPosition int64
 }
 
 // ContactRow 是联系人页的一行，不包含任何消息内容。
@@ -125,6 +133,7 @@ type ContactRow struct {
 	Title       string
 	Initial     string
 	AvatarColor uint32
+	AvatarPath  string
 	IsGroup     bool
 }
 
@@ -133,13 +142,23 @@ type ContactRow struct {
 type MessageKind string
 
 const (
-	KindText  MessageKind = "text"  // 纯文本（Media 为 nil）
-	KindPhoto MessageKind = "photo" // 图片
-	KindAudio MessageKind = "audio" // 语音 / 音频文件
-	KindVideo MessageKind = "video" // 视频
-	KindFile  MessageKind = "file"  // 普通文件
-	KindLink  MessageKind = "link"  // 网页链接预览（webpage）
-	KindOther MessageKind = "other" // 其他媒体（贴纸、地理位置等），用占位文案兜底
+	KindText      MessageKind = "text"       // 纯文本（Media 为 nil）
+	KindPhoto     MessageKind = "photo"      // 图片
+	KindAudio     MessageKind = "audio"      // 音频文件
+	KindVoice     MessageKind = "voice"      // 语音消息
+	KindVideo     MessageKind = "video"      // 视频
+	KindVideoNote MessageKind = "video_note" // 圆形视频消息
+	KindFile      MessageKind = "file"       // 普通文件
+	KindLink      MessageKind = "link"       // 网页链接预览（webpage）
+	KindSticker   MessageKind = "sticker"    // 贴纸
+	KindGIF       MessageKind = "gif"        // 动图
+	KindLocation  MessageKind = "location"   // 位置 / 地点
+	KindContact   MessageKind = "contact"    // 联系人名片
+	KindPoll      MessageKind = "poll"       // 投票
+	KindDice      MessageKind = "dice"       // 骰子 / 表情互动
+	KindGame      MessageKind = "game"       // 小游戏
+	KindStory     MessageKind = "story"      // 故事
+	KindOther     MessageKind = "other"      // 其他媒体，用占位文案兜底
 )
 
 // MessageMedia 是富媒体消息的展示元数据（018-B）。只含渲染所需的纯文本/数值，
@@ -164,16 +183,26 @@ type MessageRow struct {
 	ChatID     int64
 	SenderID   int64
 	SenderName string
-	Text       string // 纯文本；媒体消息的 caption 也放这里
-	TimeLabel  string
-	Outgoing   bool
-	Status     MessageStatus
+	// SenderInitial / SenderColor 是发送者头像占位（昵称首字 + 确定性颜色）。
+	SenderInitial string
+	SenderColor   uint32
+	Text          string // 纯文本；媒体消息的 caption 也放这里
+	AvatarPath    string // 本地头像文件（发送者/自己）；为空时回退首字母占位
+	TimeLabel     string
+	Outgoing      bool
+	Status        MessageStatus
 	// Kind 是内容类型，零值视为 KindText（兼容旧数据）。
 	Kind MessageKind
 	// Media 非 nil 时表示富媒体消息；Text 可同时非空（caption）。
 	Media *MessageMedia
 	// DateLabel 非空时在该消息前插入日期分隔（如「今天」）。
 	DateLabel string
+	// Date 是消息时间（Unix 秒）。
+	Date int64
+	// DayKey / DayLabel 是消息所在日期的键与「2026年12月3日」文案，
+	// 用于顶部悬浮日期胶囊判断「可视区最新消息是否今天」。
+	DayKey   string
+	DayLabel string
 }
 
 // ProxyRow 是代理列表中的一行：只展示选中状态、类型与 IP:端口摘要（015）。
@@ -245,7 +274,13 @@ type State struct {
 	SelectedChatID    int64
 	SelectedContactID int64
 	HasMoreMessages   bool
-	ChatInfoPanel     bool
+	HasMoreNewer      bool
+	// MessagesLoading 为真时消息区显示加载态（不渲染旧数据），
+	// 用于按服务端已读位置打开会话、首屏尚未就绪时避免闪现最新页。
+	MessagesLoading bool
+	// TodayKey 是当前日期键 "2006-01-02"，UI 用它判断可视区最新消息是否今天。
+	TodayKey      string
+	ChatInfoPanel bool
 
 	// 设置页
 	SettingsSection      SettingsSection
@@ -277,6 +312,7 @@ type EventHandler interface {
 	OnCloseChatInfo()
 	OnSendText(chatID int64, text string)
 	OnLoadEarlier(chatID int64)
+	OnLoadNewer(chatID int64)
 	OnSearch(query string)
 	OnFilter(filter ChatFilter)
 	OnThemeChanged(theme ThemeMode)
@@ -315,6 +351,7 @@ type Callbacks struct {
 	OnCloseChatInfoFn        func()
 	OnSendTextFn             func(chatID int64, text string)
 	OnLoadEarlierFn          func(chatID int64)
+	OnLoadNewerFn            func(chatID int64)
 	OnSearchFn               func(query string)
 	OnFilterFn               func(filter ChatFilter)
 	OnThemeChangedFn         func(theme ThemeMode)
@@ -397,6 +434,11 @@ func (c Callbacks) OnSendText(chatID int64, text string) {
 func (c Callbacks) OnLoadEarlier(chatID int64) {
 	if c.OnLoadEarlierFn != nil {
 		c.OnLoadEarlierFn(chatID)
+	}
+}
+func (c Callbacks) OnLoadNewer(chatID int64) {
+	if c.OnLoadNewerFn != nil {
+		c.OnLoadNewerFn(chatID)
 	}
 }
 func (c Callbacks) OnSearch(query string) {

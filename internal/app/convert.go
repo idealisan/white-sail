@@ -1,12 +1,14 @@
 package app
 
 import (
-	"fmt"
 	"hash/fnv"
 	"strings"
 	"time"
 
+	"github.com/gotd/td/tg"
+
 	"github.com/idealisan/white-sail/internal/domain"
+	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/view"
 )
@@ -23,17 +25,9 @@ func maskSecret(s string) string {
 	return s[:4] + "…" + s[len(s)-4:]
 }
 
-// selectedProxy 返回启用状态下被选中的代理条目。
+// selectedProxy 返回启用状态下被选中的代理条目（委托 domain）。
 func selectedProxy(s domain.Settings) (domain.ProxyEntry, bool) {
-	if !s.ProxyEnabled {
-		return domain.ProxyEntry{}, false
-	}
-	for _, entry := range s.ProxyList {
-		if entry.Selected {
-			return entry, true
-		}
-	}
-	return domain.ProxyEntry{}, false
+	return domain.SelectedProxy(s)
 }
 
 // proxyResolverLabel 描述交给 telegram 包的 resolver 选择意图。
@@ -66,6 +60,150 @@ func proxyLogAttrs(s domain.Settings) []any {
 	return append(attrs, "proxy_user_set", entry.User != "", "proxy_pass_set", entry.Pass != "")
 }
 
+// statusToView 把本地消息状态投影到 view。乐观消息状态由 app 的 pending 承载。
+func statusToView(s view.MessageStatus) view.MessageStatus {
+	switch s {
+	case view.MessageSending, view.MessageRead, view.MessageFailed:
+		return s
+	default:
+		return view.MessageSent
+	}
+}
+
+// kindToView 把 domain.Kind 的字符串投影到 view.MessageKind（两者取值一致）。
+func kindToView(k string) view.MessageKind {
+	switch k {
+	case "photo":
+		return view.KindPhoto
+	case "audio":
+		return view.KindAudio
+	case "voice":
+		return view.KindVoice
+	case "video":
+		return view.KindVideo
+	case "video_note":
+		return view.KindVideoNote
+	case "file":
+		return view.KindFile
+	case "link":
+		return view.KindLink
+	case "sticker":
+		return view.KindSticker
+	case "gif":
+		return view.KindGIF
+	case "location":
+		return view.KindLocation
+	case "contact":
+		return view.KindContact
+	case "poll":
+		return view.KindPoll
+	case "dice":
+		return view.KindDice
+	case "game":
+		return view.KindGame
+	case "story":
+		return view.KindStory
+	case "other":
+		return view.KindOther
+	default:
+		return view.KindText
+	}
+}
+
+// viewMediaFromTG 从 tg.Message 的媒体投影到 view.MessageMedia（app 做 view 投影）。
+func viewMediaFromTG(m *tg.Message) *view.MessageMedia {
+	if m == nil {
+		return nil
+	}
+	media := m.Media
+	if media == nil {
+		return nil
+	}
+	// 无展示内容的类型（Unsupported / Empty）返回 nil，走纯文本气泡。
+	switch media.(type) {
+	case *tg.MessageMediaEmpty, *tg.MessageMediaUnsupported:
+		return nil
+	}
+	w, h := domain.Dimensions(media)
+	out := &view.MessageMedia{ThumbHint: domain.ThumbHint(media), Width: w, Height: h}
+	switch v := media.(type) {
+	case *tg.MessageMediaDocument:
+		if doc, ok := v.Document.(*tg.Document); ok {
+			out.MimeType = doc.MimeType
+			out.SizeBytes = doc.Size
+			for _, attr := range doc.Attributes {
+				switch a := attr.(type) {
+				case *tg.DocumentAttributeAudio:
+					out.DurationSec = a.Duration
+					if title := a.Title; title != "" {
+						out.FileName = title
+					}
+				case *tg.DocumentAttributeVideo:
+					out.DurationSec = int(a.Duration)
+					out.Width, out.Height = a.W, a.H
+				case *tg.DocumentAttributeFilename:
+					out.FileName = a.FileName
+				}
+			}
+		}
+	case *tg.MessageMediaWebPage:
+		if page, ok := v.Webpage.(*tg.WebPage); ok {
+			out.URL = page.URL
+			out.Title = page.Title
+			out.Description = page.Description
+		}
+	}
+	return out
+}
+
+// chatRowFrom 把会话记录 + 最后一条消息投影到 view.ChatRow。
+func (a *App) chatRowFrom(c store.ChatRecord, last *tg.Message, now time.Time) view.ChatRow {
+	title := domain.ChatTitle(c.Title, c.ID)
+	stamp := c.SortKey
+	text := domain.Summary(last)
+	if text != "" && last != nil && last.Date > 0 {
+		stamp = int64(last.Date)
+	}
+	return view.ChatRow{
+		ID:           c.ID,
+		Title:        title,
+		Initial:      firstRune(title),
+		AvatarColor:  domain.AvatarColor(title, c.ID),
+		AvatarPath:   a.avatarPathFor(c.ID),
+		LastMessage:  text,
+		TimeLabel:    chatStampLabel(stamp, now),
+		UnreadCount:  c.UnreadCount,
+		IsGroup:      c.Type != "private",
+		Muted:        c.Muted,
+		Pinned:       c.Pinned,
+		ReadPosition: c.ReadInboxMaxID,
+	}
+}
+
+// contactRowFrom 把会话记录投影到 view.ContactRow。
+func (a *App) contactRowFrom(c store.ChatRecord) view.ContactRow {
+	title := strings.TrimSpace(c.Title)
+	if title == "" {
+		title = "联系人 " + itoa64(c.ID)
+	}
+	return view.ContactRow{
+		ID:          c.ID,
+		Title:       title,
+		Initial:     firstRune(title),
+		AvatarColor: domain.AvatarColor(title, c.ID),
+		AvatarPath:  a.avatarPathFor(c.ID),
+		IsGroup:     c.Type != "private",
+	}
+}
+
+func firstRune(s string) string {
+	for _, r := range strings.TrimSpace(s) {
+		return string(r)
+	}
+	return "?"
+}
+
+// maskPhone 对手机号字符串脱敏（登录阶段只有字符串，尚无 tg.User）。
 func maskPhone(phone string) string {
 	s := strings.TrimSpace(phone)
 	if len(s) < 8 {
@@ -84,21 +222,10 @@ func maskPhone(phone string) string {
 	return s[:3] + " **** " + suffix
 }
 
-func initial(title string) string {
-	s := strings.TrimSpace(title)
-	if s == "" {
-		return "?"
-	}
-	for _, r := range s {
-		return string(r)
-	}
-	return "?"
-}
-
-// avatarColor 用标题与 ID 的 FNV 哈希生成确定性浅色，不依赖随机源。
-func avatarColor(title string, id int64) uint32 {
+// avatarColor 用 seed 字符串与 ID 的 FNV 哈希生成确定性浅色（本地占位）。
+func avatarColor(seed string, id int64) uint32 {
 	h := fnv.New32a()
-	_, _ = h.Write([]byte(fmt.Sprintf("%s#%d", title, id)))
+	_, _ = h.Write([]byte(seed + "#" + itoa64(id)))
 	v := h.Sum32()
 	r := 0x80 + int((v>>16)&0x7f)
 	g := 0x80 + int((v>>8)&0x7f)
@@ -106,75 +233,37 @@ func avatarColor(title string, id int64) uint32 {
 	return uint32(r)<<16 | uint32(g)<<8 | uint32(b)
 }
 
-func statusFromDomain(s domain.MessageStatus) view.MessageStatus {
-	switch s {
-	case domain.MessageSending:
-		return view.MessageSending
-	case domain.MessageRead:
-		return view.MessageRead
-	case domain.MessageFailed:
-		return view.MessageFailed
-	default:
-		return view.MessageSent
+func itoa64(v int64) string {
+	if v == 0 {
+		return "0"
 	}
+	neg := v < 0
+	if neg {
+		v = -v
+	}
+	var buf [20]byte
+	i := len(buf)
+	for v > 0 {
+		i--
+		buf[i] = byte('0' + v%10)
+		v /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
 }
 
-// viewKindFromDomain 把领域层内容类型映射为视图层类型（018-B / docs/019 §7）。
-// 领域层零值（纯文本）映射为 view.KindText，渲染层同时兼容 "" 零值。
-func viewKindFromDomain(k domain.MessageKind) view.MessageKind {
-	switch k {
-	case domain.MessageKindPhoto:
-		return view.KindPhoto
-	case domain.MessageKindAudio:
-		return view.KindAudio
-	case domain.MessageKindVideo:
-		return view.KindVideo
-	case domain.MessageKindFile:
-		return view.KindFile
-	case domain.MessageKindLink:
-		return view.KindLink
-	case domain.MessageKindOther:
-		return view.KindOther
-	default:
-		return view.KindText
-	}
-}
-
-// viewMediaFromDomain 拷贝富媒体元数据到视图层（018-B），nil 原样返回。
-func viewMediaFromDomain(m *domain.MessageMedia) *view.MessageMedia {
-	if m == nil {
-		return nil
-	}
-	return &view.MessageMedia{
-		FileName:    m.FileName,
-		MimeType:    m.MimeType,
-		SizeBytes:   m.SizeBytes,
-		DurationSec: m.DurationSec,
-		Width:       m.Width,
-		Height:      m.Height,
-		URL:         m.URL,
-		Title:       m.Title,
-		Description: m.Description,
-		ThumbHint:   m.ThumbHint,
-	}
-}
-
-func timeLabel(date int64) string {
-	if date <= 0 {
-		return ""
-	}
-	return time.Unix(date, 0).Format("15:04")
-}
-
-func chatTimeLabel(date int64, now time.Time) string {
+func chatStampLabel(date int64, now time.Time) string {
 	if date <= 0 {
 		return ""
 	}
 	d := time.Unix(date, 0)
-	if sameDay(date, now.Unix()) {
+	if d.Year() == now.Year() && d.YearDay() == now.YearDay() {
 		return d.Format("15:04")
 	}
-	if sameDay(date, now.AddDate(0, 0, -1).Unix()) {
+	if d.Year() == now.AddDate(0, 0, -1).Year() && d.YearDay() == now.AddDate(0, 0, -1).YearDay() {
 		return "昨天"
 	}
 	if d.Year() == now.Year() {
@@ -183,14 +272,72 @@ func chatTimeLabel(date int64, now time.Time) string {
 	return d.Format("2006-01-02")
 }
 
-func dateLabel(date, previous int64) string {
-	if date <= 0 || sameDay(date, previous) {
-		return ""
+// messageRows 把 tg.Message + 乐观消息投影到 view.MessageRow。
+func (a *App) messageRows(msgs []*tg.Message, statuses map[int]view.MessageStatus) []view.MessageRow {
+	rows := make([]view.MessageRow, 0, len(msgs))
+	var previous int64
+	for _, m := range msgs {
+		if m == nil {
+			continue
+		}
+		name := "我"
+		avatarPath := a.avatarPathFor(domain.ChatID(m))
+		senderInitial := "我"
+		senderColor := domain.AvatarColor("我", 0)
+		if m.Out {
+			avatarPath = a.selfAvatarPath()
+		} else {
+			sender := domain.SenderName(m, a.users)
+			if sender != "" {
+				name = sender
+			}
+			senderID := domain.SenderID(m)
+			// 发送者头像优先用用户缓存；没有时用首字占位。
+			if senderID > 0 {
+				if p := a.avatarPathFor(senderID); p != "" {
+					avatarPath = p
+				} else {
+					avatarPath = ""
+				}
+			}
+			senderInitial = firstRune(name)
+			senderColor = domain.AvatarColor(name, senderID)
+		}
+		status := view.MessageSent
+		if s, ok := statuses[m.ID]; ok {
+			status = statusToView(s)
+		}
+		date := int64(m.Date)
+		var dateLabelStr string
+		if date > 0 && !sameDayInt(date, previous) {
+			dateLabelStr = chatStampLabel(date, time.Now())
+		}
+		kind := domain.Kind(m.Media)
+		rows = append(rows, view.MessageRow{
+			ID:            int64(m.ID),
+			ChatID:        domain.ChatID(m),
+			SenderID:      domain.SenderID(m),
+			SenderName:    name,
+			SenderInitial: senderInitial,
+			SenderColor:   senderColor,
+			Text:          m.Message,
+			AvatarPath:    avatarPath,
+			TimeLabel:     domain.TimeLabel(m, time.Local),
+			Outgoing:      m.Out,
+			Status:        status,
+			Kind:          kindToView(kind),
+			Media:         viewMediaFromTG(m),
+			DateLabel:     dateLabelStr,
+			Date:          date,
+			DayKey:        domain.DayKey(m, time.Local),
+			DayLabel:      domain.DayLabel(m, time.Local),
+		})
+		previous = date
 	}
-	return chatTimeLabel(date, time.Now())
+	return rows
 }
 
-func sameDay(a, b int64) bool {
+func sameDayInt(a, b int64) bool {
 	if a <= 0 || b <= 0 {
 		return false
 	}
@@ -198,105 +345,25 @@ func sameDay(a, b int64) bool {
 	return ta.Year() == tb.Year() && ta.YearDay() == tb.YearDay()
 }
 
-func chatRowFromDomain(c domain.Chat, last domain.Message, now time.Time) view.ChatRow {
-	title := strings.TrimSpace(c.Title)
-	if title == "" {
-		title = fmt.Sprintf("会话 %d", c.ID)
-	}
-	stamp := c.SortKey
-	text := ""
-	if last.Text != "" {
-		text = last.Text
-		if last.Date > 0 {
-			stamp = last.Date
-		}
-	}
-	return view.ChatRow{
-		ID:          c.ID,
-		Title:       title,
-		Initial:     initial(title),
-		AvatarColor: avatarColor(title, c.ID),
-		LastMessage: text,
-		TimeLabel:   chatTimeLabel(stamp, now),
-		UnreadCount: c.UnreadCount,
-		IsGroup:     c.Type != domain.ChatPrivate,
-		Muted:       c.Muted,
-		Pinned:      c.Pinned,
-	}
-}
-
-// contactRowFromDomain 把私聊会话转换为联系人行，不包含任何消息内容。
-func contactRowFromDomain(c domain.Chat) view.ContactRow {
-	title := strings.TrimSpace(c.Title)
-	if title == "" {
-		title = fmt.Sprintf("联系人 %d", c.ID)
-	}
-	return view.ContactRow{
-		ID:          c.ID,
-		Title:       title,
-		Initial:     initial(title),
-		AvatarColor: avatarColor(title, c.ID),
-		IsGroup:     c.Type != domain.ChatPrivate,
-	}
-}
-
-// chatTitle 从已加载的会话列表中取标题，仅用于消息发送者占位名。
-func (a *App) chatTitle(chatID int64) string {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-	for _, c := range a.allChats {
-		if c.ID == chatID {
-			if t := strings.TrimSpace(c.Title); t != "" {
-				return t
-			}
-		}
-	}
-	return "对方"
-}
-
-func (a *App) messageRows(msgs []domain.Message) []view.MessageRow {
-	rows := make([]view.MessageRow, 0, len(msgs))
-	var previous int64
-	for _, m := range msgs {
-		name := "我"
-		if !m.Outgoing {
-			name = a.chatTitle(m.ChatID)
-		}
-		rows = append(rows, view.MessageRow{
-			ID:         m.ID,
-			ChatID:     m.ChatID,
-			SenderID:   m.SenderID,
-			SenderName: name,
-			Text:       m.Text,
-			TimeLabel:  timeLabel(m.Date),
-			Outgoing:   m.Outgoing,
-			Status:     statusFromDomain(m.Status),
-			Kind:       viewKindFromDomain(m.Kind),   // 018-B：内容类型
-			Media:      viewMediaFromDomain(m.Media), // 018-B：富媒体元数据，纯文本为 nil
-			DateLabel:  dateLabel(m.Date, previous),
-		})
-		previous = m.Date
-	}
-	return rows
-}
-
-// appendUnique 把 msgs 中未出现的消息追加到 dst；非正数 ID（乐观消息）由调用方单独管理。
-func appendUnique(dst []domain.Message, msgs ...domain.Message) []domain.Message {
-	seen := make(map[int64]bool, len(dst)+len(msgs))
+// appendUnique 按 ID 去重；乐观消息（ID<=0）由调用方单独管理。
+func appendUnique(dst []*tg.Message, msgs ...*tg.Message) []*tg.Message {
+	seen := make(map[int]bool, len(dst)+len(msgs))
+	out := make([]*tg.Message, 0, len(dst)+len(msgs))
 	for _, m := range dst {
-		seen[m.ID] = true
+		if m != nil && m.ID > 0 && !seen[m.ID] {
+			seen[m.ID] = true
+			out = append(out, m)
+		}
 	}
 	for _, m := range msgs {
-		if m.ID <= 0 || seen[m.ID] {
-			continue
+		if m != nil && m.ID > 0 && !seen[m.ID] {
+			seen[m.ID] = true
+			out = append(out, m)
 		}
-		seen[m.ID] = true
-		dst = append(dst, m)
 	}
-	return dst
+	return out
 }
 
-// viewCodeDelivery 把协议层渠道映射为视图层渠道（009）。
 func viewCodeDelivery(delivery telegram.CodeDelivery) view.CodeDelivery {
 	switch delivery {
 	case telegram.CodeDeliveryApp:
@@ -324,30 +391,29 @@ func viewCodeDelivery(delivery telegram.CodeDelivery) view.CodeDelivery {
 	}
 }
 
-// codeHint 按实际下发渠道生成提示文案（009）。手机号只使用脱敏值。
 func codeHint(delivery view.CodeDelivery, maskedPhone string) string {
 	switch delivery {
 	case view.CodeDeliveryApp:
-		return "渠道：Telegram 客户端消息。验证码已发送到你其他已登录的 Telegram 客户端，请在那台设备上查看。"
+		return "验证码已发送到你已登录的 Telegram 客户端，请在已登录设备上查看。"
 	case view.CodeDeliverySMS:
-		return "渠道：短信。验证码已通过短信发送至 " + maskedPhone + "，请查看短信。"
+		return "验证码已通过短信发送至 " + maskedPhone
 	case view.CodeDeliveryCall:
-		return "渠道：语音电话。验证码将通过电话语音告知，请注意接听。"
+		return "正在通过电话语音播报验证码至 " + maskedPhone
 	case view.CodeDeliveryFlashCall:
-		return "渠道：自动挂断来电。请查看来电号码以获取验证码。"
+		return "正在通过闪呼验证 " + maskedPhone
 	case view.CodeDeliveryMissedCall:
-		return "渠道：未接来电。请查看未接来电，来电号码末尾几位即为验证码。"
+		return "验证码将通过未接来电发送至 " + maskedPhone
 	case view.CodeDeliveryEmail:
-		return "渠道：登录邮箱。验证码已发送至你的登录邮箱，请查收。"
+		return "验证码已发送至你的登录邮箱"
 	case view.CodeDeliveryFragment:
-		return "渠道：Fragment。验证码已通过 Fragment 发送，请到 Fragment 平台查看。"
+		return "验证码已通过 Fragment 发送"
 	case view.CodeDeliveryFirebase:
-		return "渠道：短信。验证码将通过短信发送，请稍候。"
+		return "验证码已通过 Firebase 短信发送至 " + maskedPhone
 	case view.CodeDeliverySMSWord:
-		return "渠道：短信单词。验证码已通过短信发送，形式为一个单词，请按提示输入。"
+		return "请输入短信中的单词验证码"
 	case view.CodeDeliverySMSPhrase:
-		return "渠道：短信短语。验证码已通过短信发送，形式为一个短语，请按提示输入。"
+		return "请输入短信中的短语验证码"
 	default:
-		return "渠道未确认。验证码已发送，请查看你的 Telegram 客户端或短信。"
+		return "验证码已发送到 Telegram 客户端或短信，请输入收到的验证码"
 	}
 }

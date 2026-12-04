@@ -19,6 +19,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/gotd/td/tg"
+
+	"github.com/idealisan/white-sail/internal/cache"
 	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/telegram"
@@ -36,9 +39,17 @@ type ClientFactory func(telegram.Options) (telegram.Client, error)
 // Deps 是创建 App 所需的外部依赖。
 type Deps struct {
 	Store     store.Store
+	Cache     cache.Store
 	DataDir   string
 	NewClient ClientFactory
 	Version   string
+}
+
+// pendingMsg 是本地乐观消息：tg.Message 原始结构 + 本地发送状态。
+// sending / failed 是 Telegram 没有的本地概念，不写进 tg.Message。
+type pendingMsg struct {
+	msg    *tg.Message
+	status view.MessageStatus
 }
 
 // App 持有可变状态与所有客户端引用；对视图暴露事件处理器，
@@ -49,6 +60,7 @@ type App struct {
 	renderer view.Renderer
 
 	st        store.Store
+	cache     cache.Store
 	dataDir   string
 	newClient ClientFactory
 	settings  domain.Settings
@@ -62,11 +74,17 @@ type App struct {
 	phone    string // 仅内存，绝不写日志
 	codeHash string // 仅内存，绝不写日志
 
-	allChats     []domain.Chat
-	lastMessages map[int64]domain.Message
-	history      map[int64][]domain.Message
+	allChats     []store.ChatRecord
+	lastMessages map[int64]*tg.Message
+	history      map[int64][]*tg.Message
 	hasMore      map[int64]bool
-	pending      map[int64][]domain.Message
+	hasMoreNewer map[int64]bool
+	avatars      map[int64]string   // 会话 / 用户 ID -> 本地头像文件路径
+	users        map[int64]*tg.User // 用户缓存，用于群聊发送者名称解析
+	pending      map[int64][]pendingMsg
+	// pinnedAtRead 标记当前锁在服务端已读位置的会话：实时新消息只写缓存、
+	// 不改变消息区（避免被新消息拉走）；用户主动往下翻或自己发消息时解除。
+	pinnedAtRead map[int64]bool
 	search       string
 	filter       view.ChatFilter
 
@@ -81,6 +99,9 @@ func New(deps Deps) (*App, error) {
 	start := time.Now()
 	if deps.Store == nil {
 		return nil, errors.New("app: store 不能为空")
+	}
+	if deps.Cache == nil {
+		return nil, errors.New("app: cache 不能为空")
 	}
 	if strings.TrimSpace(deps.DataDir) == "" {
 		return nil, errors.New("app: 数据目录不能为空")
@@ -102,15 +123,20 @@ func New(deps Deps) (*App, error) {
 
 	a := &App{
 		st:           deps.Store,
+		cache:        deps.Cache,
 		dataDir:      deps.DataDir,
 		newClient:    factory,
 		settings:     settings,
 		ctx:          ctx,
 		cancel:       cancel,
-		lastMessages: make(map[int64]domain.Message),
-		history:      make(map[int64][]domain.Message),
+		lastMessages: make(map[int64]*tg.Message),
+		history:      make(map[int64][]*tg.Message),
 		hasMore:      make(map[int64]bool),
-		pending:      make(map[int64][]domain.Message),
+		hasMoreNewer: make(map[int64]bool),
+		avatars:      make(map[int64]string),
+		users:        make(map[int64]*tg.User),
+		pending:      make(map[int64][]pendingMsg),
+		pinnedAtRead: make(map[int64]bool),
 	}
 	sessionPath := filepath.Join(deps.DataDir, "telegram.session")
 	_, sessionErr := os.Stat(sessionPath)
@@ -305,6 +331,11 @@ func (a *App) Close() {
 		}
 		if err := a.st.Close(); err != nil {
 			slog.Error("app close store failed", "action", "app.Close", "err", err)
+		}
+		if a.cache != nil {
+			if err := a.cache.Close(); err != nil {
+				slog.Error("app close cache failed", "action", "app.Close", "err", err)
+			}
 		}
 		a.mu.RLock()
 		renderer := a.renderer

@@ -1,30 +1,41 @@
 // Package components 把 internal/ui 的渲染拆成可复用的纯函数组件（docs/019）。
 //
-// 约定：组件 = func Xxx(c *ui.Context, p XxxProps)，不持有、不依赖 *App；
+// 约定：组件 = func Xxx(c *ui.Context, p XxxProps)，不持有、不依赖 *App，
 // 主题一律从 c.Theme() 取；跨帧可变状态（输入草稿等）不放在组件里，
 // 由上层持有后经 props 传入（指针），用户意图通过 props 的 OnXxx 回调上抛。
 package components
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/idealisan/white-sail/internal/view"
 )
 
-// SettingsMenuEntry 是设置菜单的一个固定条目（标签 + 目标分节）。
+// SettingsMenuEntry 是设置菜单的一个固定条目（标签 + 目标分节 + iOS 风格图标）。
 type SettingsMenuEntry struct {
-	Label   string
-	Section view.SettingsSection
+	Label      string
+	Section    view.SettingsSection
+	Group      string // 分组标题：账号 / 通用 / 高级 / 其他
+	Glyph      string // 图标占位字符
+	GlyphColor ui.Color
 }
 
 // SettingsMenuEntries 是设置菜单的固定条目顺序（第二列）。
 var SettingsMenuEntries = []SettingsMenuEntry{
-	{Label: "账号", Section: view.SettingsAccount},
-	{Label: "外观", Section: view.SettingsAppearance},
-	{Label: "通知", Section: view.SettingsNotifications},
-	{Label: "Telegram API 凭据", Section: view.SettingsCredentials},
-	{Label: "网络代理", Section: view.SettingsProxy},
-	{Label: "关于", Section: view.SettingsAbout},
+	{Label: "账号", Section: view.SettingsAccount, Group: "账号",
+		Glyph: "人", GlyphColor: ui.RGB(52, 120, 246)},
+	{Label: "外观", Section: view.SettingsAppearance, Group: "通用",
+		Glyph: "日", GlyphColor: ui.RGB(245, 158, 11)},
+	{Label: "通知", Section: view.SettingsNotifications, Group: "通用",
+		Glyph: "铃", GlyphColor: ui.RGB(228, 75, 66)},
+	{Label: "Telegram API 凭据", Section: view.SettingsCredentials, Group: "高级",
+		Glyph: "钥", GlyphColor: ui.RGB(120, 120, 128)},
+	{Label: "网络代理", Section: view.SettingsProxy, Group: "高级",
+		Glyph: "网", GlyphColor: ui.RGB(10, 132, 255)},
+	{Label: "关于", Section: view.SettingsAbout, Group: "其他",
+		Glyph: "i", GlyphColor: ui.RGB(120, 120, 128)},
 }
 
 // SettingsPanelProps 是第二列设置面板（SettingsPanel）的 props。
@@ -34,13 +45,13 @@ type SettingsPanelProps struct {
 	OnSelect func(section view.SettingsSection) // 点击菜单项
 }
 
-// SettingsPanel 渲染第二列设置面板：标题 + 菜单（现 settingsPane）。
+// SettingsPanel 渲染第二列设置面板：标题 + 按 iOS 设置页风格分组的菜单。
 func SettingsPanel(c *ui.Context, p SettingsPanelProps) {
 	t := c.Theme()
 	ui.Column(c).Width(p.Width).FillHeight().Background(t.Background).
 		BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
-		ui.Column(c).Padding(16, 18).Gap(3).Children(func() {
-			ui.Text(c, "设置").FontSize(18).FontWeight(600).TextColor(t.Text)
+		ui.Column(c).Padding(18, 20, 12, 20).Gap(3).Children(func() {
+			ui.Text(c, "设置").FontSize(22).FontWeight(600).TextColor(t.Text)
 			ui.Text(c, "选择要查看或修改的设置项").FontSize(11).TextColor(t.TextMuted)
 		})
 		SettingsMenu(c, SettingsMenuProps{Section: p.Section, OnSelect: p.OnSelect})
@@ -53,42 +64,64 @@ type SettingsMenuProps struct {
 	OnSelect func(section view.SettingsSection) // 点击菜单项
 }
 
-// SettingsMenu 渲染设置菜单项列表（现 settingsPane 内的菜单列）。
+// SettingsMenu 渲染设置菜单项列表：按 Group 分组，每组前有分组标题。
 func SettingsMenu(c *ui.Context, p SettingsMenuProps) {
-	ui.Column(c).Padding(8, 8).Gap(2).Children(func() {
-		for _, e := range SettingsMenuEntries {
-			SettingsMenuItem(c, SettingsMenuItemProps{
-				Label: e.Label, Item: e.Section, Active: p.Section, OnSelect: p.OnSelect,
-			})
+	lastGroup := ""
+	for _, e := range SettingsMenuEntries {
+		if e.Group != lastGroup {
+			settingsSectionHeader(c, e.Group)
+			lastGroup = e.Group
 		}
-	})
+		SettingsMenuItem(c, SettingsMenuItemProps{
+			Label: e.Label, Item: e.Section, Active: p.Section,
+			Glyph: e.Glyph, GlyphColor: e.GlyphColor, OnSelect: p.OnSelect,
+		})
+	}
+}
+
+func settingsSectionHeader(c *ui.Context, label string) {
+	t := c.Theme()
+	ui.Text(c, label).FontSize(11).FontWeight(600).TextColor(t.TextMuted).
+		Padding(12, 20, 6, 20)
 }
 
 // SettingsMenuItemProps 是单个设置菜单项（SettingsMenuItem）的 props。
 type SettingsMenuItemProps struct {
-	Label    string
-	Item     view.SettingsSection
-	Active   view.SettingsSection
-	OnSelect func(section view.SettingsSection)
+	Label      string
+	Item       view.SettingsSection
+	Active     view.SettingsSection
+	Glyph      string
+	GlyphColor ui.Color
+	OnSelect   func(section view.SettingsSection)
 }
 
-// SettingsMenuItem 渲染一个设置菜单项；选中项用主题强调色底（现 settingsMenuItem）。
+// SettingsMenuItem 渲染一个设置菜单项：整栏矩形 + 底部分隔线，左侧彩色图标，
+// 中间标题，右侧箭头；选中项用主题强调色底。
 func SettingsMenuItem(c *ui.Context, p SettingsMenuItemProps) {
 	t := c.Theme()
 	selected := p.Item == p.Active
-	row := ui.Box(c).Height(38).Padding(8, 12).Radius(8).Cursor(ui.CursorPointer).
-		Label(p.Label)
+	row := ui.Box(c).Height(46).Padding(8, 16).Cursor(ui.CursorPointer).
+		Label(p.Label).BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
+	primary := t.Text
+	secondary := t.TextMuted
 	if selected {
 		row.Background(t.Accent)
+		primary, secondary = t.AccentText, t.AccentText.Alpha(0.8)
 	} else if row.Hovered() {
 		row.Background(t.SurfaceHover)
 	}
 	row.Children(func() {
-		textColor := t.Text
-		if selected {
-			textColor = t.AccentText
-		}
-		ui.Text(c, p.Label).FontSize(13).FontWeight(600).TextColor(textColor)
+		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
+			if p.Glyph != "" {
+				ui.Box(c).Size(26, 26).Radius(7).Background(p.GlyphColor).
+					AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+					ui.Text(c, p.Glyph).FontSize(12).FontWeight(600).TextColor(white)
+				})
+			}
+			ui.Text(c, p.Label).FontSize(14).TextColor(primary).Grow(1).
+				MaxLines(1).Ellipsis("...")
+			ui.Text(c, "›").FontSize(18).TextColor(secondary)
+		})
 	})
 	if row.Clicked() && p.OnSelect != nil {
 		p.OnSelect(p.Item)
@@ -121,8 +154,11 @@ type SettingsContentProps struct {
 	BackButton func(c *ui.Context) // Stacked 时渲染返回按钮（栈式返回逻辑由上层注入）
 
 	// 账号分节
-	AccountPhone, AccountUsername string
-	OnLogout                      func()
+	AccountPhone, AccountPhoneFull      string
+	AccountUsername, AccountDisplayName string
+	ShowPhone                           bool
+	OnTogglePhone                       func()
+	OnLogout                            func()
 
 	// 通知分节
 	NotificationsEnabled   bool
@@ -143,13 +179,13 @@ type SettingsContentProps struct {
 func SettingsContent(c *ui.Context, p SettingsContentProps) {
 	t := c.Theme()
 	ui.Scroll(c).Grow(1).Scrollbars(true).Children(func() {
-		ui.Column(c).Fill().Padding(28, 32).Gap(12).Children(func() {
+		ui.Column(c).Fill().Padding(28, 32).Gap(14).Children(func() {
 			if p.Stacked && p.BackButton != nil {
 				ui.Row(c).AlignItems(ui.Center).Children(func() {
 					p.BackButton(c)
 				})
 			}
-			ui.Text(c, SettingsTitle(p.Section)).FontSize(20).FontWeight(600).TextColor(t.Text)
+			ui.Text(c, SettingsTitle(p.Section)).FontSize(24).FontWeight(600).TextColor(t.Text)
 
 			switch p.Section {
 			case view.SettingsAppearance:
@@ -168,7 +204,10 @@ func SettingsContent(c *ui.Context, p SettingsContentProps) {
 				AboutSection(c, AboutSectionProps{Version: p.Version})
 			default:
 				AccountSection(c, AccountSectionProps{
-					Phone: p.AccountPhone, Username: p.AccountUsername, OnLogout: p.OnLogout,
+					Phone: p.AccountPhone, PhoneFull: p.AccountPhoneFull,
+					Username: p.AccountUsername, DisplayName: p.AccountDisplayName,
+					ShowPhone: p.ShowPhone, OnTogglePhone: p.OnTogglePhone,
+					OnLogout: p.OnLogout,
 				})
 			}
 		})
@@ -177,25 +216,97 @@ func SettingsContent(c *ui.Context, p SettingsContentProps) {
 
 // AccountSectionProps 是「账号」分节的 props。
 type AccountSectionProps struct {
-	Phone, Username string
-	OnLogout        func()
+	Phone, PhoneFull      string
+	Username, DisplayName string
+	ShowPhone             bool
+	OnTogglePhone         func()
+	OnLogout              func()
 }
 
-// AccountSection 渲染「账号」分节（现 settingsAccount）。
+// AccountSection 渲染「账号」分节：系统设置式信息卡 + 手机号眼睛开关。
 func AccountSection(c *ui.Context, p AccountSectionProps) {
-	SettingRow(c, SettingRowProps{Label: "手机号", Value: p.Phone})
-	SettingRow(c, SettingRowProps{Label: "用户名", Value: p.Username})
+	phone := p.Phone
+	if p.ShowPhone && p.PhoneFull != "" {
+		phone = p.PhoneFull
+	}
+	if phone == "" {
+		phone = "未设置"
+	}
+	username := strings.TrimSpace(p.Username)
+	if username == "" {
+		username = strings.TrimSpace(p.DisplayName)
+	}
+	if username == "" {
+		username = "未设置"
+	}
+
+	settingsCard(c, func() {
+		settingsValueRow(c, "手机号", phone, func() {
+			phoneEyeToggle(c, p.ShowPhone, p.OnTogglePhone)
+		})
+		settingsCardDivider(c, 142)
+		settingsValueRow(c, "用户名", username, nil)
+	})
+
+	t := c.Theme()
+	ui.Text(c, "手机号默认隐藏，点击眼睛按钮可在本机临时显示完整号码。").
+		FontSize(12).TextColor(t.TextMuted)
 	if ui.Button(c, "退出登录").Margin(6, 0, 0, 0).Clicked() && p.OnLogout != nil {
 		p.OnLogout()
+	}
+}
+
+// phoneEyeToggle 是手机号右侧的眼睛按钮：默认闭眼，点击切换显示/隐藏。
+//
+// 关键：mygo 只有在元素有子节点时才会执行 Draw 回调；纯 Draw 的 Box 不会
+// 绘制任何东西，看起来就像按钮不存在。这里放一个透明占位子节点，
+// 同时给按钮一个低对比度底和明确边框，确保在系统设置卡片里肉眼可见。
+func phoneEyeToggle(c *ui.Context, visible bool, onToggle func()) {
+	t := c.Theme()
+	button := ui.Box(c).Size(30, 26).Radius(6).Cursor(ui.CursorPointer).
+		Label("显示或隐藏完整手机号").AlignItems(ui.Center).Justify(ui.Center).
+		BorderWidth(1).BorderColor(t.Border)
+	if button.Hovered() {
+		button.Background(t.SurfaceHover)
+	} else {
+		button.Background(t.Background)
+	}
+	button.Draw(func(p *ui.Painter, r ui.Rect) {
+		cx, cy := r.X+r.W/2, r.Y+r.H/2
+		ink := t.Text
+		var eye ui.Path
+		eye.MoveTo(cx-9, cy).
+			QuadTo(cx, cy-6.5, cx+9, cy).
+			QuadTo(cx, cy+6.5, cx-9, cy)
+		p.StrokePath(&eye, 1.6, ink)
+		var pupil ui.Path
+		pupil.MoveTo(cx, cy-3.2).
+			QuadTo(cx+3.2, cy, cx, cy+3.2).
+			QuadTo(cx-3.2, cy, cx, cy-3.2)
+		p.FillPath(&pupil, ink)
+		if !visible {
+			var slash ui.Path
+			slash.MoveTo(cx-9, cy+7).LineTo(cx+9, cy-7)
+			p.StrokePath(&slash, 1.6, ink)
+		}
+	})
+	// 透明占位子节点：让 mygo 执行上面的 Draw 回调。
+	button.Children(func() {
+		ui.Box(c).Size(1, 1).Background(ui.RGBA(0, 0, 0, 0))
+	})
+	if button.Clicked() && onToggle != nil {
+		onToggle()
 	}
 }
 
 // AppearanceSection 渲染「外观」分节（现 settingsAppearance，纯展示）。
 func AppearanceSection(c *ui.Context) {
 	t := c.Theme()
-	SettingRow(c, SettingRowProps{Label: "主题", Value: "跟随系统"})
-	ui.Text(c, "浅色 / 深色外观由系统设置决定。").
-		FontSize(12).TextColor(t.TextMuted).Margin(6, 0, 0, 0)
+	settingsCard(c, func() {
+		settingsValueRow(c, "主题", "跟随系统", nil)
+	})
+	ui.Text(c, "浅色 / 深色外观由系统设置决定，界面配色会自动适配。").
+		FontSize(12).TextColor(t.TextMuted)
 }
 
 // NotificationsSectionProps 是「通知」分节的 props。
@@ -208,10 +319,14 @@ type NotificationsSectionProps struct {
 // 复选框的值在组件内复制一份（与原实现一致），变化时通过 OnChanged 上抛。
 func NotificationsSection(c *ui.Context, p NotificationsSectionProps) {
 	notify := p.Enabled
-	ui.Checkbox(c, &notify, "允许新消息系统通知").OnChange(func() {
-		if p.OnChanged != nil {
-			p.OnChanged(notify)
-		}
+	settingsCard(c, func() {
+		ui.Row(c).MinHeight(48).Padding(10, 16).AlignItems(ui.Center).Children(func() {
+			ui.Checkbox(c, &notify, "允许新消息系统通知").OnChange(func() {
+				if p.OnChanged != nil {
+					p.OnChanged(notify)
+				}
+			})
+		})
 	})
 }
 
@@ -223,14 +338,16 @@ type CredentialsSectionProps struct {
 
 // CredentialsSection 渲染「凭据」分节（现 settingsCredentials）。
 func CredentialsSection(c *ui.Context, p CredentialsSectionProps) {
-	onEdit := func(field string) func() {
-		if p.OnEdit == nil {
-			return nil
+	editButton := func(field string) {
+		if ui.Button(c, "修改").Clicked() && p.OnEdit != nil {
+			p.OnEdit(field)
 		}
-		return func() { p.OnEdit(field) }
 	}
-	SettingRow(c, SettingRowProps{Label: "api_id", Value: p.APIID, OnEdit: onEdit("api_id")})
-	SettingRow(c, SettingRowProps{Label: "api_hash", Value: p.APIHash, OnEdit: onEdit("api_hash")})
+	settingsCard(c, func() {
+		settingsValueRow(c, "api_id", p.APIID, func() { editButton("api_id") })
+		settingsCardDivider(c, 142)
+		settingsValueRow(c, "api_hash", p.APIHash, func() { editButton("api_hash") })
+	})
 }
 
 // SettingsProxySection 渲染「网络代理」分节：直接调用上层注入的渲染器（现 settingsProxy）。
@@ -249,14 +366,41 @@ type AboutSectionProps struct {
 
 // AboutSection 渲染「关于」分节（现 settingsAbout）。
 func AboutSection(c *ui.Context, p AboutSectionProps) {
-	t := c.Theme()
 	version := p.Version
 	if version == "" {
 		version = "v0.1.0"
 	}
-	ui.Text(c, "White Sail "+version).FontSize(13).TextColor(t.Text)
-	ui.Text(c, "基于 mygo 原生 UI；设置与缓存仅保存在本机 SQLite。").
-		FontSize(12).TextColor(t.TextMuted).Margin(6, 0, 0, 0)
+	settingsCard(c, func() {
+		settingsValueRow(c, "版本", "White Sail "+version, nil)
+		settingsCardDivider(c, 142)
+		settingsValueRow(c, "数据", "仅保存在本机 SQLite", nil)
+		settingsCardDivider(c, 142)
+		settingsValueRow(c, "界面", "mygo 原生 UI", nil)
+	})
+}
+
+// settingsCard 是 iOS 设置页式分组卡片：一行行信息，底部用细分隔线切分。
+func settingsCard(c *ui.Context, rows func()) {
+	t := c.Theme()
+	ui.Column(c).Width(620).Background(t.Surface).Radius(10).Border(1, t.Border).
+		Children(rows)
+}
+
+func settingsCardDivider(c *ui.Context, inset float32) {
+	t := c.Theme()
+	ui.Box(c).Height(1).Background(t.Border).Margin(0, 0, 0, inset)
+}
+
+func settingsValueRow(c *ui.Context, label, value string, trailing func()) {
+	t := c.Theme()
+	ui.Row(c).MinHeight(48).Padding(10, 16).AlignItems(ui.Center).Gap(16).Children(func() {
+		ui.Text(c, label).FontSize(14).TextColor(t.Text).Width(110)
+		ui.Text(c, value).FontSize(14).TextColor(t.TextMuted).Grow(1).
+			MaxLines(1).Ellipsis("...")
+		if trailing != nil {
+			trailing()
+		}
+	})
 }
 
 // SettingRowProps 是设置行（SettingRow）的 props；OnEdit 非空时行尾带「修改」按钮。

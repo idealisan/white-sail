@@ -18,6 +18,8 @@ type MessageItemProps struct {
 	// FindChat 解析 incoming 消息发送者所属的会话，用于画头像；
 	// 返回 nil（或群组/频道）时头像保留空位，尖角仍指向该位置。
 	FindChat func(chatID int64) *view.ChatRow
+	// AvatarSource 是上层注入的本地头像加载器；nil 时回退首字母占位。
+	AvatarSource func(path string) ui.ImageSource
 }
 
 // MessageItem 渲染整条消息：一个长方形区域 = 头像 + Bubble（真气泡）+ 外置时间。
@@ -38,16 +40,25 @@ func MessageItem(c *ui.Context, p MessageItemProps) {
 			MessageAvatar(c, p)
 		}
 
-		if isMediaKind(msg.Kind) && msg.Media != nil {
+		if isMediaKind(msg.Kind) {
 			// 富媒体消息（018-B / 019 §7）：气泡内渲染媒体块 + caption，气泡宽度
 			// 固定为 卡片宽 + 左右 padding（不走文本气泡的自动占宽）；气泡背景、
 			// 尖角、外置时间与状态勾逻辑与纯文本完全一致（复用 BubbleShape）。
+			captionColor := t.Text
+			if msg.Outgoing {
+				captionColor = t.AccentText
+			}
 			Bubble(c, BubbleProps{
-				Outgoing:   msg.Outgoing,
-				Status:     msg.Status,
-				FixedWidth: mediaCardWidth + 14 + bubblePadR(msg.Outgoing),
+				Outgoing: msg.Outgoing,
+				Status:   msg.Status,
+				// Width 作用于内容盒，padding 由气泡自身叠加；总宽 ≈ 卡片 240
+				// + 左右 padding 28 + 尖角 6 = 274 DIP（018-B）。
+				FixedWidth: mediaCardWidth,
 				Content: func(c *ui.Context) {
-					MediaBlock(c, MediaProps{Kind: msg.Kind, Media: msg.Media, Caption: msg.Text})
+					MediaBlock(c, MediaProps{
+						Kind: msg.Kind, Media: msg.Media,
+						Caption: msg.Text, CaptionColor: captionColor,
+					})
 				},
 			})
 		} else {
@@ -63,27 +74,39 @@ func MessageItem(c *ui.Context, p MessageItemProps) {
 	})
 }
 
-// MessageAvatar 显示消息头像；群组/频道省略头像但保留空位，尖角仍指向该位置。
+// MessageAvatar 显示消息头像。
+// 自己的消息用自己头像；对方消息用发送者头像（群聊里是发言成员，不是群头像）。
+// app 已把发送者昵称、首字、颜色、头像路径投影到 MessageRow，这里只渲染。
 func MessageAvatar(c *ui.Context, p MessageItemProps) {
 	msg := p.Msg
 	if msg.Outgoing {
-		ui.Box(c).Size(34, 34).Radius(17).Background(ui.RGB(74, 144, 217)).
-			AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Text(c, "我").FontSize(13).TextColor(white)
+		Avatar(c, AvatarProps{
+			Initial: "我",
+			Color:   ui.RGB(74, 144, 217),
+			Size:    34,
+			Source:  loadAvatar(p.AvatarSource, msg.AvatarPath),
+			Label:   "头像：我",
 		})
 		return
 	}
-	var chat *view.ChatRow
-	if p.FindChat != nil {
-		chat = p.FindChat(msg.ChatID)
+	initial := msg.SenderInitial
+	if initial == "" {
+		// 兼容旧 view 数据：回退到会话头像占位。
+		if p.FindChat != nil {
+			if chat := p.FindChat(msg.ChatID); chat != nil {
+				initial = chat.Initial
+			}
+		}
 	}
-	if chat == nil || chat.IsGroup {
-		ui.Box(c).Size(34, 34).Shrink(0)
-		return
+	if initial == "" {
+		initial = "?"
 	}
-	ui.Box(c).Size(34, 34).Radius(17).Background(avatarColor(chat.AvatarColor)).
-		AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		ui.Text(c, chat.Initial).FontSize(13).TextColor(white)
+	Avatar(c, AvatarProps{
+		Initial: initial,
+		Color:   avatarColor(msg.SenderColor),
+		Size:    34,
+		Source:  loadAvatar(p.AvatarSource, msg.AvatarPath),
+		Label:   "头像：" + msg.SenderName,
 	})
 }
 
@@ -94,6 +117,8 @@ type MessageListProps struct {
 	Scroll   *ui.ScrollState // 非 nil 时接住列表滚动位置（到顶加载更早由调用方处理）
 	Msgs     []view.MessageRow
 	FindChat func(chatID int64) *view.ChatRow
+	// AvatarSource 是上层注入的本地头像加载器。
+	AvatarSource func(path string) ui.ImageSource
 }
 
 // MessageList 渲染消息虚拟列表：日期分隔行 + MessageItem ×N。
@@ -118,7 +143,7 @@ func MessageList(c *ui.Context, p MessageListProps) {
 				ui.Text(c, msg.DateLabel).FontSize(11).TextColor(t.TextMuted)
 			})
 		}
-		MessageItem(c, MessageItemProps{Msg: msg, FindChat: p.FindChat})
+		MessageItem(c, MessageItemProps{Msg: msg, FindChat: p.FindChat, AvatarSource: p.AvatarSource})
 	}).Grow(1).Padding(10, 18).Gap(10)
 	if p.Scroll != nil {
 		list.TrackScroll(p.Scroll)

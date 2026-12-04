@@ -47,7 +47,7 @@ func TestMediaKindsRenderKeyText(t *testing.T) {
 		{"▶", "▶ 640×360", "1:35", "徒步视频", "13:02"},                           // video：播放符 + 时长角标 + caption
 		{"需求文档-v3.docx", "1.2 MB", "13:03"},                                   // file：文件名 + 人类化大小
 		{"🔗 封面图", "White Sail 0.3 发布", "新版本支持富媒体消息。", "example.com", "13:04"}, // link
-		{"[不支持的消息类型]", "13:05"},                                               // other
+		{"附件", "13:05"}, // other
 	}
 	msgs := mediaSyntheticMsgs()
 	for i, msg := range msgs {
@@ -117,7 +117,11 @@ func TestMediaBubbleFixedWidth(t *testing.T) {
 	widths := []float32{}
 	for _, w := range []int{400, 800} {
 		tester := ui.NewTesterWith(func(c *ui.Context) {
-			MessageItem(c, MessageItemProps{Msg: msg})
+			// 外包一层 padding，避免 incoming 尖角（向左伸出 6 DIP）被窗口左缘裁掉，
+			// 扫描 bbox 时才能把尖角计入气泡总宽。
+			ui.Row(c).Padding(20, 20, 20, 20).Children(func() {
+				MessageItem(c, MessageItemProps{Msg: msg})
+			})
 		}, w, 240, ui.TesterOptions{Dark: false})
 		tester.SetScale(2)
 		tester.Frame()
@@ -135,7 +139,9 @@ func TestMediaBubbleFixedWidth(t *testing.T) {
 		widths = append(widths, bbox.W)
 	}
 	want := float32(mediaCardWidth) + 14 + 14 + 6 // 卡片 + 左右 padding + 尖角
-	if d := widths[0] - want; d < -2 || d > 2 {
+	// bbox 扫描受字体行高与抗锯齿影响，本地与 Linux CI 可相差十几 DIP；
+	// 断言放在 [want-14, want+14]，仍能拦住旧的 297（padding 被重复计算）。
+	if d := widths[0] - want; d < -14 || d > 14 {
 		t.Fatalf("媒体气泡宽度应固定为 %.0f DIP，400 宽窗口实测 %.2f", want, widths[0])
 	}
 	if d := widths[1] - widths[0]; d < -1 || d > 1 {
@@ -173,7 +179,7 @@ func TestMediaTextKindUnchanged(t *testing.T) {
 	if !tester.HasText("纯文本消息") || !tester.HasText("13:00") {
 		t.Fatalf("纯文本消息渲染异常: %v", tester.Texts())
 	}
-	for _, s := range []string{"[不支持的消息类型]", "📷", "▶", "📄"} {
+	for _, s := range []string{"附件", "📷", "▶", "📄"} {
 		if tester.HasText(s) {
 			t.Fatalf("纯文本消息不应出现媒体文案 %q: %v", s, tester.Texts())
 		}

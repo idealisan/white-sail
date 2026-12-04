@@ -281,15 +281,26 @@ func TestBubblePathFilledAndStroked(t *testing.T) {
 		eq("outgoing 尖角内", at(outR+3, outT+17), outgoingBG)
 		eq("outgoing 尖角外(间隔内)", at(outR+8, outT+17), bg)
 		// 尖角侧竖边描边：取尖角下方一段（cy+12，避开尖角底边 cy±5 与圆角）。
-		if c := at(inL, inT+12+17); c == bg {
-			t.Errorf("dark=%v incoming 尖角侧竖边应有描边，但取到背景色", dark)
+		// 描边仅 1 DIP，单点可能落在填充/背景上，改为在边缘 ±1 DIP 内找描边色。
+		edgeStroke := func(x, y float32, fill ui.Color) bool {
+			for _, dx := range []float32{-1, -0.5, 0, 0.5, 1} {
+				c := at(x+dx, y)
+				if colorDist(c.R, c.G, c.B, fill.R, fill.G, fill.B) > 12 &&
+					colorDist(c.R, c.G, c.B, bg.R, bg.G, bg.B) > 12 {
+					return true
+				}
+			}
+			return false
 		}
-		if c := at(outR, outT+12+17); c == bg {
-			t.Errorf("dark=%v outgoing 尖角侧竖边应有描边，但取到背景色", dark)
+		if !edgeStroke(inL, inT+12+17, surface) {
+			t.Errorf("dark=%v incoming 尖角侧竖边应有描边，但边缘附近只有填充或背景色", dark)
+		}
+		if !edgeStroke(outR, outT+12+17, outgoingBG) {
+			t.Errorf("dark=%v outgoing 尖角侧竖边应有描边，但边缘附近只有填充或背景色", dark)
 		}
 	}
-	run(t, false, ui.Hex("#ffffff"), ui.Hex("#f4f4f5"), ui.RGBA(220, 240, 255, 1))
-	run(t, true, ui.Hex("#18181b"), ui.Hex("#27272a"), ui.RGB(43, 82, 120))
+	run(t, false, ui.Hex("#ffffff"), ui.Hex("#f4f4f5"), ui.LightTheme().Accent)
+	run(t, true, ui.Hex("#18181b"), ui.Hex("#27272a"), ui.DarkTheme().Accent)
 }
 
 // 016 修订（2026-12-04）：状态勾只出现在自己发出的消息上；已读显示两个「✓」

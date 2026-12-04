@@ -1,5 +1,5 @@
-// Package telegram 封装 gotd/td，向应用层提供语义化的 Telegram 客户端接口。
-// 本包不向外部泄漏任何 gotd/td 类型。
+// Package telegram 封装 gotd/td，向应用层提供 Telegram 客户端接口。
+// telegram / domain / app 层使用 tg 原始类型，ui / view 层不泄漏 gotd/td 类型。
 package telegram
 
 import (
@@ -17,8 +17,6 @@ import (
 	"github.com/gotd/td/telegram/auth"
 	"github.com/gotd/td/telegram/dcs"
 	"github.com/gotd/td/tg"
-
-	"github.com/idealisan/white-sail/internal/domain"
 )
 
 // ErrPasswordRequired 表示账号启用了两步验证，需要继续调用 AuthFlow.Password（AC-01）。
@@ -32,15 +30,37 @@ type AuthFlow interface {
 	Password(ctx context.Context, password string) error
 }
 
-// Client 是对应用暴露的语义化 Telegram 客户端，不泄漏任何 gotd/td 类型。
+// DialogEntry 是会话列表中的一条：原始 Dialog、对应实体和最后一条消息。
+// 私聊时 User 有值、Chat 为 nil；群 / 频道时 Chat 有值、User 为 nil。
+type DialogEntry struct {
+	Dialog *tg.Dialog
+	User   *tg.User
+	Chat   tg.ChatClass
+	Last   *tg.Message
+}
+
+// Client 是对应用暴露的 Telegram 客户端；返回 tg 原始类型，由 app / domain 解释。
 type Client interface {
 	Auth() AuthFlow
 	Start(ctx context.Context) error
-	Dialogs(ctx context.Context) ([]domain.Chat, error)
-	History(ctx context.Context, chatID int64, limit int) ([]domain.Message, error)
-	HistoryBefore(ctx context.Context, chatID int64, before int64, limit int) ([]domain.Message, error)
-	SendText(ctx context.Context, chatID int64, text string) (domain.Message, error)
-	OnUpdate(func(domain.Message))
+	Dialogs(ctx context.Context) ([]DialogEntry, error)
+	// Self 返回当前登录账号的公开资料（昵称、用户名、手机号）。
+	Self(ctx context.Context) (*tg.User, error)
+	// Avatar 下载指定会话 / 用户的头像原始字节；没有头像时返回空切片。
+	// chatID 可以是私聊用户 ID、群组 ID 或频道 ID。
+	Avatar(ctx context.Context, chatID int64) ([]byte, error)
+	// Users 批量读取用户资料（昵称 / 用户名 / 头像），用于群聊成员展示。
+	Users(ctx context.Context, ids []int64) ([]*tg.User, error)
+	// Peers 分页拉取群成员或频道订阅者；query 非空时按成员搜索。
+	Peers(ctx context.Context, chatID int64, offset, limit int, query string) (PeersPage, error)
+	History(ctx context.Context, chatID int64, limit int) ([]*tg.Message, error)
+	HistoryBefore(ctx context.Context, chatID int64, before int64, limit int) ([]*tg.Message, error)
+	HistoryAfter(ctx context.Context, chatID int64, afterID int64, limit int) ([]*tg.Message, error)
+	// HistoryAround 以 offsetID 为中心上下各取约 limit/2 条（offsetID 通常是第一条未读），
+	// 参照 Telegram Desktop 打开会话定位到未读的实现。
+	HistoryAround(ctx context.Context, chatID int64, offsetID int64, limit int) ([]*tg.Message, error)
+	SendText(ctx context.Context, chatID int64, text string) (*tg.Message, error)
+	OnUpdate(func(chatID int64, m *tg.Message))
 	Close() error
 }
 
@@ -101,6 +121,7 @@ func New(opts Options) (Client, error) {
 		updates:     updates,
 		sessionPath: sessionPath,
 		peers:       make(map[int64]tg.InputPeerClass),
+		photos:      make(map[int64]int64),
 	}
 	updates.bind(c)
 	return c, nil
@@ -114,6 +135,7 @@ type client struct {
 
 	mu      sync.RWMutex
 	peers   map[int64]tg.InputPeerClass
+	photos  map[int64]int64 // 会话 / 用户 ID -> 头像 photo ID
 	started bool
 }
 
@@ -146,7 +168,7 @@ func (c *client) Start(ctx context.Context) error {
 	return nil
 }
 
-func (c *client) OnUpdate(cb func(domain.Message)) { c.updates.SetCallback(cb) }
+func (c *client) OnUpdate(cb func(chatID int64, m *tg.Message)) { c.updates.SetCallback(cb) }
 
 func (c *client) Close() error {
 	slog.Info("telegram client closing")

@@ -18,6 +18,10 @@ type AvatarProps struct {
 	Initial string   // 首字母（自己的消息固定为「我」）
 	Color   ui.Color // 圆形底色
 	Size    float32  // 正方形边长（DIP），圆角 = Size/2
+	// Source 非 nil 时显示本地真实头像（圆形裁剪）；为 nil 时回退首字母。
+	Source ui.ImageSource
+	// Label 是无障碍名称，如「头像：张三」。
+	Label string
 }
 
 // StatusTicksProps 是 StatusTicks 组件的 props（019 §3.2）：仅 outgoing 渲染。
