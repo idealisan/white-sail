@@ -560,8 +560,8 @@ func (a *App) composer(c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c).Height(64).AlignItems(ui.Center).Gap(10).Padding(10, 16).Background(t.Background).Children(func() {
 		in := ui.TextInput(c, &a.d.message).Placeholder("输入消息...").Grow(1).Label("消息")
-		// 圆形发送键只用向上箭头，不再显示文字；无障碍名称仍为「发送」。
-		send := ui.PrimaryButton(c, "↑").Size(40, 40).Radius(20).FontSize(18).
+		// 发送键为圆角矩形，只用向上箭头，不再显示文字；无障碍名称仍为「发送」。
+		send := ui.PrimaryButton(c, "↑").Width(44).Height(36).Radius(t.Radius).FontSize(18).
 			Label("发送").Tooltip("发送").Disabled(strings.TrimSpace(a.d.message) == "")
 		if send.Clicked() || in.Submitted() {
 			text := strings.TrimSpace(a.d.message)
