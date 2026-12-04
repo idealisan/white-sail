@@ -11,6 +11,7 @@ import (
 // 宽度策略（2026-12-04 用户要求）：不再固定 MaxWidth 460——短消息按内容包裹，
 // 长消息时 MaxWidthPercent(100) + Shrink(1) 让气泡自动吃满 MessageItem 行内
 // 剩余宽度（头像/时间之外的全部），像图片一样随窗口变宽，不再浪费宽度。
+// 富媒体气泡（018-B）传 FixedWidth 固定总宽度，不走自动占宽。
 func Bubble(c *ui.Context, p BubbleProps) {
 	t := c.Theme()
 	bubbleBackground := t.Surface
@@ -25,20 +26,35 @@ func Bubble(c *ui.Context, p BubbleProps) {
 		}
 	}
 
-	padR := float32(14)
-	if p.Outgoing {
-		padR = 34
+	padR := bubblePadR(p.Outgoing)
+	bubble := ui.Column(c).Padding(9, padR, 9, 14).Radius(10)
+	if p.FixedWidth > 0 {
+		bubble.Width(p.FixedWidth)
+	} else {
+		bubble.MaxWidthPercent(100).Shrink(1)
 	}
-	bubble := ui.Column(c).MaxWidthPercent(100).Shrink(1).Padding(9, padR, 9, 14).Radius(10)
 	bubble.Draw(func(painter *ui.Painter, r ui.Rect) {
 		shape := BubbleShape(r, 10, p.Outgoing)
 		painter.FillPath(shape, bubbleBackground)
 		painter.StrokePath(shape, 1, bubbleBorder)
 	})
 	bubble.Children(func() {
-		ui.Text(c, p.Text).FontSize(13).Selectable().TextColor(t.Text)
+		if p.Content != nil {
+			p.Content(c)
+		} else {
+			ui.Text(c, p.Text).FontSize(13).Selectable().TextColor(t.Text)
+		}
 		StatusTicks(c, StatusTicksProps{Outgoing: p.Outgoing, Status: p.Status, Dark: t.Dark})
 	})
+}
+
+// bubblePadR 是气泡右 padding：outgoing 34（给内部右下角的状态勾留出空间），
+// 否则 14。MessageItem 计算富媒体气泡 FixedWidth 时复用，避免重复散落数值。
+func bubblePadR(outgoing bool) float32 {
+	if outgoing {
+		return 34
+	}
+	return 14
 }
 
 // BubbleShape 生成“圆角矩形 + 指向头像的尖角”的单一路径（从 mainwindow.go 的

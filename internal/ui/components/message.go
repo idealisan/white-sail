@@ -38,7 +38,21 @@ func MessageItem(c *ui.Context, p MessageItemProps) {
 			MessageAvatar(c, p)
 		}
 
-		Bubble(c, BubbleProps{Text: msg.Text, Outgoing: msg.Outgoing, Status: msg.Status})
+		if isMediaKind(msg.Kind) && msg.Media != nil {
+			// 富媒体消息（018-B / 019 §7）：气泡内渲染媒体块 + caption，气泡宽度
+			// 固定为 卡片宽 + 左右 padding（不走文本气泡的自动占宽）；气泡背景、
+			// 尖角、外置时间与状态勾逻辑与纯文本完全一致（复用 BubbleShape）。
+			Bubble(c, BubbleProps{
+				Outgoing:   msg.Outgoing,
+				Status:     msg.Status,
+				FixedWidth: mediaCardWidth + 14 + bubblePadR(msg.Outgoing),
+				Content: func(c *ui.Context) {
+					MediaBlock(c, MediaProps{Kind: msg.Kind, Media: msg.Media, Caption: msg.Text})
+				},
+			})
+		} else {
+			Bubble(c, BubbleProps{Text: msg.Text, Outgoing: msg.Outgoing, Status: msg.Status})
+		}
 
 		if msg.Outgoing {
 			MessageAvatar(c, p)

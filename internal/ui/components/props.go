@@ -42,4 +42,12 @@ type BubbleProps struct {
 	Outgoing bool
 	// Status 仅在 Outgoing 时渲染，位于气泡内部右下角（StatusTicks）。
 	Status view.MessageStatus
+	// Content 非 nil 时渲染自定义内容替代 Text（018-B 富媒体：媒体块 + caption），
+	// 状态勾仍由 Bubble 在右下角渲染；与 Text 同时设置时以 Content 为准。
+	// 现有纯文本调用方不传 Content，像素保持不变。
+	Content func(c *ui.Context)
+	// FixedWidth > 0 时气泡总宽度固定为该值（DIP，含 padding），不再按内容
+	// 自动包裹（018-B 富媒体卡片气泡用）；零值保持现有「短消息包裹、长消息
+	// 吃满剩余宽度」的行为（见 Bubble 注释）。
+	FixedWidth float32
 }
