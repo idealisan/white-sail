@@ -219,106 +219,71 @@ func mediaPhotoPlaceholder(c *ui.Context, m *view.MessageMedia) {
 		})
 }
 
-// mediaVideo 视频消息：封面卡片 + 卡片内绘制的 ▶ 与时长角标。
-// 关键：角标不用 Absolute（mygo 的 Absolute 相对窗口，会飘到窗口角落），
-// 而是作为卡片 Draw 回调的一部分，用 pt.Text 画在卡片自身矩形 r 内。
+// mediaVideo 视频消息：封面卡片 + 卡片内用正常布局流定位的角标。
+// 关键：不用 mygo 的 Absolute（相对窗口定位，会飘出气泡），也不用 pt.Text
+// 估算坐标（字宽估算偏差会溢出卡片）。角标是卡片 Children 里的普通节点，
+// 由布局引擎自动约束在卡片矩形内，因此绝不可能超出气泡。
 func mediaVideo(c *ui.Context, p MediaProps, m *view.MessageMedia) {
-	h := mediaCoverHeight(m)
-	src := loadMediaThumb(p)
-	clickable := p.OnPlay != nil
-	card := ui.Box(c).Size(mediaCardWidth, h).Radius(8).Label("视频封面")
-	if clickable {
-		card.Cursor(ui.CursorPointer).OnClick(p.OnPlay)
-	}
-	dur := formatDuration(m.DurationSec)
-	card.Draw(func(pt *ui.Painter, r ui.Rect) {
-		// 1) 封面图或纯色占位（都限制在 r 内）。
-		if src != nil {
-			pt.Clip(r, 8, func() { pt.Image(src, r, ui.Cover) })
-		} else {
-			pt.Fill(r, mediaPlaceholderBG(c), 8)
-		}
-		// 2) 播放角标：卡片左上 (6,6)，半透明圆角底 + ▶。
-		const badgeW, badgeH = 34, 26
-		pt.Fill(ui.Rect{X: r.X + 6, Y: r.Y + 6, W: badgeW, H: badgeH},
-			ui.RGBA(0, 0, 0, 0.55), 13)
-		pt.Text(r.X+6+(badgeW-dispTextWidth("▶", 12))/2, r.Y+6+(badgeH-12)/2,
-			"▶", 12, white)
-		// 3) 时长角标：卡片右下，紧靠右缘/底缘 6 DIP。
-		if dur != "" {
-			tw := dispTextWidth(dur, 10)
-			pad := float32(6)
-			boxW := tw + pad*2
-			boxH := float32(16)
-			x := r.X + r.W - boxW - 6
-			y := r.Y + r.H - boxH - 6
-			pt.Fill(ui.Rect{X: x, Y: y, W: boxW, H: boxH}, ui.RGBA(0, 0, 0, 0.55), 4)
-			pt.Text(x+pad, y+(boxH-10)/2, dur, 10, white)
-		}
-	})
-	// Children 里放隐形文本节点：角标视觉由上方 Draw 绘制，这里保留
-	// ▶ / 时长 / 尺寸 的文本节点供无障碍与测试定位（透明色，不影响视觉）。
-	card.Children(func() {
-		hidden := ui.RGBA(0, 0, 0, 0)
-		ui.Text(c, "▶").FontSize(1).TextColor(hidden)
-		if dur != "" {
-			ui.Text(c, dur).FontSize(1).TextColor(hidden)
-		}
-		if hint := mediaThumbHint(m); hint != "" {
-			ui.Text(c, hint).FontSize(1).TextColor(hidden)
-		}
-	})
+	mediaVideoWithSource(c, p, m, loadMediaThumb(p))
 }
 
-// mediaVideoPlaceholder 保留为兼容入口：无封面时也走 mediaVideo 的卡片内绘制。
+// mediaVideoPlaceholder 无封面时的兼容入口。
 func mediaVideoPlaceholder(c *ui.Context, p MediaProps, m *view.MessageMedia) {
 	mediaVideoWithSource(c, p, m, nil)
 }
 
-// mediaVideoWithSource 是 mediaVideo 的可注入封面版本（便于测试）。
 func mediaVideoWithSource(c *ui.Context, p MediaProps, m *view.MessageMedia, src ui.ImageSource) {
+	t := c.Theme()
 	h := mediaCoverHeight(m)
 	card := ui.Box(c).Size(mediaCardWidth, h).Radius(8).Label("视频封面")
 	if p.OnPlay != nil {
 		card.Cursor(ui.CursorPointer).OnClick(p.OnPlay)
 	}
-	dur := formatDuration(m.DurationSec)
+	// 封面背景由 Draw 画（仅图片/底色，不含文字）。
 	card.Draw(func(pt *ui.Painter, r ui.Rect) {
 		if src != nil {
 			pt.Clip(r, 8, func() { pt.Image(src, r, ui.Cover) })
 		} else {
 			pt.Fill(r, mediaPlaceholderBG(c), 8)
-			// 无封面时显示中央 ▶ 提示 + 尺寸。
-			pt.Text(r.X+r.W/2-6, r.Y+r.H/2-15, "▶", 30, mediaPlaceholderFG(c))
-			if hint := mediaThumbHint(m); hint != "" {
-				tw := dispTextWidth(hint, 11)
-				pt.Text(r.X+(r.W-tw)/2, r.Y+r.H/2+8, hint, 11, mediaPlaceholderFG(c))
-			}
-		}
-		const badgeW, badgeH = 34, 26
-		pt.Fill(ui.Rect{X: r.X + 6, Y: r.Y + 6, W: badgeW, H: badgeH}, ui.RGBA(0, 0, 0, 0.55), 13)
-		pt.Text(r.X+6+(badgeW-dispTextWidth("▶", 12))/2, r.Y+6+(badgeH-12)/2, "▶", 12, white)
-		if dur != "" {
-			tw := dispTextWidth(dur, 10)
-			pad := float32(6)
-			boxW := tw + pad*2
-			boxH := float32(16)
-			x := r.X + r.W - boxW - 6
-			y := r.Y + r.H - boxH - 6
-			pt.Fill(ui.Rect{X: x, Y: y, W: boxW, H: boxH}, ui.RGBA(0, 0, 0, 0.55), 4)
-			pt.Text(x+pad, y+(boxH-10)/2, dur, 10, white)
 		}
 	})
+	// 角标用正常布局：Fill 铺满卡片，Column 顶部放▶、底部放时长，中间 Spacer 撑开。
+	// 全部在卡片矩形内，由布局引擎约束。
 	card.Children(func() {
-		hidden := ui.RGBA(0, 0, 0, 0)
-		ui.Text(c, "▶").FontSize(1).TextColor(hidden)
-		if dur != "" {
-			ui.Text(c, dur).FontSize(1).TextColor(hidden)
+		// 明确高度 = 封面高度：Spacer.Grow(1) 需要确定高度才能把底行推到底。
+		ui.Column(c).Height(h).Padding(6).Children(func() {
+			// 顶部：播放角标（半透明圆角底 + ▶ 文本节点）。
+			play := ui.Box(c).Size(34, 26).Radius(13).Background(ui.RGBA(0, 0, 0, 0.55)).
+				AlignItems(ui.Center).Justify(ui.Center)
+			if p.OnPlay != nil {
+				play.Cursor(ui.CursorPointer).OnClick(p.OnPlay)
+			}
+			play.Children(func() {
+				ui.Text(c, "▶").FontSize(12).TextColor(white)
+			})
+			ui.Spacer(c).Grow(1)
+			// 底部：时长角标，靠右。
+			ui.Row(c).Justify(ui.End).Children(func() {
+				if d := formatDuration(m.DurationSec); d != "" {
+					badge := ui.Box(c).Radius(4).Background(ui.RGBA(0, 0, 0, 0.55)).Padding(2, 6)
+					badge.Children(func() {
+						ui.Text(c, d).FontSize(10).TextColor(white)
+					})
+				}
+			})
+		})
+		// 无封面时中央提示（也用普通节点，位于封面 Draw 之上）。
+		if src == nil {
+			ui.Row(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+				ui.Column(c).AlignItems(ui.Center).Gap(4).Children(func() {
+					ui.Text(c, "▶").FontSize(30).TextColor(mediaPlaceholderFG(c))
+					if hint := mediaThumbHint(m); hint != "" {
+						ui.Text(c, hint).FontSize(11).TextColor(mediaPlaceholderFG(c))
+					}
+				})
+			})
 		}
-		// 尺寸提示由 Draw 绘制时保留文本节点供测试/无障碍定位。
-		if hint := mediaThumbHint(m); hint != "" {
-			ui.Text(c, hint).FontSize(1).TextColor(hidden)
-		}
+		_ = t
 	})
 }
 

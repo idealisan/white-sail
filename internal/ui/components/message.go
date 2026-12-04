@@ -56,9 +56,9 @@ func MessageItem(c *ui.Context, p MessageItemProps) {
 			Bubble(c, BubbleProps{
 				Outgoing: msg.Outgoing,
 				Status:   msg.Status,
-				// Width 作用于内容盒，padding 由气泡自身叠加；总宽 ≈ 卡片 240
-				// + 左右 padding 28 + 尖角 6 = 274 DIP（018-B）。
-				FixedWidth: mediaCardWidth,
+				// FixedWidth 是气泡内容盒宽度（=240 媒体卡片），Bubble 自身
+				// 叠加左右 padding 与尖角，总填充宽约 274 DIP。
+				FixedWidth: float32(mediaCardWidth),
 				Content: func(c *ui.Context) {
 					mp := MediaProps{
 						Kind: msg.Kind, Media: msg.Media,
