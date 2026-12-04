@@ -256,9 +256,10 @@ func mediaVideoWithSource(c *ui.Context, p MediaProps, m *view.MessageMedia, src
 	// 角标用正常布局：Fill 铺满卡片，Column 顶部放▶、底部放时长，中间 Spacer 撑开。
 	// 全部在卡片矩形内，由布局引擎约束。
 	card.Children(func() {
-		// Fill 撑满卡片（高度由 AspectRatio 确定），Spacer 把底行推到底。
+		// 单一 Column.Fill()：顶部播放角标 →（无封面时中央提示）→ Spacer → 底部时长。
+		// 所有角标都在同一布局流里，时长必然贴在卡片底部，不会被第二组 Fill 挤走。
 		ui.Column(c).Fill().Padding(6).Children(func() {
-			// 顶部：播放角标（半透明圆角底 + ▶ 文本节点）。
+			// 顶部：播放角标。
 			play := ui.Box(c).Size(34, 26).Radius(13).Background(ui.RGBA(0, 0, 0, 0.55)).
 				AlignItems(ui.Center).Justify(ui.Center)
 			if p.OnPlay != nil {
@@ -267,6 +268,17 @@ func mediaVideoWithSource(c *ui.Context, p MediaProps, m *view.MessageMedia, src
 			play.Children(func() {
 				ui.Text(c, "▶").FontSize(12).TextColor(white)
 			})
+			// 无封面时中央提示（▶ + 尺寸），放在 Spacer 之前，占内容高度。
+			if src == nil {
+				ui.Row(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					ui.Column(c).AlignItems(ui.Center).Gap(4).Children(func() {
+						ui.Text(c, "▶").FontSize(30).TextColor(mediaPlaceholderFG(c))
+						if hint := mediaThumbHint(m); hint != "" {
+							ui.Text(c, hint).FontSize(11).TextColor(mediaPlaceholderFG(c))
+						}
+					})
+				})
+			}
 			ui.Spacer(c).Grow(1)
 			// 底部：时长角标，靠右。
 			ui.Row(c).Justify(ui.End).Children(func() {
@@ -278,17 +290,6 @@ func mediaVideoWithSource(c *ui.Context, p MediaProps, m *view.MessageMedia, src
 				}
 			})
 		})
-		// 无封面时中央提示（也用普通节点，位于封面 Draw 之上）。
-		if src == nil {
-			ui.Row(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Column(c).AlignItems(ui.Center).Gap(4).Children(func() {
-					ui.Text(c, "▶").FontSize(30).TextColor(mediaPlaceholderFG(c))
-					if hint := mediaThumbHint(m); hint != "" {
-						ui.Text(c, hint).FontSize(11).TextColor(mediaPlaceholderFG(c))
-					}
-				})
-			})
-		}
 		_ = t
 	})
 }
