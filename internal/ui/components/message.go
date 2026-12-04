@@ -7,6 +7,8 @@
 package components
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo/ui"
 
 	"github.com/idealisan/white-sail/internal/view"
@@ -37,6 +39,7 @@ func MessageItem(c *ui.Context, p MessageItemProps) {
 	// 自己的消息：头像在气泡右侧；对方的消息：头像在气泡左侧。
 	// 头像与气泡间隔 10 DIP，尖端伸出 6 DIP，与头像之间留 4 DIP 缝隙
 	// （2026-12-04 修订：原 Gap 8 + tip 7 只剩 1 DIP，看着太紧）。
+	media := isMediaKind(msg.Kind)
 	ui.Row(c).AlignItems(ui.Start).Gap(10).Children(func() {
 		if msg.Outgoing {
 			ui.Spacer(c).Grow(1)
@@ -45,20 +48,18 @@ func MessageItem(c *ui.Context, p MessageItemProps) {
 			MessageAvatar(c, p)
 		}
 
-		if isMediaKind(msg.Kind) {
-			// 富媒体消息（018-B / 019 §7）：气泡内渲染媒体块 + caption，气泡宽度
-			// 固定为 卡片宽 + 左右 padding（不走文本气泡的自动占宽）；气泡背景、
-			// 尖角、外置时间与状态勾逻辑与纯文本完全一致（复用 BubbleShape）。
+		if media {
+			// 富媒体：气泡 Expand 吃满消息行可用宽度（窗口允许范围内尽可能大），
+			// 内部媒体块 Fill 撑满气泡内容区。背景/尖角/时间/勾复用 Bubble。
 			captionColor := t.Text
 			if msg.Outgoing {
 				captionColor = t.AccentText
 			}
 			Bubble(c, BubbleProps{
+				Label:    fmt.Sprintf("bubble-%d", msg.ID),
 				Outgoing: msg.Outgoing,
 				Status:   msg.Status,
-				// FixedWidth 是气泡内容盒宽度（=240 媒体卡片），Bubble 自身
-				// 叠加左右 padding 与尖角，总填充宽约 274 DIP。
-				FixedWidth: float32(mediaCardWidth),
+				Expand:   true,
 				Content: func(c *ui.Context) {
 					mp := MediaProps{
 						Kind: msg.Kind, Media: msg.Media,
@@ -74,7 +75,7 @@ func MessageItem(c *ui.Context, p MessageItemProps) {
 				},
 			})
 		} else {
-			Bubble(c, BubbleProps{Text: msg.Text, Outgoing: msg.Outgoing, Status: msg.Status})
+			Bubble(c, BubbleProps{Label: fmt.Sprintf("bubble-%d", msg.ID), Text: msg.Text, Outgoing: msg.Outgoing, Status: msg.Status})
 		}
 
 		if msg.Outgoing {

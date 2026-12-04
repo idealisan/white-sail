@@ -27,9 +27,16 @@ func Bubble(c *ui.Context, p BubbleProps) {
 
 	padR := bubblePadR(p.Outgoing)
 	bubble := ui.Column(c).Padding(9, padR, 9, 14).Radius(10)
-	if p.FixedWidth > 0 {
+	if p.Label != "" {
+		bubble.Label(p.Label)
+	}
+	switch {
+	case p.FixedWidth > 0:
 		bubble.Width(p.FixedWidth)
-	} else {
+	case p.Expand:
+		// 吃满消息行可用宽度，但设上限避免媒体按宽高比撑得过高。
+		bubble.Grow(1).MinWidth(0).MaxWidth(400)
+	default:
 		bubble.MaxWidthPercent(100).Shrink(1)
 	}
 	bubble.Draw(func(painter *ui.Painter, r ui.Rect) {

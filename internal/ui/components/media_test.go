@@ -3,6 +3,7 @@ package components
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"os"
 	"path/filepath"
@@ -114,48 +115,34 @@ func TestMediaCaptionBelowCard(t *testing.T) {
 	}
 }
 
-// TestMediaBubbleFixedWidth 媒体气泡宽度固定（卡片 240 + 左右 padding 14 + 尖角 6），
-// 不随窗口变宽：分别在 400 / 800 宽的 tester 里渲染同一条 photo 消息，扫描气泡
-// 填充色（浅色 Surface #f4f4f5）的 bbox 宽度应一致且 ≈ 274 DIP（±2）。
-func TestMediaBubbleFixedWidth(t *testing.T) {
+// TestMediaBubbleAdaptsToWindow 媒体气泡宽度自适应：随窗口变宽而变宽（受 MaxWidth 上限约束），
+// 不再固定 240。分别在 600 / 900 宽的 tester 渲染同一条 photo 消息。
+func TestMediaBubbleAdaptsToWindow(t *testing.T) {
 	msg := mediaSyntheticMsgs()[0]
 	widths := []float32{}
-	for _, w := range []int{400, 800} {
+	for _, w := range []int{600, 900} {
 		tester := ui.NewTesterWith(func(c *ui.Context) {
-			// 外包一层 padding，避免 incoming 尖角（向左伸出 6 DIP）被窗口左缘裁掉，
-			// 扫描 bbox 时才能把尖角计入气泡总宽。
-			ui.Row(c).Padding(20, 20, 20, 20).Children(func() {
-				MessageItem(c, MessageItemProps{Msg: msg})
-			})
-		}, w, 240, ui.TesterOptions{Dark: false})
+			ui.Column(c).Children(func() { MessageItem(c, MessageItemProps{Msg: msg}) })
+		}, w, 500, ui.TesterOptions{Dark: false})
 		tester.SetScale(2)
 		tester.Frame()
-		tester.Advance(400 * time.Millisecond) // 与 renderComponent 一致
+		tester.Advance(400 * time.Millisecond)
 		tester.Frame()
-		img := tester.Image()
-		whole := ui.Rect{X: 0, Y: 0, W: float32(w), H: 240}
-		surface := ui.Hex("#f4f4f5") // 浅色主题 Surface = incoming 气泡填充
-		bbox, n := scanPixels(img, whole, 2, func(r, g, b uint8) bool {
-			return colorDist(r, g, b, surface.R, surface.G, surface.B) <= 3
-		})
-		if n < 1000 {
-			t.Fatalf("w=%d 扫不到足够的气泡填充像素: n=%d", w, n)
+		b, ok := tester.Find(fmt.Sprintf("bubble-%d", msg.ID))
+		if !ok {
+			t.Fatalf("w=%d 找不到气泡 Label", w)
 		}
-		widths = append(widths, bbox.W)
+		widths = append(widths, b.W)
 	}
-	want := float32(mediaCardWidth) + 14 + 14 + 6 // 卡片 + 左右 padding + 尖角
-	// bbox 扫描受字体行高与抗锯齿影响，本地与 Linux CI 可相差十几 DIP；
-	// 断言放在 [want-14, want+14]，仍能拦住旧的 297（padding 被重复计算）。
-	if d := widths[0] - want; d < -14 || d > 14 {
-		t.Fatalf("媒体气泡宽度应固定为 %.0f DIP，400 宽窗口实测 %.2f", want, widths[0])
+	// 窗口变宽时气泡应更宽（自适应），但受 MaxWidth 上限约束不会无限增长。
+	if widths[1] <= widths[0] {
+		t.Fatalf("媒体气泡应随窗口变宽：600→%.2f 900→%.2f", widths[0], widths[1])
 	}
-	if d := widths[1] - widths[0]; d < -1 || d > 1 {
-		t.Fatalf("媒体气泡宽度不应随窗口变宽：400→%.2f 800→%.2f", widths[0], widths[1])
+	if widths[1] > 420 {
+		t.Fatalf("媒体气泡不应超过 MaxWidth 上限，实测 %.2f", widths[1])
 	}
 }
 
-// TestMediaPhotoHeightRatio 图片占位块高度按宽高比换算：320×240 → 240×(240/320)=180 DIP，
-// 宽高未知时 4:3 = 180 DIP；超宽图被收敛到 320 高、超高图收敛到 120 高。
 func TestMediaPhotoHeightRatio(t *testing.T) {
 	if got := mediaCoverHeight(&view.MessageMedia{Width: 320, Height: 240}); got != 180 {
 		t.Fatalf("320×240 应得 180，实测 %v", got)
@@ -397,15 +384,8 @@ func TestMediaVoiceBarHeightFixed(t *testing.T) {
 		if card.H != float32(mediaAudioBarHeight) {
 			t.Fatalf("语音卡片高度应固定 %d，实测 %.2f", mediaAudioBarHeight, card.H)
 		}
-		if card.W > mediaCardWidth {
-			t.Fatalf("语音卡片宽度 %.2f 超过媒体卡片 %d", card.W, mediaCardWidth)
-		}
-		waveRect, ok := tester.Find("语音波形")
-		if !ok {
+		if _, ok := tester.Find("语音波形"); !ok {
 			t.Fatalf("找不到波形节点: %v", tester.Texts())
-		}
-		if waveRect.W > mediaCardWidth {
-			t.Fatalf("波形宽度 %.2f 超过媒体卡片 %d", waveRect.W, mediaCardWidth)
 		}
 	}
 }

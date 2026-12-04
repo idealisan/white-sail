@@ -37,14 +37,14 @@ func isMediaKind(k view.MessageKind) bool {
 }
 
 // MediaBlock 渲染媒体内容块：按 Kind 分支的媒体卡片 + 下方 caption。
-// 内容区宽度固定 mediaCardWidth，由外层 Bubble 的 FixedWidth 撑开气泡。
+// 宽度自适应：Fill 撑满气泡内容区（气泡本身按内容与窗口宽度自动伸缩）。
 func MediaBlock(c *ui.Context, p MediaProps) {
 	t := c.Theme()
 	m := p.Media
 	if m == nil {
 		m = &view.MessageMedia{}
 	}
-	ui.Column(c).Width(mediaCardWidth).Gap(6).Children(func() {
+	ui.Column(c).Fill().Gap(6).Children(func() {
 		switch p.Kind {
 		case view.KindPhoto:
 			mediaPhoto(c, p, m)
@@ -122,7 +122,7 @@ func mediaKindLabel(k view.MessageKind) string {
 
 // mediaGenericBlock 是其他媒体（贴纸/位置/投票等）的通用占位块。
 func mediaGenericBlock(c *ui.Context, label, hint string) {
-	ui.Box(c).Width(mediaCardWidth).Height(120).Radius(8).
+	ui.Box(c).Fill().Height(120).Radius(8).
 		Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center).
 		Children(func() {
 			ui.Column(c).AlignItems(ui.Center).Gap(4).Children(func() {
@@ -176,10 +176,17 @@ func loadMediaThumb(p MediaProps) ui.ImageSource {
 	return src
 }
 
-// mediaThumb 画圆角裁剪的真实封面（复用 avatar.go 的 Clip + Paint.Image 方式）。
-// 空 Children 节点触发 mygo 执行 Draw 回调（同 Avatar）。
-func mediaThumb(c *ui.Context, src ui.ImageSource, height float32, label string, clickable bool, onClick func()) {
-	box := ui.Box(c).Size(mediaCardWidth, height).Radius(8)
+// mediaAspect 返回媒体宽高比（宽/高），未知时 4:3。
+func mediaAspect(m *view.MessageMedia) float32 {
+	if m != nil && m.Width > 0 && m.Height > 0 {
+		return float32(m.Width) / float32(m.Height)
+	}
+	return 4.0 / 3.0
+}
+
+// mediaThumb 画圆角裁剪的真实封面：宽度 Fill 自适应气泡内容区，高度由 AspectRatio 按比例算。
+func mediaThumb(c *ui.Context, src ui.ImageSource, m *view.MessageMedia, label string, clickable bool, onClick func()) {
+	box := ui.Box(c).Fill().AspectRatio(mediaAspect(m)).Radius(8)
 	if label != "" {
 		box.Label(label)
 	}
@@ -199,15 +206,15 @@ func mediaThumb(c *ui.Context, src ui.ImageSource, height float32, label string,
 // mediaPhoto 图片消息：有缩略图显示真实图片（点击下载原图），否则显示 📷 占位。
 func mediaPhoto(c *ui.Context, p MediaProps, m *view.MessageMedia) {
 	if src := loadMediaThumb(p); src != nil {
-		mediaThumb(c, src, mediaCoverHeight(m), "图片缩略图", p.OnDownload != nil, p.OnDownload)
+		mediaThumb(c, src, m, "图片缩略图", p.OnDownload != nil, p.OnDownload)
 		return
 	}
 	mediaPhotoPlaceholder(c, m)
 }
 
-// mediaPhotoPlaceholder 图片占位块：灰色块中央 📷 + ThumbHint。
+// mediaPhotoPlaceholder 图片占位块：灰色块中央 📷 + ThumbHint，宽高比自适应。
 func mediaPhotoPlaceholder(c *ui.Context, m *view.MessageMedia) {
-	ui.Box(c).Size(mediaCardWidth, mediaCoverHeight(m)).Radius(8).
+	ui.Box(c).Fill().AspectRatio(mediaAspect(m)).Radius(8).
 		Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center).
 		Children(func() {
 			ui.Column(c).AlignItems(ui.Center).Gap(4).Children(func() {
@@ -234,8 +241,7 @@ func mediaVideoPlaceholder(c *ui.Context, p MediaProps, m *view.MessageMedia) {
 
 func mediaVideoWithSource(c *ui.Context, p MediaProps, m *view.MessageMedia, src ui.ImageSource) {
 	t := c.Theme()
-	h := mediaCoverHeight(m)
-	card := ui.Box(c).Size(mediaCardWidth, h).Radius(8).Label("视频封面")
+	card := ui.Box(c).Fill().AspectRatio(mediaAspect(m)).Radius(8).Label("视频封面")
 	if p.OnPlay != nil {
 		card.Cursor(ui.CursorPointer).OnClick(p.OnPlay)
 	}
@@ -250,8 +256,8 @@ func mediaVideoWithSource(c *ui.Context, p MediaProps, m *view.MessageMedia, src
 	// 角标用正常布局：Fill 铺满卡片，Column 顶部放▶、底部放时长，中间 Spacer 撑开。
 	// 全部在卡片矩形内，由布局引擎约束。
 	card.Children(func() {
-		// 明确高度 = 封面高度：Spacer.Grow(1) 需要确定高度才能把底行推到底。
-		ui.Column(c).Height(h).Padding(6).Children(func() {
+		// Fill 撑满卡片（高度由 AspectRatio 确定），Spacer 把底行推到底。
+		ui.Column(c).Fill().Padding(6).Children(func() {
 			// 顶部：播放角标（半透明圆角底 + ▶ 文本节点）。
 			play := ui.Box(c).Size(34, 26).Radius(13).Background(ui.RGBA(0, 0, 0, 0.55)).
 				AlignItems(ui.Center).Justify(ui.Center)
@@ -309,7 +315,7 @@ func mediaAudioBar(c *ui.Context, p MediaProps, m *view.MessageMedia) {
 	if name == "" {
 		name = "语音"
 	}
-	ui.Box(c).Width(mediaCardWidth).Height(mediaAudioBarHeight).Radius(10).
+	ui.Box(c).Fill().Height(mediaAudioBarHeight).Radius(10).
 		Background(t.SurfaceHover).Padding(6, 8).Label("语音条").Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 			play := ui.Box(c).Size(28, 28).Radius(14).Background(t.Accent).
@@ -380,7 +386,7 @@ func mediaFileRow(c *ui.Context, p MediaProps, m *view.MessageMedia) {
 	if name == "" {
 		name = "文件"
 	}
-	ui.Row(c).Width(mediaCardWidth).AlignItems(ui.Center).Gap(8).Children(func() {
+	ui.Row(c).Fill().AlignItems(ui.Center).Gap(8).Children(func() {
 		ui.Text(c, "📄").FontSize(24).TextColor(t.Text).Shrink(0)
 		ui.Column(c).Gap(2).Shrink(1).Children(func() {
 			ui.Text(c, truncateRunes(name, 28)).FontSize(13).TextColor(t.Text).SingleLine()
@@ -405,11 +411,11 @@ func mediaLinkCard(c *ui.Context, m *view.MessageMedia) {
 	if title == "" {
 		title = "链接"
 	}
-	ui.Box(c).Width(mediaCardWidth).Radius(10).Background(t.SurfaceHover).
+	ui.Box(c).Fill().Radius(10).Background(t.SurfaceHover).
 		Padding(10, 12).Children(func() {
 		ui.Column(c).Gap(4).Children(func() {
 			if m.ThumbHint != "" {
-				ui.Box(c).Size(mediaCardWidth-24, 80).Radius(6).
+				ui.Box(c).Fill().Height(80).Radius(6).
 					Background(mediaPlaceholderBG(c)).
 					AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 					ui.Text(c, m.ThumbHint).FontSize(11).TextColor(mediaPlaceholderFG(c))

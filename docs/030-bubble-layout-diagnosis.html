@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>030 - 消息气泡布局精确诊断报告</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa; --bad:#cf222e; --bad-bg:#ffebe9; --ok:#1a7f37; --ok-bg:#dafbe1; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 1rem 5rem; font-family:-apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:1100px; margin:0 auto; }
+  h1 { font-size:1.8rem; border-bottom:2px solid var(--border); padding-bottom:.5rem; }
+  h2 { font-size:1.3rem; margin-top:2rem; border-bottom:1px solid var(--border); padding-bottom:.3rem; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.84rem; }
+  th,td { border:1px solid var(--border); padding:.4rem .5rem; text-align:right; }
+  th { background:var(--code-bg); text-align:center; }
+  td:first-child { text-align:left; }
+  .bad { color:var(--bad); font-weight:600; }
+  .ok { color:var(--ok); }
+  .box { border-left:4px solid var(--bad); background:var(--bad-bg); padding:.7rem 1rem; margin:1rem 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>030 - 消息气泡布局精确诊断报告</h1>
+<p>数据来源：mygo Tester 运行时坐标（<code>tester.Find</code>），全部为合成数据。8 个 case：photo/video/voice/file × incoming/outgoing。单位 DIP。</p>
+
+<div class="box">
+<strong>结论先行：</strong>媒体卡片本身渲染正确；「歪」来自 Bubble 的 <code>FixedWidth=240</code> 只定义内容区，
+Row 按 240 分配位置，但 Bubble 实际叠加左右 padding（incoming 28 / outgoing 48），
+多出的宽度压到相邻的时间/头像上。
+</div>
+
+<h2>1. 气泡真实外框推算</h2>
+<p>所有媒体内容区宽 240（caption 位于其中），Bubble 左 padding=14，右 padding：incoming=14 / outgoing=34。</p>
+<table>
+<tr><th>方向</th><th>caption 内容区</th><th>左pad</th><th>右pad</th><th>Bubble 外框</th></tr>
+<tr><td>incoming</td><td>58..298</td><td>14</td><td>14</td><td>44..312</td></tr>
+<tr><td>outgoing</td><td>430..670</td><td>14</td><td>34</td><td>416..704</td></tr>
+</table>
+
+<h2>2. Bubble 与 Row 相邻元素的重叠</h2>
+<table>
+<tr><th>方向</th><th>相邻元素</th><th>元素位置</th><th>Bubble 外框</th><th>间隙/重叠</th><th>公式验证</th></tr>
+<tr><td>incoming 左</td><td>头像</td><td>R=34</td><td>L=44</td><td class="ok">gap=10 ✓</td><td>—</td></tr>
+<tr><td>incoming 右</td><td>时间</td><td>L=294</td><td>R=312</td><td class="bad">重叠 18 ✗</td><td>(14+14)−10=18</td></tr>
+<tr><td>outgoing 左</td><td>时间</td><td>R=406</td><td>L=416</td><td class="ok">gap=10 ✓</td><td>—</td></tr>
+<tr><td>outgoing 右</td><td>头像</td><td>L=666</td><td>R=704</td><td class="bad">重叠 38 ✗</td><td>(14+34)−10=38</td></tr>
+</table>
+
+<h2>3. 媒体组件内部（以 caption 中心为基准）</h2>
+<p>incoming caption 中心=178，outgoing caption 中心=550。所有媒体元素中心与基准对齐，内部无歪斜。</p>
+<table>
+<tr><th>类型</th><th>元素</th><th>中心X</th><th>相对 caption</th><th>结论</th></tr>
+<tr><td>图片</td><td>📷</td><td>178</td><td>0</td><td class="ok">✓</td></tr>
+<tr><td>图片</td><td>尺寸</td><td>178</td><td>0</td><td class="ok">✓</td></tr>
+<tr><td>视频</td><td>▶（封面左上）</td><td>81</td><td>—</td><td class="ok">封面内 ✓</td></tr>
+<tr><td>视频</td><td>0:42（封面右下）</td><td>275</td><td>—</td><td class="ok">封面内 ✓</td></tr>
+<tr><td>语音</td><td>▶（播放钮）</td><td>80</td><td>—</td><td class="ok">卡片左 ✓</td></tr>
+<tr><td>语音</td><td>语音条</td><td>178</td><td>0</td><td class="ok">✓</td></tr>
+<tr><td>语音</td><td>0:12（时长）</td><td>280</td><td>—</td><td class="ok">卡片右 ✓</td></tr>
+<tr><td>文件</td><td>📄（图标）</td><td>71.5</td><td>—</td><td class="ok">卡片左 ✓</td></tr>
+<tr><td>文件</td><td>文件名</td><td>145.6</td><td>—</td><td class="ok">卡片内 ✓</td></tr>
+</table>
+
+<h2>4. 四边+中心点完整数据</h2>
+<h3>incoming</h3>
+<table>
+<tr><th>case</th><th>元素</th><th>L</th><th>T</th><th>R</th><th>B</th><th>中心X</th><th>中心Y</th></tr>
+<tr><td>photo-in</td><td>头像</td><td>0</td><td>0</td><td>34</td><td>34</td><td>17</td><td>17</td></tr>
+<tr><td>photo-in</td><td>📷</td><td>161</td><td>72.9</td><td>195</td><td>108.2</td><td>178</td><td>90.5</td></tr>
+<tr><td>photo-in</td><td>尺寸</td><td>153.8</td><td>112.2</td><td>202.2</td><td>125.1</td><td>178</td><td>118.7</td></tr>
+<tr><td>photo-in</td><td>caption</td><td>58</td><td>195</td><td>298</td><td>210.3</td><td>178</td><td>202.7</td></tr>
+<tr><td>photo-in</td><td>时间</td><td>294</td><td>206.4</td><td>323.4</td><td>219.3</td><td>308.7</td><td>212.8</td></tr>
+<tr><td>video-in</td><td>▶</td><td>76.2</td><td>20.9</td><td>85.8</td><td>35.1</td><td>81</td><td>28</td></tr>
+<tr><td>video-in</td><td>0:42</td><td>263.8</td><td>124.2</td><td>286</td><td>136</td><td>274.9</td><td>130.1</td></tr>
+<tr><td>video-in</td><td>caption</td><td>58</td><td>150</td><td>298</td><td>165.3</td><td>178</td><td>157.7</td></tr>
+<tr><td>video-in</td><td>时间</td><td>294</td><td>161.4</td><td>321.6</td><td>174.3</td><td>307.8</td><td>167.8</td></tr>
+<tr><td>voice-in</td><td>▶</td><td>75.2</td><td>22.4</td><td>84.8</td><td>36.5</td><td>80</td><td>29.5</td></tr>
+<tr><td>voice-in</td><td>文件名</td><td>100</td><td>15</td><td>263.6</td><td>28</td><td>181.8</td><td>21.5</td></tr>
+<tr><td>voice-in</td><td>0:12</td><td>269.6</td><td>23.6</td><td>290</td><td>35.4</td><td>279.8</td><td>29.5</td></tr>
+<tr><td>voice-in</td><td>语音条</td><td>58</td><td>9</td><td>298</td><td>49</td><td>178</td><td>29</td></tr>
+<tr><td>voice-in</td><td>时间</td><td>294</td><td>45</td><td>323.2</td><td>58</td><td>308.6</td><td>51.5</td></tr>
+<tr><td>file-in</td><td>📄</td><td>58</td><td>10</td><td>85</td><td>38.3</td><td>71.5</td><td>24.1</td></tr>
+<tr><td>file-in</td><td>文件名</td><td>93</td><td>9</td><td>198.1</td><td>24.3</td><td>145.6</td><td>16.7</td></tr>
+<tr><td>file-in</td><td>大小</td><td>93</td><td>26.3</td><td>198.1</td><td>39.3</td><td>145.6</td><td>32.8</td></tr>
+<tr><td>file-in</td><td>caption</td><td>58</td><td>45.3</td><td>298</td><td>60.6</td><td>178</td><td>52.9</td></tr>
+<tr><td>file-in</td><td>时间</td><td>294</td><td>56.6</td><td>323.4</td><td>69.6</td><td>308.7</td><td>63.1</td></tr>
+</table>
+<h3>outgoing</h3>
+<table>
+<tr><th>case</th><th>元素</th><th>L</th><th>T</th><th>R</th><th>B</th><th>中心X</th><th>中心Y</th></tr>
+<tr><td>photo-out</td><td>时间</td><td>376.6</td><td>206.4</td><td>406</td><td>219.3</td><td>391.3</td><td>212.8</td></tr>
+<tr><td>photo-out</td><td>📷</td><td>533</td><td>72.9</td><td>567</td><td>108.2</td><td>550</td><td>90.5</td></tr>
+<tr><td>photo-out</td><td>caption</td><td>430</td><td>195</td><td>670</td><td>210.3</td><td>550</td><td>202.7</td></tr>
+<tr><td>photo-out</td><td>✓</td><td>637.8</td><td>201.4</td><td>647.4</td><td>214.3</td><td>642.6</td><td>207.8</td></tr>
+<tr><td>photo-out</td><td>头像</td><td>666</td><td>0</td><td>700</td><td>34</td><td>683</td><td>17</td></tr>
+<tr><td>video-out</td><td>▶</td><td>448.2</td><td>20.9</td><td>457.8</td><td>35.1</td><td>453</td><td>28</td></tr>
+<tr><td>video-out</td><td>0:42</td><td>635.8</td><td>124.2</td><td>658</td><td>136</td><td>646.9</td><td>130.1</td></tr>
+<tr><td>video-out</td><td>caption</td><td>430</td><td>150</td><td>670</td><td>165.3</td><td>550</td><td>157.7</td></tr>
+<tr><td>video-out</td><td>头像</td><td>666</td><td>0</td><td>700</td><td>34</td><td>683</td><td>17</td></tr>
+<tr><td>voice-out</td><td>▶</td><td>447.2</td><td>22.4</td><td>456.8</td><td>36.5</td><td>452</td><td>29.5</td></tr>
+<tr><td>voice-out</td><td>文件名</td><td>472</td><td>15</td><td>635.6</td><td>28</td><td>553.8</td><td>21.5</td></tr>
+<tr><td>voice-out</td><td>0:12</td><td>641.6</td><td>23.6</td><td>662</td><td>35.4</td><td>651.8</td><td>29.5</td></tr>
+<tr><td>voice-out</td><td>语音条</td><td>430</td><td>9</td><td>670</td><td>49</td><td>550</td><td>29</td></tr>
+<tr><td>voice-out</td><td>头像</td><td>666</td><td>0</td><td>700</td><td>34</td><td>683</td><td>17</td></tr>
+<tr><td>file-out</td><td>📄</td><td>430</td><td>10</td><td>457</td><td>38.3</td><td>443.5</td><td>24.1</td></tr>
+<tr><td>file-out</td><td>文件名</td><td>465</td><td>9</td><td>570.1</td><td>24.3</td><td>517.6</td><td>16.7</td></tr>
+<tr><td>file-out</td><td>caption</td><td>430</td><td>45.3</td><td>670</td><td>60.6</td><td>550</td><td>52.9</td></tr>
+<tr><td>file-out</td><td>头像</td><td>666</td><td>0</td><td>700</td><td>34</td><td>683</td><td>17</td></tr>
+</table>
+
+<h2>5. 备注</h2>
+<ul>
+<li>气泡填充色扫描对 outgoing 不可靠（Accent 蓝被媒体卡片遮挡，漏扫右侧），故 Bubble 外框改用「caption 内容区 + padding」推算。</li>
+<li>mygo Inspector 是交互式调试器，无法在自动化测试中读取全部元素坐标；Tester 仅提供 <code>Find(label)→Rect</code>。</li>
+<li>本报告只分析不改代码。修复方向待确认。</li>
+</ul>
+</div>
+</body>
+</html>

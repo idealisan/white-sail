@@ -45,7 +45,7 @@ func synthThumb(t *testing.T, path string) {
 	png.Encode(f, img)
 }
 
-func TestZZMediaScreenshots(t *testing.T) {
+func TestMediaScreenshots(t *testing.T) {
 	out := os.Getenv("WS_MEDIA_SHOT")
 	if out == "" {
 		t.Skip("WS_MEDIA_SHOT 未设置")
