@@ -640,43 +640,42 @@ func (a *App) messageAvatar(c *ui.Context, msg MessageRow) {
 }
 
 // bubbleShape 生成“圆角矩形 + 指向头像的尖角”的单一路径。
-// 尖角位于顶边靠头像一侧的角上（outgoing 为右上角，否则左上角）：
-// 尖端与顶边平齐、水平指向头像（伸出 tip，落在头像间隔内），
-// 斜边从尖端连回同侧竖边（距顶 base）。路径整体闭合，
-// FillPath 填充、StrokePath 描边后边框沿尖角连续不断。
+// 尖角在朝向头像的竖边上（outgoing 为右边，否则左边），其中心与头像
+// 中心平齐：头像 34×34 且顶部对齐（AlignItems Start），故尖角中心在
+// y+17。尖端水平伸出 tip（落在 8 DIP 头像间隔内），底边沿竖边高 2*half。
+// 路径整体闭合，FillPath 填充、StrokePath 描边后边框沿尖角连续不断。
 func bubbleShape(r ui.Rect, radius float32, outgoing bool) *ui.Path {
 	const (
 		tip  = 7  // 尖角伸出长度
-		base = 16 // 尖角底边沿竖边的高度
+		half = 5  // 尖角底边半高（整高 10）
 	)
 	x, y, w, h := r.X, r.Y, r.W, r.H
-	path := new(ui.Path)
-	if outgoing {
-		// 尖角在右上角：顶边 → 右上角 → 尖端 → 斜边回右边 → 其余三边。
-		path.MoveTo(x+radius, y).
-			LineTo(x+w, y).
-			LineTo(x+w+tip, y).
-			LineTo(x+w, y+base).
-			LineTo(x+w, y+h-radius)
-		path.QuadTo(x+w, y+h, x+w-radius, y+h).
-			LineTo(x+radius, y+h)
-		path.QuadTo(x, y+h, x, y+h-radius).
-			LineTo(x, y+radius)
-		path.QuadTo(x, y, x+radius, y)
-	} else {
-		// 尖角在左上角（镜像）。
-		path.MoveTo(x+w-radius, y).
-			LineTo(x, y).
-			LineTo(x-tip, y).
-			LineTo(x, y+base).
-			LineTo(x, y+h-radius)
-		path.QuadTo(x, y+h, x+radius, y+h).
-			LineTo(x+w-radius, y+h)
-		path.QuadTo(x+w, y+h, x+w, y+h-radius).
-			LineTo(x+w, y+radius)
-		path.QuadTo(x+w, y, x+w-radius, y)
+	edge := x + w // 朝向头像一侧的竖边
+	sign := float32(1)
+	if !outgoing {
+		edge = x
+		sign = -1
 	}
-	path.Close()
+	cy := y + 17 // 头像中心高度
+	// 气泡太矮时尖角底边压到下角，收敛到底边圆角之上。
+	baseLo, baseHi := cy-half, cy+half
+	if baseHi > y+h-radius {
+		baseHi = y + h - radius
+	}
+	path := new(ui.Path)
+	path.MoveTo(x+radius, y).
+		LineTo(edge-sign*radius, y)
+	path.QuadTo(edge, y, edge, y+radius).
+		LineTo(edge, baseLo).
+		LineTo(edge+sign*tip, cy). // 尖端，与头像中心平齐
+		LineTo(edge, baseHi).
+		LineTo(edge, y+h-radius)
+	path.QuadTo(edge, y+h, edge-sign*radius, y+h).
+		LineTo(x+radius, y+h)
+	path.QuadTo(x, y+h, x, y+h-radius).
+		LineTo(x, y+radius)
+	path.QuadTo(x, y, x+radius, y).
+		Close()
 	return path
 }
 
