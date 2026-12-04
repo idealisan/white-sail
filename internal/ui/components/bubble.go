@@ -8,6 +8,9 @@ import (
 // 气泡 + 尖角是同一条路径（BubbleShape），填充和描边各一次，边框沿尖角连续，
 // 不会断。outgoing 气泡右 padding 从 14 加到 34，给内部右下角的状态勾留出
 // 空间，避免遮挡正文；正文 13 DIP 可选中。
+// 宽度策略（2026-12-04 用户要求）：不再固定 MaxWidth 460——短消息按内容包裹，
+// 长消息时 MaxWidthPercent(100) + Shrink(1) 让气泡自动吃满 MessageItem 行内
+// 剩余宽度（头像/时间之外的全部），像图片一样随窗口变宽，不再浪费宽度。
 func Bubble(c *ui.Context, p BubbleProps) {
 	t := c.Theme()
 	bubbleBackground := t.Surface
@@ -26,7 +29,7 @@ func Bubble(c *ui.Context, p BubbleProps) {
 	if p.Outgoing {
 		padR = 34
 	}
-	bubble := ui.Column(c).MaxWidth(460).Padding(9, padR, 9, 14).Radius(10)
+	bubble := ui.Column(c).MaxWidthPercent(100).Shrink(1).Padding(9, padR, 9, 14).Radius(10)
 	bubble.Draw(func(painter *ui.Painter, r ui.Rect) {
 		shape := BubbleShape(r, 10, p.Outgoing)
 		painter.FillPath(shape, bubbleBackground)
