@@ -420,7 +420,19 @@
 </table>
 <p>至此 013 全部决策已确认，无遗留问题，可以开始实现。</p>
 
-<footer>White Sail · 013 会话信息面板：宽屏挤压与窄屏栈式覆盖 · 2026-12-04 · 已实现</footer>
+<h2>11. 修订记录（2026-12-04，实现后对话区截图复盘）</h2>
+<table>
+  <thead><tr><th style="width:34%">事项</th><th>修订</th></tr></thead>
+  <tbody>
+    <tr><td>11.1 区域分隔线</td><td>对话第三栏的「会话头部下方」「输入区上方」各加 <strong>1 DIP 底/顶边框</strong>（<code>BorderColor(t.Border)</code>），头部 / 消息列表 / 输入区三块层次分明。实现：<code>conversation</code> 头部 <code>Row</code> 与 <code>composer</code> 的 <code>Row</code>。</td></tr>
+    <tr><td>11.2 头部连接状态颜色</td><td>原先一律 <code>t.Success</code> 绿字；改为按状态着色：在线 <code>Success</code>、连接中 <code>Warning</code>、离线 <code>TextMuted</code>。</td></tr>
+    <tr><td>11.3 消息列表留白</td><td>列表左右内边距 <code>Padding(10, 24)</code> → <code>Padding(10, 18)</code>；日期分隔行不再自带 <code>Padding(8,0,4,0)</code>，改为 <code>Padding(2,0)</code>，行间距统一交给列表 <code>Gap(10)</code>。</td></tr>
+    <tr><td>11.4 输入区排版</td><td>输入框与发送键<strong>等高 40 DIP</strong>、垂直对齐（原输入框与 36 高的发送键高度不一致）。UI 测试 <code>TestComposerInputAndSendAligned</code> 断言两者等高且中心 Y 一致。</td></tr>
+    <tr><td>11.5 不改的项</td><td>第二列会话列表选中行保持整行实心 <code>Accent</code>（与导航栏浅色激活态的不一致是刻意为之）；气泡内时间/状态行间距保持现状；气泡尖角尺寸见 016 修订记录。</td></tr>
+  </tbody>
+</table>
+
+<footer>White Sail · 013 会话信息面板：宽屏挤压与窄屏栈式覆盖 · 2026-12-04 · 已实现（含第 11 节修订）</footer>
 </div>
 </body>
 </html>

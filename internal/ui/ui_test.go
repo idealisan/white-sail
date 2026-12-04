@@ -192,11 +192,38 @@ func TestFourColumnLayout(t *testing.T) {
 	if nav.X >= 72 {
 		t.Fatalf("第一列导航应在 72 DIP 内：nav.x=%v", nav.X)
 	}
+	// 2026-12-04 修订：导航格占满整列（x=0、宽=72），内容左对齐（左距 12 DIP，
+	// 截图确认）；这里断言格子本身铺满第一列。
+	if nav.X != 0 || nav.W != 72 {
+		t.Fatalf("导航格应占满第一列（x=0,w=72），实际 x=%v w=%v", nav.X, nav.W)
+	}
 	if search.X < 72 || search.X >= 412 {
 		t.Fatalf("第二列应从导航右侧开始、宽度大于第一列：search.x=%v", search.X)
 	}
 	if content.X <= search.X {
 		t.Fatalf("第三列内容区应在第二列右侧：content.x=%v search.x=%v", content.X, search.X)
+	}
+}
+
+// 输入区：输入框与发送键等高且垂直对齐（2026-12-04 修订，之前高度不一致）。
+func TestComposerInputAndSendAligned(t *testing.T) {
+	state := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
+		Chats: []ChatRow{{ID: 1, Title: "Synthetic", Initial: "S"}}, SelectedChatID: 1,
+		Messages: []MessageRow{{ID: 1, ChatID: 1, Text: "你好", TimeLabel: "13:00", Status: MessageRead}}}
+	app := New(state, Callbacks{})
+	tester := ui.NewTester(app.view, 900, 700)
+	tester.Frame()
+	input, okIn := tester.Find("消息")
+	send, okSend := tester.Find("发送")
+	if !okIn || !okSend {
+		t.Fatalf("缺少输入框/发送键标签，实际文本: %v", tester.Texts())
+	}
+	if input.H != send.H {
+		t.Fatalf("输入框与发送键应等高: input.h=%v send.h=%v", input.H, send.H)
+	}
+	inCY, sendCY := input.Y+input.H/2, send.Y+send.H/2
+	if inCY-sendCY > 1 || sendCY-inCY > 1 {
+		t.Fatalf("输入框与发送键应垂直对齐: input.cy=%v send.cy=%v", inCY, sendCY)
 	}
 }
 
@@ -440,8 +467,8 @@ func TestProxyEntryButtons(t *testing.T) {
 			a := New(tc.st, Callbacks{OnProxyOpenFn: func() { opened = true }})
 			tester := ui.NewTester(a.view, 1100, 720)
 			tester.Frame()
-			if err := tester.Click("Proxy"); err != nil {
-				t.Fatalf("点击 Proxy 入口失败: %v", err)
+			if err := tester.Click("代理"); err != nil {
+				t.Fatalf("点击代理入口失败: %v", err)
 			}
 			if !opened {
 				t.Fatal("点击 Proxy 未触发 OnProxyOpen")
@@ -508,6 +535,17 @@ func TestProxyEditFormButtons(t *testing.T) {
 		if !tester.HasText(label) {
 			t.Fatalf("编辑表单缺少按钮 %q，实际文本: %v", label, tester.Texts())
 		}
+	}
+	// 删除按钮在底部按钮行、位于取消左侧（2026-12-04 用户要求）。
+	delRect, okDel := tester.Find("删除代理")
+	cancelRect, okCancel := tester.Find("取消")
+	if !okDel || !okCancel {
+		t.Fatalf("缺少删除/取消按钮标签，实际文本: %v", tester.Texts())
+	}
+	delCY, cancelCY := delRect.Y+delRect.H/2, cancelRect.Y+cancelRect.H/2
+	if delRect.X >= cancelRect.X || delCY-cancelCY > 2 || cancelCY-delCY > 2 {
+		t.Fatalf("删除按钮应在取消左边同一行: del=(%v,%v) cancel=(%v,%v)",
+			delRect.X, delCY, cancelRect.X, cancelCY)
 	}
 	// 删除为二次点击确认：第一次只变文案，第二次才真删。
 	if err := tester.Click("删除"); err != nil {
@@ -677,7 +715,7 @@ func TestSaveProxyCallback(t *testing.T) {
 			gotID, gotType, gotAddr, gotPort, gotUser, gotPass = id, proxyType, addr, port, user, pass
 		},
 	})
-	a.d.proxyTypeIndex = 1
+	a.d.proxyType = "http"
 	a.d.proxyAddr = "127.0.0.1"
 	a.d.proxyPort = "8080"
 	a.d.proxyUser = "demo"

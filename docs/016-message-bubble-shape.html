@@ -52,9 +52,9 @@
 <h2>1. 形状约定</h2>
 <ul>
   <li><strong>单一路径整体</strong>：气泡圆角矩形 + 尖角是<strong>一条闭合路径</strong>，渲染时一次 <code>FillPath</code>（底色）+ 一次 <code>StrokePath</code>（1 DIP 边框）。不要用单独的填充三角形去覆盖边框——那样会把边框蹭掉（早期版本的问题）。</li>
-  <li><strong>头像位置</strong>：对方消息头像在气泡左侧，自己的消息头像在气泡右侧；行内 <code>AlignItems(Start)</code>，头像 34×34，与气泡顶边对齐，因此头像中心距气泡顶 <strong>17 DIP</strong>，气泡与头像间隔 <strong>8 DIP</strong>。</li>
-  <li><strong>尖角位置</strong>：在<strong>朝向头像的竖边</strong>上（对方 = 左边，自己 = 右边），尖角中心与<strong>头像中心平齐</strong>（即气泡顶 +17 DIP），尖端水平伸出 <strong>7 DIP</strong>，正好落在 8 DIP 间隔里、指向头像中心。</li>
-  <li><strong>尖角尺寸</strong>：底边沿竖边高 <strong>10 DIP</strong>（中心 ±5），尖端伸出 7 DIP。</li>
+  <li><strong>头像位置</strong>：对方消息头像在气泡左侧，自己的消息头像在气泡右侧；行内 <code>AlignItems(Start)</code>，头像 34×34，与气泡顶边对齐，因此头像中心距气泡顶 <strong>17 DIP</strong>，气泡与头像间隔 <strong>10 DIP</strong>（2026-12-04 修订，原 8 DIP）。</li>
+  <li><strong>尖角位置</strong>：在<strong>朝向头像的竖边</strong>上（对方 = 左边，自己 = 右边），尖角中心与<strong>头像中心平齐</strong>（即气泡顶 +17 DIP），尖端水平伸出 <strong>6 DIP</strong>（2026-12-04 修订，原 7 DIP），落在 10 DIP 间隔里、与头像留 <strong>4 DIP 缝隙</strong>、指向头像中心。</li>
+  <li><strong>尖角尺寸</strong>：底边沿竖边高 <strong>10 DIP</strong>（中心 ±5），尖端伸出 6 DIP。</li>
   <li><strong>气泡本体</strong>：圆角 <code>Radius(10)</code>，最大宽 460 DIP，内边距 <code>Padding(9, 14)</code>；底色描边：对方 <code>Surface</code>/<code>Border</code>，自己浅色 <code>#dcf0ff</code>/<code>#b9d9f5</code>、深色 <code>rgb(43,82,120)</code>/<code>rgb(58,104,148)</code>。</li>
   <li><strong>矮气泡保护</strong>：气泡高度不足时尖角底边收敛到下角圆角之上，不与圆角相交。</li>
   <li>群组 / 频道消息省略头像但保留 34×34 空位，尖角仍指向该空位。</li>
@@ -91,17 +91,26 @@
   <text x="1083" y="82" font-size="13" text-anchor="middle" fill="#fff">我</text>
   <text class="svg-m" x="600" y="30" font-size="12">我的消息：尖角在右竖边，中心同样与头像中心平齐</text>
 </svg>
-<figcaption>图 1 — 红色虚线为头像中心线；尖角尖端落在该线上、水平指向头像中心。气泡左边 x=92、尖端 x=84（伸出 8 格示意，实际 7 DIP）。</figcaption>
+<figcaption>图 1 — 红色虚线为头像中心线；尖角尖端落在该线上、水平指向头像中心。气泡左边 x=92、尖端 x=84（示意，实际伸出 6 DIP，与头像留 4 DIP 缝隙）。</figcaption>
 </figure>
 
 <h2>3. 实现要点</h2>
 <ul>
   <li><code>bubbleShape(r, radius, outgoing) *ui.Path</code> 生成整条闭合路径；<code>messageBubble</code> 里 <code>Draw</code> 回调中 <code>FillPath</code> + <code>StrokePath</code> 各调一次。</li>
-  <li><code>Draw</code> 回调不裁剪到元素矩形内，尖端伸出气泡 7 DIP 是安全的。</li>
+  <li><code>Draw</code> 回调不裁剪到元素矩形内，尖端伸出气泡 6 DIP 是安全的。</li>
   <li>路径走向（outgoing 为例）：从左上角圆角出发沿顶边 → 右上角圆角 → 右竖边到尖角底边上端 → 尖端 → 底边下端 → 右竖边到右下角 → 底边 → 左下角 → 左竖边 → 闭合；incoming 镜像。</li>
 </ul>
 
-<footer>White Sail · 016 消息气泡形状规范 · 2026-12-04 · 已实现</footer>
+<h2>修订记录（2026-12-04，实现后用户反馈）</h2>
+<table>
+  <thead><tr><th style="width:34%">事项</th><th>修订</th></tr></thead>
+  <tbody>
+    <tr><td>尖端与头像的缝隙</td><td>原「间隔 8 DIP + 尖端伸出 7 DIP」只剩 1 DIP 缝隙，看着太紧；改为<strong>间隔 10 DIP + 伸出 6 DIP</strong>，缝隙 4 DIP。<code>bubbleShape</code> 的 <code>tip</code> 常量 7→6，消息行 <code>Gap(8)</code>→<code>Gap(10)</code>。</td></tr>
+    <tr><td>矮气泡尖角</td><td>复核后确认<strong>无需修订</strong>：单行短消息气泡高约 55 DIP，尖角底边（中心 ±5）不会触发「收敛到下角圆角」保护，尖角完整；截图放大验证（TMP/uigen/gui）无压扁现象。</td></tr>
+  </tbody>
+</table>
+
+<footer>White Sail · 016 消息气泡形状规范 · 2026-12-04 · 已实现（含修订记录）</footer>
 </div>
 </body>
 </html>

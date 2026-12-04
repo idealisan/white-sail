@@ -65,6 +65,8 @@ func (a *App) sidePane(c *ui.Context, width float32) {
 // 下面依次是会话 / 联系人 / 设置；列底部不再显示在线状态。
 func (a *App) navBar(c *ui.Context) {
 	t := c.Theme()
+	// 第一列只保留右侧 1 DIP 竖边框；格子之间不再画横分隔线
+	// （2026-12-04 用户要求：hover 时背景色变化即可，不要分割线）。
 	ui.Column(c).Width(72).FillHeight().Background(t.Surface).
 		BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
 		a.navAvatar(c)
@@ -91,8 +93,7 @@ func (a *App) navBar(c *ui.Context) {
 func (a *App) navAvatar(c *ui.Context) {
 	t := c.Theme()
 	cell := ui.Box(c).Width(72).Height(72).Cursor(ui.CursorPointer).
-		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).
-		AlignItems(ui.Center).Justify(ui.Center).
+		AlignItems(ui.Start).Justify(ui.Center).Padding(0, 0, 0, 12).
 		Label("账户").Tooltip("账户设置")
 	if cell.Hovered() {
 		cell.Background(t.SurfaceHover)
@@ -130,13 +131,16 @@ func accountInitial(ac Account) string {
 }
 
 // navItem 是全宽分格导航项：占满 72 DIP 列宽、高 56、无圆角，底边 1 DIP 分隔线（AC-41）。
+// navItem 是导航格（014 AC-41~43 + 2026-12-04 用户反馈）：内容左对齐（左距 12 DIP，
+// 垂直居中）；激活态不用整格实心 Accent，而用 Accent 的浅色（低透明度）底 +
+// Accent 色文字标记。
 func navItem(c *ui.Context, label string, active bool, onClick func()) {
 	t := c.Theme()
+	// 无底边框：格间不再画横分隔线（2026-12-04 用户反馈）。
 	box := ui.Box(c).Width(72).Height(56).Radius(0).Cursor(ui.CursorPointer).
-		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).
-		AlignItems(ui.Center).Justify(ui.Center).Label(label)
+		AlignItems(ui.Start).Justify(ui.Center).Padding(0, 0, 0, 12).Label(label)
 	if active {
-		box.Background(t.Accent)
+		box.Background(t.Accent.Alpha(0.14))
 	} else if box.Pressed() {
 		box.Background(t.SurfacePressed)
 	} else if box.Hovered() {
@@ -145,7 +149,7 @@ func navItem(c *ui.Context, label string, active bool, onClick func()) {
 	box.Children(func() {
 		textColor := t.Text
 		if active {
-			textColor = t.AccentText
+			textColor = t.Accent
 		}
 		ui.Text(c, label).FontSize(13).TextColor(textColor)
 	})
@@ -463,7 +467,9 @@ func (a *App) conversation(c *ui.Context, stacked bool) {
 
 	chat := a.findChat(a.state.SelectedChatID)
 	ui.Column(c).Fill().Grow(1).Children(func() {
-		ui.Row(c).Height(56).AlignItems(ui.Center).Gap(10).Padding(0, 18).Children(func() {
+		// 头部下方 1 DIP 分隔线，与消息区、输入区分层（2026-12-04 修订）。
+		ui.Row(c).Height(56).AlignItems(ui.Center).Gap(10).Padding(0, 18).
+			BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 			if stacked {
 				a.stackBackButton(c, "返回会话列表", "content")
 			}
@@ -482,7 +488,16 @@ func (a *App) conversation(c *ui.Context, stacked bool) {
 					title = chat.Title
 				}
 				ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(t.Text)
-				ui.Text(c, connectionLabel(a.state.Connection)).FontSize(11).TextColor(t.Success)
+				// 连接状态按实际状态着色：在线绿、连接中橙、离线灰（2026-12-04 修订，
+				// 之前一律绿色，离线也显示绿字）。
+				statusColor := t.Success
+				switch a.state.Connection {
+				case ConnectionConnecting:
+					statusColor = t.Warning
+				case ConnectionOffline:
+					statusColor = t.TextMuted
+				}
+				ui.Text(c, connectionLabel(a.state.Connection)).FontSize(11).TextColor(statusColor)
 			})
 			ui.Spacer(c).Grow(1)
 			info := ui.Box(c).Padding(4, 10).Radius(8).Cursor(ui.CursorPointer).
@@ -549,12 +564,13 @@ func (a *App) messages(c *ui.Context) {
 		}
 		msg := a.state.Messages[i]
 		if msg.DateLabel != "" {
-			ui.Row(c).Justify(ui.Center).Padding(8, 0, 4, 0).Children(func() {
+			// 日期行不再自带上下内边距，行间距统一交给列表的 Gap（2026-12-04 修订）。
+			ui.Row(c).Justify(ui.Center).Padding(2, 0).Children(func() {
 				ui.Text(c, msg.DateLabel).FontSize(11).TextColor(t.TextMuted)
 			})
 		}
 		a.messageBubble(c, msg)
-	}).Grow(1).Padding(10, 24).Gap(10)
+	}).Grow(1).Padding(10, 18).Gap(10)
 	autoscroll.TrackScroll(&a.messageScroll)
 	if a.state.HasMoreMessages {
 		if a.messageScroll.Y <= messageLoadEarlierDIPs {
@@ -591,7 +607,9 @@ func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
 	// 自己的消息：头像在气泡右侧；对方的消息：头像在气泡左侧。
 	// 气泡+尖角是同一条路径（bubbleShape），填充和描边各一次，
 	// 边框沿尖角连续，不会断。
-	ui.Row(c).AlignItems(ui.Start).Gap(8).Children(func() {
+	// 头像与气泡间隔 10 DIP，尖端伸出 6 DIP，与头像之间留 4 DIP 缝隙
+	// （2026-12-04 修订：原 Gap 8 + tip 7 只剩 1 DIP，看着太紧）。
+	ui.Row(c).AlignItems(ui.Start).Gap(10).Children(func() {
 		if msg.Outgoing {
 			ui.Spacer(c).Grow(1)
 		} else {
@@ -646,8 +664,8 @@ func (a *App) messageAvatar(c *ui.Context, msg MessageRow) {
 // 路径整体闭合，FillPath 填充、StrokePath 描边后边框沿尖角连续不断。
 func bubbleShape(r ui.Rect, radius float32, outgoing bool) *ui.Path {
 	const (
-		tip  = 7  // 尖角伸出长度
-		half = 5  // 尖角底边半高（整高 10）
+		tip  = 6 // 尖角伸出长度（行内 Gap 10，与头像留 4 DIP 缝隙）
+		half = 5 // 尖角底边半高（整高 10）
 	)
 	x, y, w, h := r.X, r.Y, r.W, r.H
 	edge := x + w // 朝向头像一侧的竖边
@@ -697,11 +715,14 @@ func statusIcon(s MessageStatus) string {
 // composer 是底部输入区：多行输入与发送按钮。
 func (a *App) composer(c *ui.Context) {
 	t := c.Theme()
-	ui.Row(c).Height(64).AlignItems(ui.Center).Gap(10).Padding(10, 16).Background(t.Background).Children(func() {
-		in := ui.TextInput(c, &a.d.message).Placeholder("输入消息...").Grow(1).Label("消息")
+	// 顶部 1 DIP 分隔线，与消息区分层（2026-12-04 修订）。
+	ui.Row(c).Height(64).AlignItems(ui.Center).Gap(10).Padding(10, 16).Background(t.Background).
+		BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
+		// 输入框与发送键等高 40 DIP、垂直对齐（2026-12-04 修订：之前高度不一致）。
+		in := ui.TextInput(c, &a.d.message).Placeholder("输入消息...").Grow(1).Height(40).Label("消息")
 		// 发送键为圆角矩形，箭头用 SVG 绘制（方案 A：线性圆头，线宽 2），
 		// 不再使用字符；无障碍名称仍为「发送」。
-		send := ui.PrimaryButton(c, "").Width(44).Height(36).Radius(t.Radius).
+		send := ui.PrimaryButton(c, "").Width(44).Height(40).Radius(t.Radius).
 			Label("发送").Tooltip("发送").Disabled(strings.TrimSpace(a.d.message) == "")
 		send.Children(func() {
 			ui.Icon(c, sendArrowSVG).Size(20, 20)
