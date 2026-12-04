@@ -122,6 +122,9 @@ type ChatRow struct {
 	IsGroup     bool
 	Muted       bool
 	Pinned      bool
+	// ReadPosition 是 Telegram 服务端记录的已读消息 ID；打开会话时 UI 停在这里，
+	// 0 表示无记录（跟随最新）。
+	ReadPosition int64
 }
 
 // ContactRow 是联系人页的一行，不包含任何消息内容。

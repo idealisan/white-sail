@@ -21,7 +21,11 @@ func Avatar(c *ui.Context, p AvatarProps) {
 				pt.Image(p.Source, r, ui.Cover)
 			})
 		})
-		box.Children(func() {})
+		// mygo 只有在元素有子节点时才执行 Draw 回调；空 Children 不会绘制。
+		// 放一个透明占位子节点触发图片绘制。
+		box.Children(func() {
+			ui.Box(c).Size(1, 1).Background(ui.RGBA(0, 0, 0, 0))
+		})
 		return
 	}
 	box.Children(func() {

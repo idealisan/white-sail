@@ -317,6 +317,7 @@ type fakeClient struct {
 	historyAfter  func(int64, int64, int) ([]*tg.Message, error)
 	self          *tg.User
 	users         func([]int64) ([]*tg.User, error)
+	avatar        func(int64) ([]byte, error)
 	send          func(int64, string) (*tg.Message, error)
 	callback      func(int64, *tg.Message)
 	captured      telegram.Options
@@ -373,7 +374,10 @@ func (f *fakeClient) Self(context.Context) (*tg.User, error) {
 	return f.self, nil
 }
 
-func (f *fakeClient) Avatar(context.Context, int64) ([]byte, error) {
+func (f *fakeClient) Avatar(_ context.Context, chatID int64) ([]byte, error) {
+	if f.avatar != nil {
+		return f.avatar(chatID)
+	}
 	return nil, nil
 }
 

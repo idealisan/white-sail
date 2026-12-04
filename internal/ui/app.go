@@ -70,6 +70,11 @@ type App struct {
 	// 变长后主动滚到顶部，让用户看到刚加载的历史。
 	prevMsgCount int
 	prevChatID   int64
+	// readAnchorID 是当前会话的 Telegram 服务端已读消息 ID（read_inbox_max_id），
+	// 打开会话时停在这条，而不是最新一条。0 表示跟随最新。
+	readAnchorID int64
+	// needRestore 为真时，下一帧把列表滚到 readAnchorID。
+	needRestore bool
 
 	// 头像解码缓存：键为本地文件路径，失败后不再每帧重试。
 	avatarSources map[string]ui.ImageSource

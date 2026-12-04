@@ -380,7 +380,6 @@ func connectionLabel(s ConnectionState) string {
 // messages 渲染消息虚拟列表（列表渲染委托给 components.MessageList，019 §5-2）；
 // 向上滚动到头部自动加载更早消息（AC-04）。
 func (a *App) messages(c *ui.Context) {
-	a.messageList.FollowEnd = true
 	// 不能用 KeepOffset：加载更早消息时新行插到顶部，按像素偏移保持会让
 	// 视图跟着内容平移，用户看不到刚加载的消息。用 Key（消息 ID）按 item
 	// 锚定，FollowEnd 在用户离开底部时自动关闭，从而停留在原消息位置。
@@ -393,14 +392,27 @@ func (a *App) messages(c *ui.Context) {
 		AvatarSource: a.avatarSource,
 	})
 	if a.loadedChatID != a.state.SelectedChatID {
-		// 切换会话：复位滚动触发表记，让新会话首帧从干净状态开始。
+		// 切换会话：复位滚动触发表记，并按服务端已读位置决定停靠点。
 		a.loadedChatID = a.state.SelectedChatID
 		a.scrolledOnce = false
 		a.loadEarlierArmed = false
 		a.loadNewerArmed = false
+		a.readAnchorID = a.readPositionOf(a.state.SelectedChatID)
+		a.needRestore = a.readAnchorID > 0
+		// 无服务端已读位置时跟随最新一条。
+		a.messageList.FollowEnd = !a.needRestore
 	}
 	if a.messageScroll.MaxY > 0 {
 		a.scrolledOnce = true
+	}
+	// 停到服务端已读位置（Telegram read_inbox_max_id）：该消息即上次读到的地方，
+	// 其后的未读消息不自动显示，用户主动往下滚才看。
+	if a.needRestore {
+		if row := a.rowOfMessage(a.readAnchorID); row >= 0 {
+			a.messageList.FollowEnd = false
+			a.messageList.ScrollTo(row, ui.Start)
+		}
+		a.needRestore = false
 	}
 	// 加载更早消息后列表变长：若触发时视图在顶部，滚回新加载内容处，
 	// 否则新消息插在屏幕外，用户以为没加载。
@@ -414,6 +426,26 @@ func (a *App) messages(c *ui.Context) {
 	a.prevChatID = a.state.SelectedChatID
 	a.maybeLoadEarlier()
 	a.maybeLoadNewer()
+}
+
+// readPositionOf 返回会话的服务端已读消息 ID；0 表示无记录。
+func (a *App) readPositionOf(chatID int64) int64 {
+	for _, c := range a.state.Chats {
+		if c.ID == chatID {
+			return c.ReadPosition
+		}
+	}
+	return 0
+}
+
+// rowOfMessage 返回消息 ID 在列表中的行号；找不到返回 -1。
+func (a *App) rowOfMessage(id int64) int {
+	for i, m := range a.state.Messages {
+		if m.ID == id {
+			return i
+		}
+	}
+	return -1
 }
 
 // maybeLoadEarlier 在消息列表到顶（或内容不满一屏）时加载更早消息。

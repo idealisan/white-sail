@@ -359,6 +359,8 @@ func dialogEntriesToRecords(entries []telegram.DialogEntry) []store.ChatRecord {
 			SortKey:     0,
 		}
 		rec.LastMessageID = int64(e.Dialog.GetTopMessage())
+		// 服务端已读位置：打开会话时 UI 停在这里，而不是最新一条。
+		rec.ReadInboxMaxID = int64(e.Dialog.GetReadInboxMaxID())
 		if e.Last != nil {
 			rec.SortKey = int64(e.Last.Date)
 		}

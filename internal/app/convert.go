@@ -165,17 +165,18 @@ func (a *App) chatRowFrom(c store.ChatRecord, last *tg.Message, now time.Time) v
 		stamp = int64(last.Date)
 	}
 	return view.ChatRow{
-		ID:          c.ID,
-		Title:       title,
-		Initial:     firstRune(title),
-		AvatarColor: domain.AvatarColor(title, c.ID),
-		AvatarPath:  a.avatarPathFor(c.ID),
-		LastMessage: text,
-		TimeLabel:   chatStampLabel(stamp, now),
-		UnreadCount: c.UnreadCount,
-		IsGroup:     c.Type != "private",
-		Muted:       c.Muted,
-		Pinned:      c.Pinned,
+		ID:           c.ID,
+		Title:        title,
+		Initial:      firstRune(title),
+		AvatarColor:  domain.AvatarColor(title, c.ID),
+		AvatarPath:   a.avatarPathFor(c.ID),
+		LastMessage:  text,
+		TimeLabel:    chatStampLabel(stamp, now),
+		UnreadCount:  c.UnreadCount,
+		IsGroup:      c.Type != "private",
+		Muted:        c.Muted,
+		Pinned:       c.Pinned,
+		ReadPosition: c.ReadInboxMaxID,
 	}
 }
 

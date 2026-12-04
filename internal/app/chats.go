@@ -100,6 +100,12 @@ func (a *App) ensureSenders(c telegram.Client, msgs []*tg.Message) {
 		}
 	}
 	a.mu.Unlock()
+	// 持久化到缓存，供下次从缓存渲染时直接补齐发送者。
+	if a.cache != nil {
+		if err := a.cache.SaveUsers(a.ctx, users...); err != nil {
+			slog.Debug("save senders failed", "action", "app.senders", "err", err)
+		}
+	}
 	slog.Debug("senders resolved", "action", "app.senders", "count", len(users))
 	// 后台补齐发送者头像：失败只影响占位图，不影响消息展示。
 	for _, u := range users {
@@ -189,6 +195,13 @@ func (a *App) avatarFile(chatID int64, self bool) string {
 func (a *App) downloadAvatar(chatID int64, self bool) (string, error) {
 	path := a.avatarFile(chatID, self)
 	if info, err := os.Stat(path); err == nil && info.Size() > 0 {
+		// 文件已存在：必须回填内存 map，否则重启后 applyChatFilter 读不到路径，
+		// 头像全部回退成首字母占位。
+		if !self {
+			a.mu.Lock()
+			a.avatars[chatID] = path
+			a.mu.Unlock()
+		}
 		return path, nil
 	}
 	c, err := a.ensureClient()
@@ -294,21 +307,76 @@ func (a *App) applyChatFilter() {
 	a.setState(func(s *view.State) { s.Chats = rows })
 }
 
+// readPositionOf 返回会话在服务端的已读消息 ID；0 表示无记录。
+func (a *App) readPositionOf(chatID int64) int64 {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	for _, c := range a.allChats {
+		if c.ID == chatID {
+			return c.ReadInboxMaxID
+		}
+	}
+	return 0
+}
+
+// loadHistoryPages 是打开会话时从已读位置往前预加载的页数：多加载几页，
+// 让用户打开就能往上翻看历史，而不是到了已读位置上方就断了。
+const loadHistoryPages = 3
+
 // loadHistory 先读缓存，离线也能先看到历史（AC-10）。
+// 若会话有服务端已读位置（read_inbox_max_id），从该位置往前多加载几页，
+// 让 UI 停在已读处并能继续向上翻；其后的未读消息通过向下翻页到达。
 func (a *App) loadHistory(chatID int64) {
 	var msgs []*tg.Message
+	hasMoreNewer := false
 	if a.cache != nil {
 		got, err := a.cache.History(a.ctx, chatID, pageSize)
 		if err == nil {
 			msgs = got
 		}
+		// 已读位置早于最新页最早一条：说明最新页之后的未读不应默认展示。
+		// 从已读位置往前多加载几页，停在已读处。
+		if readID := a.readPositionOf(chatID); readID > 0 && len(msgs) > 0 &&
+			readID < int64(msgs[0].ID) {
+			if page, err := a.cache.LoadBefore(a.ctx, chatID, int(readID)+1, pageSize*loadHistoryPages); err == nil && len(page) > 0 {
+				msgs = page
+				hasMoreNewer = true
+			}
+		}
 	}
 	a.mu.Lock()
 	a.history[chatID] = msgs
 	a.hasMore[chatID] = len(msgs) >= pageSize
-	a.hasMoreNewer[chatID] = false
+	a.hasMoreNewer[chatID] = hasMoreNewer
 	a.mu.Unlock()
+	// 从缓存补齐已知发送者（同步、只查本地），保证从缓存渲染的群聊头像/昵称为空时
+	// 能尽量恢复；网络补全由 fetch_history 路径负责，避免无谓后台 goroutine。
+	a.fillSendersFromCache(msgs)
 	a.refreshMessages(chatID)
+}
+
+// fillSendersFromCache 用缓存里已有的用户资料补齐消息发送者，缺的留空（首字母占位）。
+func (a *App) fillSendersFromCache(msgs []*tg.Message) {
+	if a.cache == nil {
+		return
+	}
+	a.mu.RLock()
+	users := a.users
+	a.mu.RUnlock()
+	for _, m := range msgs {
+		if m == nil {
+			continue
+		}
+		id := domain.SenderID(m)
+		if id <= 0 || users[id] != nil {
+			continue
+		}
+		if u, ok, err := a.cache.FindUser(a.ctx, id); err == nil && ok && u != nil {
+			a.mu.Lock()
+			a.users[id] = u
+			a.mu.Unlock()
+		}
+	}
 }
 
 // refreshMessages 合并缓存消息与内存中的乐观消息，转成 view.MessageRow。
