@@ -3,6 +3,7 @@ package components
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -10,25 +11,18 @@ import (
 	"github.com/idealisan/white-sail/internal/view"
 )
 
-// media.go 按 view.MessageRow.Kind 渲染富媒体内容块（018 任务 B / 019 §7）。
-// 真实缩略图下载是后续任务，当前一律用占位卡片（灰色块 + 图标 + ThumbHint 文案）。
-// 组件为纯渲染函数，主题一律从 c.Theme() 取；全部数据来自 view 层，不复制结构。
+// media.go 按 view.MessageRow.Kind 渲染富媒体内容块（018 任务 B / 019 §7 / 028 §6）。
+// 有本地缩略图（ThumbPath / ThumbSource）时显示真实图片，否则回退占位卡片；
+// 语音显示波形条，文件显示下载按钮。组件为纯渲染函数，主题一律从 c.Theme() 取；
+// 媒体数据来自 view 层与 props（本地路径/回调由上层注入），不复制结构。
 
 // mediaCardWidth 是富媒体内容块的固定宽度（DIP，018-B）：气泡总宽度再加
 // 左右 padding 由 MessageItem/Bubble 换算，媒体气泡不走文本气泡的自动占宽。
 const mediaCardWidth = 240
 
-// MediaProps 是富媒体内容块（气泡内媒体部分 + caption）的输入。
-type MediaProps struct {
-	Kind  view.MessageKind
-	Media *view.MessageMedia // 为 nil 时按空元数据兜底渲染
-	// Caption 是媒体消息的说明文字（MessageRow.Text），渲染在媒体块下方，
-	// 走现有文本样式（13 DIP、可选中）；空则不渲染。
-	Caption string
-	// CaptionColor 是说明文字颜色；零值（A=0）时回退主题正文色。
-	// 自己消息的气泡用主题强调色底，需传 AccentText 保证可读。
-	CaptionColor ui.Color
-}
+// mediaAudioBarHeight 是语音/音频条固定高度（DIP，028 §6）：不随文件名长短或
+// 波形采样数变化，且不超过 mediaCardWidth 宽的气泡内容区。
+const mediaAudioBarHeight = 40
 
 // isMediaKind 判断 Kind 是否为富媒体类型（零值 / KindText 走现有纯文本气泡）。
 func isMediaKind(k view.MessageKind) bool {
@@ -53,13 +47,13 @@ func MediaBlock(c *ui.Context, p MediaProps) {
 	ui.Column(c).Width(mediaCardWidth).Gap(6).Children(func() {
 		switch p.Kind {
 		case view.KindPhoto:
-			mediaPhotoPlaceholder(c, m)
+			mediaPhoto(c, p, m)
 		case view.KindVideo, view.KindVideoNote:
-			mediaVideoPlaceholder(c, m)
+			mediaVideo(c, p, m)
 		case view.KindAudio, view.KindVoice:
-			mediaAudioBar(c, m)
+			mediaAudioBar(c, p, m)
 		case view.KindFile:
-			mediaFileRow(c, m)
+			mediaFileRow(c, p, m)
 		case view.KindLink:
 			mediaLinkCard(c, m)
 		default:
@@ -156,6 +150,61 @@ func mediaCoverHeight(m *view.MessageMedia) float32 {
 	return 180
 }
 
+// loadMediaThumb 取缩略图来源：优先用上层已解码的 ThumbSource，其次上层注入的
+// MediaSource(path)，最后按 ThumbPath 直接读文件 + ui.DecodeImage。组件本身不
+// 缓存解码结果（无跨帧可变状态）；生产环境建议上层注入带缓存的 MediaSource。
+// 解码失败返回 nil，调用方回退占位卡片。
+func loadMediaThumb(p MediaProps) ui.ImageSource {
+	if p.ThumbSource != nil {
+		return p.ThumbSource
+	}
+	path := p.ThumbPath
+	if path == "" {
+		return nil
+	}
+	if p.MediaSource != nil {
+		return p.MediaSource(path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	src, err := ui.DecodeImage(data)
+	if err != nil {
+		return nil
+	}
+	return src
+}
+
+// mediaThumb 画圆角裁剪的真实封面（复用 avatar.go 的 Clip + Paint.Image 方式）。
+// 空 Children 节点触发 mygo 执行 Draw 回调（同 Avatar）。
+func mediaThumb(c *ui.Context, src ui.ImageSource, height float32, label string, clickable bool, onClick func()) {
+	box := ui.Box(c).Size(mediaCardWidth, height).Radius(8)
+	if label != "" {
+		box.Label(label)
+	}
+	if clickable {
+		box.Cursor(ui.CursorPointer).OnClick(onClick)
+	}
+	box.Draw(func(pt *ui.Painter, r ui.Rect) {
+		pt.Clip(r, 8, func() {
+			pt.Image(src, r, ui.Cover)
+		})
+	})
+	box.Children(func() {
+		ui.Box(c).Size(1, 1).Background(ui.RGBA(0, 0, 0, 0))
+	})
+}
+
+// mediaPhoto 图片消息：有缩略图显示真实图片（点击下载原图），否则显示 📷 占位。
+func mediaPhoto(c *ui.Context, p MediaProps, m *view.MessageMedia) {
+	if src := loadMediaThumb(p); src != nil {
+		mediaThumb(c, src, mediaCoverHeight(m), "图片缩略图", p.OnDownload != nil, p.OnDownload)
+		return
+	}
+	mediaPhotoPlaceholder(c, m)
+}
+
 // mediaPhotoPlaceholder 图片占位块：灰色块中央 📷 + ThumbHint。
 func mediaPhotoPlaceholder(c *ui.Context, m *view.MessageMedia) {
 	ui.Box(c).Size(mediaCardWidth, mediaCoverHeight(m)).Radius(8).
@@ -170,66 +219,152 @@ func mediaPhotoPlaceholder(c *ui.Context, m *view.MessageMedia) {
 		})
 }
 
-// mediaVideoPlaceholder 视频占位块：同图片占位 + 居中 ▶ + 右下角时长角标。
-func mediaVideoPlaceholder(c *ui.Context, m *view.MessageMedia) {
-	ui.Box(c).Size(mediaCardWidth, mediaCoverHeight(m)).Radius(8).
-		Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center).
-		Children(func() {
-			ui.Column(c).AlignItems(ui.Center).Gap(4).Children(func() {
-				ui.Text(c, "▶").FontSize(30).TextColor(mediaPlaceholderFG(c))
-				if hint := mediaThumbHint(m); hint != "" {
-					ui.Text(c, hint).FontSize(11).TextColor(mediaPlaceholderFG(c))
-				}
-			})
-			if d := formatDuration(m.DurationSec); d != "" {
-				ui.Box(c).Absolute().Right(6).Bottom(6).Radius(4).
-					Background(ui.RGBA(0, 0, 0, 0.55)).Padding(2, 6).
-					Children(func() {
-						ui.Text(c, d).FontSize(10).TextColor(white)
-					})
-			}
+// mediaVideo 视频消息：有缩略图显示封面 + ▶ 角标 + 时长，否则显示 ▶ 占位卡片。
+// OnPlay 非 nil 时整个封面可点击（角标同样可点）；nil 时仅展示角标不交互。
+func mediaVideo(c *ui.Context, p MediaProps, m *view.MessageMedia) {
+	if src := loadMediaThumb(p); src != nil {
+		clickable := p.OnPlay != nil
+		mediaThumb(c, src, mediaCoverHeight(m), "视频封面", clickable, p.OnPlay)
+		// ▶ 角标叠在封面上（Absolute 不占用封面布局高度）。
+		badge := ui.Box(c).Absolute().Top(6).Left(6).Size(34, 26).Radius(13).
+			Background(ui.RGBA(0, 0, 0, 0.55)).AlignItems(ui.Center).Justify(ui.Center)
+		if clickable {
+			badge.Cursor(ui.CursorPointer).OnClick(p.OnPlay)
+		}
+		badge.Children(func() {
+			ui.Text(c, "▶").FontSize(12).TextColor(white)
 		})
+		mediaDurationBadge(c, m)
+		return
+	}
+	mediaVideoPlaceholder(c, p, m)
 }
 
-// mediaAudioBar 音频条：圆角卡片内「▶ 时长」播放钮 + 文件名 + 大小。
-func mediaAudioBar(c *ui.Context, m *view.MessageMedia) {
+// mediaVideoPlaceholder 视频占位块：同图片占位 + 居中 ▶ + 右下角时长角标。
+// OnPlay 非 nil 时整个占位卡片可点击，▶ 仍作为文字节点保留。
+func mediaVideoPlaceholder(c *ui.Context, p MediaProps, m *view.MessageMedia) {
+	box := ui.Box(c).Size(mediaCardWidth, mediaCoverHeight(m)).Radius(8).
+		Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center)
+	if p.OnPlay != nil {
+		box.Cursor(ui.CursorPointer).Label("播放视频").OnClick(p.OnPlay)
+	}
+	box.Children(func() {
+		ui.Column(c).AlignItems(ui.Center).Gap(4).Children(func() {
+			ui.Text(c, "▶").FontSize(30).TextColor(mediaPlaceholderFG(c))
+			if hint := mediaThumbHint(m); hint != "" {
+				ui.Text(c, hint).FontSize(11).TextColor(mediaPlaceholderFG(c))
+			}
+		})
+		mediaDurationBadge(c, m)
+	})
+}
+
+// mediaDurationBadge 视频右下角时长角标（有时长才画）。
+func mediaDurationBadge(c *ui.Context, m *view.MessageMedia) {
+	if d := formatDuration(m.DurationSec); d != "" {
+		ui.Box(c).Absolute().Right(6).Bottom(6).Radius(4).
+			Background(ui.RGBA(0, 0, 0, 0.55)).Padding(2, 6).
+			Children(func() {
+				ui.Text(c, d).FontSize(10).TextColor(white)
+			})
+	}
+}
+
+// mediaAudioBar 语音/音频条：固定 mediaAudioBarHeight 高，圆角卡片内
+// 「▶ 播放钮 + 波形 + 时长·大小」。Waveform 非空画波形柱，否则画渐变条；
+// 点击触发 OnPlay（nil 时播放钮仅作展示，不可点击）。宽度不超媒体卡片。
+func mediaAudioBar(c *ui.Context, p MediaProps, m *view.MessageMedia) {
 	t := c.Theme()
 	name := m.FileName
 	if name == "" {
-		name = "音频"
+		name = "语音"
 	}
-	ui.Box(c).Width(mediaCardWidth).Radius(10).Background(t.SurfaceHover).
-		Padding(8, 10).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Box(c).Size(36, 36).Radius(18).Background(t.Accent).
-				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, "▶").FontSize(14).TextColor(white)
+	ui.Box(c).Width(mediaCardWidth).Height(mediaAudioBarHeight).Radius(10).
+		Background(t.SurfaceHover).Padding(6, 8).Label("语音条").Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+			play := ui.Box(c).Size(28, 28).Radius(14).Background(t.Accent).
+				AlignItems(ui.Center).Justify(ui.Center)
+			if p.OnPlay != nil {
+				play.Cursor(ui.CursorPointer).Label("播放语音").OnClick(p.OnPlay)
+			}
+			play.Children(func() {
+				ui.Text(c, "▶").FontSize(12).TextColor(white)
 			})
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, name).FontSize(13).TextColor(t.Text)
-				if sub := mediaSubline(m); sub != "" {
-					ui.Text(c, sub).FontSize(11).TextColor(t.TextMuted)
-				}
+			// 文件名 + 波形占剩余宽度，Shrink(1) 保证不把卡片撑破。
+			ui.Column(c).Gap(2).Grow(1).Shrink(1).Children(func() {
+				ui.Text(c, name).FontSize(11).TextColor(t.Text).SingleLine()
+				mediaWaveform(c, p.Waveform, t)
 			})
+			if sub := mediaSubline(m); sub != "" {
+				ui.Text(c, sub).FontSize(10).TextColor(t.TextMuted).Shrink(0)
+			}
 		})
 	})
 }
 
-// mediaFileRow 文件行：📄 + 文件名 + 人类化大小。
-func mediaFileRow(c *ui.Context, m *view.MessageMedia) {
+// mediaWaveform 波形区：高度固定 14 DIP，Label("语音波形")供测试定位。
+// 有 Waveform 时按采样值画简化波形柱（最多 48 根，等宽间隔）；
+// 无采样时画一条 Accent 渐变条。所有绘制都在本盒 r 内，不越界。
+func mediaWaveform(c *ui.Context, waveform []byte, t *ui.Theme) {
+	box := ui.Box(c).Height(14).Grow(1).Shrink(1).Label("语音波形")
+	box.Draw(func(pt *ui.Painter, r ui.Rect) {
+		if len(waveform) == 0 {
+			pt.FillGradient(r, ui.LinearGradient{
+				From: t.Accent.Alpha(0.35), To: t.Accent, Angle: 90,
+			}, 3)
+			return
+		}
+		const maxBars = 48
+		n := len(waveform)
+		if n > maxBars {
+			n = maxBars
+		}
+		gap := float32(1)
+		barW := (r.W - float32(n-1)*gap) / float32(n)
+		if barW < 1 {
+			barW = 1
+		}
+		for i := 0; i < n; i++ {
+			v := int(waveform[i])
+			if v > 255 {
+				v = 255
+			}
+			h := float32(v) / 255 * (r.H - 2)
+			if h < 2 {
+				h = 2
+			}
+			x := r.X + float32(i)*(barW+gap)
+			pt.Fill(ui.Rect{X: x, Y: r.Y + (r.H-h)/2, W: barW, H: h}, t.Accent, 1)
+		}
+	})
+	// 空 Children 触发 Draw 回调（同 Avatar / mediaThumb）。
+	box.Children(func() {
+		ui.Box(c).Size(1, 1).Background(ui.RGBA(0, 0, 0, 0))
+	})
+}
+
+// mediaFileRow 文件行：📄 + 文件名 + 人类化大小 + 下载按钮（OnDownload 非 nil 时）。
+func mediaFileRow(c *ui.Context, p MediaProps, m *view.MessageMedia) {
 	t := c.Theme()
 	name := m.FileName
 	if name == "" {
 		name = "文件"
 	}
-	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-		ui.Text(c, "📄").FontSize(24).TextColor(t.Text)
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, name).FontSize(13).TextColor(t.Text)
+	ui.Row(c).Width(mediaCardWidth).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Text(c, "📄").FontSize(24).TextColor(t.Text).Shrink(0)
+		ui.Column(c).Gap(2).Shrink(1).Children(func() {
+			ui.Text(c, truncateRunes(name, 28)).FontSize(13).TextColor(t.Text).SingleLine()
 			if s := formatSize(m.SizeBytes); s != "" {
 				ui.Text(c, s).FontSize(11).TextColor(t.TextMuted)
 			}
 		})
+		if p.OnDownload != nil {
+			download := ui.Box(c).Padding(3, 8).Radius(6).Cursor(ui.CursorPointer).
+				Background(t.SurfaceHover).Label("下载文件").OnClick(p.OnDownload)
+			download.Children(func() {
+				ui.Text(c, "下载").FontSize(11).TextColor(t.Accent)
+			})
+		}
 	})
 }
 

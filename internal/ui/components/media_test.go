@@ -1,6 +1,11 @@
 package components
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -228,5 +233,223 @@ func TestURLDomain(t *testing.T) {
 		if got := urlDomain(in); got != want {
 			t.Fatalf("urlDomain(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// ---------- 028 §6 媒体真实渲染回归（全部合成数据，不碰真实会话） ----------
+
+// syntheticThumbPNG 是 1×1 纯红 PNG（base64 解码），用于验证缩略图真实绘制。
+// 合法 PNG 字节，ui.DecodeImage 可解码；渲染后红色像素应覆盖媒体卡片区域。
+func syntheticThumbPNG(t *testing.T) []byte {
+	t.Helper()
+	const b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
+	data, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		t.Fatalf("解码合成 PNG 失败: %v", err)
+	}
+	return data
+}
+
+// writeSyntheticThumb 把合成 PNG 写到项目 TMP 目录，返回本地路径。
+//
+//	AGENTS.md：临时文件一律放项目内 TMP/，不用系统临时目录。
+func writeSyntheticThumb(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join("..", "..", "..", "TMP")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("创建 TMP 目录失败: %v", err)
+	}
+	path := filepath.Join(dir, "media_thumb_test.png")
+	if err := os.WriteFile(path, syntheticThumbPNG(t), 0o644); err != nil {
+		t.Fatalf("写合成缩略图失败: %v", err)
+	}
+	return path
+}
+
+// countRedPixels 统计 img 中「红 > 200 且绿蓝 < 80」的像素数（合成 PNG 为纯红）。
+func countRedPixels(img *image.RGBA) int {
+	n := 0
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			c := img.RGBAAt(x, y)
+			if c.R > 200 && c.G < 80 && c.B < 80 {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// TestMediaPhotoThumbRendersImage 有 ThumbPath 时画真实缩略图，不再显示 📷 占位。
+func TestMediaPhotoThumbRendersImage(t *testing.T) {
+	path := writeSyntheticThumb(t)
+	msg := view.MessageRow{ID: 1, ChatID: 1, Kind: view.KindPhoto, Text: "带缩略图", TimeLabel: "13:00",
+		Status: view.MessageRead, Media: &view.MessageMedia{Width: 320, Height: 240, ThumbHint: "📷 320×240"}}
+	render := func(thumb string) *ui.Tester {
+		return renderComponent(func(c *ui.Context) {
+			MessageItem(c, MessageItemProps{Msg: msg, MediaFor: func(view.MessageRow) MediaExtras {
+				return MediaExtras{ThumbPath: thumb}
+			}})
+		}, false)
+	}
+	withThumb := render(path)
+	if n := countRedPixels(withThumb.Image()); n < 1000 {
+		t.Fatalf("有 ThumbPath 应画出真实图片（红色像素），实测 %d", n)
+	}
+	if withThumb.HasText("📷 320×240") {
+		t.Fatalf("有真实缩略图时不应显示占位文案: %v", withThumb.Texts())
+	}
+	if !withThumb.HasText("带缩略图") {
+		t.Fatalf("caption 应继续渲染: %v", withThumb.Texts())
+	}
+	without := render("")
+	if n := countRedPixels(without.Image()); n != 0 {
+		t.Fatalf("无 ThumbPath 不应画图片，实测红色像素 %d", n)
+	}
+	if !without.HasText("📷 320×240") {
+		t.Fatalf("无 ThumbPath 应回退占位文案: %v", without.Texts())
+	}
+}
+
+// TestMediaVideoThumbWithPlayBadge 视频有缩略图时仍显示 ▶ 角标与时长，点击封面触发 OnPlay。
+func TestMediaVideoThumbWithPlayBadge(t *testing.T) {
+	path := writeSyntheticThumb(t)
+	msg := view.MessageRow{ID: 2, ChatID: 1, Kind: view.KindVideo, Text: "封面视频", TimeLabel: "13:01",
+		Media: &view.MessageMedia{DurationSec: 95, Width: 640, Height: 360, ThumbHint: "▶ 640×360"}}
+	plays := 0
+	tester := renderComponent(func(c *ui.Context) {
+		MessageItem(c, MessageItemProps{Msg: msg, MediaFor: func(view.MessageRow) MediaExtras {
+			return MediaExtras{ThumbPath: path, OnPlay: func() { plays++ }}
+		}})
+	}, false)
+	if n := countRedPixels(tester.Image()); n < 1000 {
+		t.Fatalf("视频封面应画出真实图片，实测红色像素 %d", n)
+	}
+	if !tester.HasText("▶") || !tester.HasText("1:35") {
+		t.Fatalf("视频应显示 ▶ 角标与时长: %v", tester.Texts())
+	}
+	if err := tester.Click("视频封面"); err != nil {
+		t.Fatalf("点击视频封面失败: %v", err)
+	}
+	tester.Frame()
+	if plays != 1 {
+		t.Fatalf("OnPlay 应触发 1 次，实测 %d", plays)
+	}
+}
+
+// TestMediaVoiceWaveformLayout 语音波形高度固定 14 DIP，卡片高度固定 40 DIP，
+// 且波形宽度不超过媒体卡片宽度；有波形时画波形柱（合成采样），无波形时回退渐变条。
+func TestMediaVoiceWaveformLayout(t *testing.T) {
+	msg := view.MessageRow{ID: 3, ChatID: 1, Kind: view.KindVoice, TimeLabel: "13:02",
+		Media: &view.MessageMedia{FileName: "voice.ogg", DurationSec: 12, SizeBytes: 4096}}
+	wave := make([]byte, 32)
+	for i := range wave {
+		wave[i] = byte(40 + (i*7)%200)
+	}
+	tester := renderComponent(func(c *ui.Context) {
+		MessageItem(c, MessageItemProps{Msg: msg, MediaFor: func(view.MessageRow) MediaExtras {
+			return MediaExtras{Waveform: wave}
+		}})
+	}, false)
+	waveRect, ok := tester.Find("语音波形")
+	if !ok {
+		t.Fatalf("找不到波形节点: %v", tester.Texts())
+	}
+	if waveRect.H < 13 || waveRect.H > 15 {
+		t.Fatalf("波形高度应约 14 DIP，实测 %.2f", waveRect.H)
+	}
+	if waveRect.W > mediaCardWidth {
+		t.Fatalf("波形宽度不应超过媒体卡片 %d，实测 %.2f", mediaCardWidth, waveRect.W)
+	}
+	if !tester.HasText("voice.ogg") || !tester.HasText("0:12 · 4.0 KB") {
+		t.Fatalf("语音应保留文件名与时长·大小: %v", tester.Texts())
+	}
+	// 波形三角形区域应扫到 Accent 像素（合成波形柱）。
+	th := themeOf(false)
+	img := tester.Image()
+	accentPixels := 0
+	for y := int(waveRect.Y * 2); y < int((waveRect.Y+waveRect.H)*2); y++ {
+		for x := int(waveRect.X * 2); x < int((waveRect.X+waveRect.W)*2); x++ {
+			c := img.RGBAAt(x, y)
+			if colorDist(c.R, c.G, c.B, th.Accent.R, th.Accent.G, th.Accent.B) <= 6 {
+				accentPixels++
+			}
+		}
+	}
+	if accentPixels < 20 {
+		t.Fatalf("有波形采样时应画出波形柱（Accent 像素），实测 %d", accentPixels)
+	}
+}
+
+// TestMediaVoiceBarHeightFixed 语音卡片高度固定 40 DIP（含长文件名 / 无波形），
+// 用 Label 直接量卡片与波形盒，确保布局不随内容变化、波形不超卡片宽度。
+func TestMediaVoiceBarHeightFixed(t *testing.T) {
+	msg := &view.MessageMedia{FileName: "一个非常非常长的语音文件名.ogg", DurationSec: 42, SizeBytes: 83412}
+	for _, wave := range [][]byte{nil, bytes.Repeat([]byte{128}, 48)} {
+		tester := renderComponent(func(c *ui.Context) {
+			MediaBlock(c, MediaProps{Kind: view.KindVoice, Media: msg, Waveform: wave})
+		}, false)
+		card, ok := tester.Find("语音条")
+		if !ok {
+			t.Fatalf("找不到语音卡片: %v", tester.Texts())
+		}
+		if card.H != float32(mediaAudioBarHeight) {
+			t.Fatalf("语音卡片高度应固定 %d，实测 %.2f", mediaAudioBarHeight, card.H)
+		}
+		if card.W > mediaCardWidth {
+			t.Fatalf("语音卡片宽度 %.2f 超过媒体卡片 %d", card.W, mediaCardWidth)
+		}
+		waveRect, ok := tester.Find("语音波形")
+		if !ok {
+			t.Fatalf("找不到波形节点: %v", tester.Texts())
+		}
+		if waveRect.W > mediaCardWidth {
+			t.Fatalf("波形宽度 %.2f 超过媒体卡片 %d", waveRect.W, mediaCardWidth)
+		}
+	}
+}
+
+// TestMediaPlayDownloadCallbacks OnPlay / OnDownload 点击回调各触发一次；
+// nil 时不画交互按钮（界面上不出现「播放语音」「下载」标签）。
+func TestMediaPlayDownloadCallbacks(t *testing.T) {
+	playMsg := view.MessageRow{ID: 4, ChatID: 1, Kind: view.KindVoice, TimeLabel: "13:03",
+		Media: &view.MessageMedia{FileName: "a.ogg", DurationSec: 5}}
+	plays := 0
+	playTester := renderComponent(func(c *ui.Context) {
+		MessageItem(c, MessageItemProps{Msg: playMsg, MediaFor: func(view.MessageRow) MediaExtras {
+			return MediaExtras{OnPlay: func() { plays++ }}
+		}})
+	}, false)
+	if err := playTester.Click("播放语音"); err != nil {
+		t.Fatalf("点击播放按钮失败: %v", err)
+	}
+	playTester.Frame()
+	if plays != 1 {
+		t.Fatalf("OnPlay 应触发 1 次，实测 %d", plays)
+	}
+
+	fileMsg := view.MessageRow{ID: 5, ChatID: 1, Kind: view.KindFile, TimeLabel: "13:04",
+		Media: &view.MessageMedia{FileName: "report.docx", SizeBytes: 1258291}}
+	downloads := 0
+	fileTester := renderComponent(func(c *ui.Context) {
+		MessageItem(c, MessageItemProps{Msg: fileMsg, MediaFor: func(view.MessageRow) MediaExtras {
+			return MediaExtras{OnDownload: func() { downloads++ }}
+		}})
+	}, false)
+	if err := fileTester.Click("下载文件"); err != nil {
+		t.Fatalf("点击下载按钮失败: %v", err)
+	}
+	fileTester.Frame()
+	if downloads != 1 {
+		t.Fatalf("OnDownload 应触发 1 次，实测 %d", downloads)
+	}
+
+	// nil 回调：不出现交互标签。
+	plain := renderComponent(func(c *ui.Context) {
+		MessageItem(c, MessageItemProps{Msg: fileMsg})
+	}, false)
+	if plain.HasText("下载") {
+		t.Fatalf("OnDownload 为 nil 时不应画下载按钮: %v", plain.Texts())
 	}
 }

@@ -39,6 +39,52 @@ type TimeLabelProps struct {
 	Color ui.Color
 }
 
+// MediaExtras 是上层按消息注入的媒体附加信息：在 view.MessageMedia 同步
+// ThumbPath/FilePath/Waveform 之前，作为 app → 组件层的桥接（028 §5/§6）。
+// 集成时 app 可从 cache / mediadownload / mediaengine 结果填充这些字段。
+type MediaExtras struct {
+	ThumbPath  string
+	FilePath   string
+	Waveform   []byte
+	OnPlay     func()
+	OnDownload func()
+}
+
+// MediaProps 是富媒体内容块（气泡内媒体部分 + caption）的输入（028 §5/§6）。
+// ThumbPath / FilePath / Waveform 在 view.MessageMedia 同步新字段前由上层 app
+// 经 props 注入；同步后上层可改从 msg.Media 读取，组件接口保持不变。
+type MediaProps struct {
+	Kind  view.MessageKind
+	Media *view.MessageMedia // 为 nil 时按空元数据兜底渲染
+	// Caption 是媒体消息的说明文字（MessageRow.Text），渲染在媒体块下方，
+	// 走现有文本样式（13 DIP、可选中）；空则不渲染。
+	Caption string
+	// CaptionColor 是说明文字颜色；零值（A=0）时回退主题正文色。
+	// 自己消息的气泡用主题强调色底，需传 AccentText 保证可读。
+	CaptionColor ui.Color
+
+	// ThumbPath 是已下载的缩略图本地路径（图片/视频封面）；空则回退占位卡片。
+	// 组件仅读取该路径并解码；不访问网络、不接触 Telegram 类型。
+	ThumbPath string
+	// FilePath 是已下载的原文件本地路径，仅作交互回调的上下文，当前渲染不读其内容。
+	FilePath string
+	// Waveform 是语音波形采样（0~255，来自 DocumentAttributeAudio.Waveform）；
+	// 非空时画波形柱，空时画一条渐变条。
+	Waveform []byte
+
+	// ThumbSource 是上层已解码好的缩略图；非 nil 时优先于 ThumbPath 文件解码，
+	// 便于上层缓存（避免每帧读盘）。
+	ThumbSource ui.ImageSource
+	// MediaSource 是上层注入的本地图片加载器；非 nil 时优先于组件内直接解码。
+	// 未注入时组件按 ThumbPath 自行 os.ReadFile + ui.DecodeImage（无跨帧状态）。
+	MediaSource func(path string) ui.ImageSource
+
+	// OnPlay / OnDownload 为播放、下载回调；nil 时不画交互按钮（保留只读展示）。
+	// 由上层 app 接线（集成时把 mediaengine / mediadownload 结果接到这里）。
+	OnPlay     func()
+	OnDownload func()
+}
+
 // BubbleProps 是 Bubble 组件的 props（019 §3.2）：真正的气泡区域
 // （气泡 + 尖角一体路径 + 正文；勿与整条消息的列表项 MessageItem 混淆）。
 type BubbleProps struct {
