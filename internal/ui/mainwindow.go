@@ -454,8 +454,13 @@ func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
 	bubbleBackground := t.Surface
 	bubbleBorder := t.Border
 	if msg.Outgoing {
-		bubbleBackground = ui.RGBA(220, 240, 255, 1)
-		bubbleBorder = ui.RGB(185, 217, 245)
+		if t.Dark {
+			bubbleBackground = ui.RGB(43, 82, 120)
+			bubbleBorder = ui.RGB(58, 104, 148)
+		} else {
+			bubbleBackground = ui.RGBA(220, 240, 255, 1)
+			bubbleBorder = ui.RGB(185, 217, 245)
+		}
 	}
 
 	ui.Row(c).AlignItems(ui.Start).Gap(8).Children(func() {
