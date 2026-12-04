@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>023 - GUI/TUI 渲染截图测试</title>
+<style>
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; max-width: 960px; margin: 24px auto; padding: 0 16px; line-height: 1.7; color: #1f2328; }
+  h1 { font-size: 24px; } h2 { font-size: 19px; margin-top: 28px; } h3 { font-size: 16px; }
+  code { background: #f0f2f5; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  pre { background: #f6f8fa; padding: 12px; border-radius: 8px; overflow-x: auto; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { border: 1px solid #d8dee4; padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; }
+  .sub { color: #656d76; font-size: 14px; }
+  .badge { background: #ddf4ff; color: #0969da; border-radius: 10px; padding: 1px 10px; font-size: 13px; }
+  footer { margin-top: 32px; color: #656d76; font-size: 13px; border-top: 1px solid #d8dee4; padding-top: 12px; }
+</style>
+</head>
+<body>
+<div class="sub">状态：<span class="badge">已入库</span> · 2026-12-04 · 关联：<a href="019-ui-componentization-design.html">019 组件化</a>、<a href="020-app-icon-replacement-and-release.html">020 发布</a>、<a href="021-todo.html">021 待办</a></div>
+<h1>023 - GUI / TUI 渲染截图测试</h1>
+
+<h2>1. 目的与铁律</h2>
+<ul>
+  <li>GUI 与 TUI 的界面改动必须有<strong>可回放的渲染截图</strong>：改动前后各生成一批 PNG，逐张像素对比，回归一目了然。</li>
+  <li><strong>所有夹具数据均为合成数据</strong>（虚构会话名、虚构消息文本），绝不读取、绝不含真实 Telegram 会话与消息内容；代理密码等凭据只以合成占位值出现，绝不入日志。</li>
+  <li>截图 PNG 是产物，不入库，统一写到 <code>TMP/</code>（已 gitignore）；入库的是<strong>生成截图的代码</strong>。</li>
+</ul>
+
+<h2>2. GUI 截图（mygo 软件渲染 Tester）</h2>
+<p>测试在 <code>internal/ui/gui_shot_test.go</code>（<code>TestRenderScreens</code>），直接位于 <code>internal/ui</code> 包内，<strong>不需要 -overlay</strong>。未设置 <code>WS_SHOT_OUT</code> 时自动 skip，CI 不受影响。</p>
+<pre><code># 生成 22 张 PNG（200% DPI）到 TMP/uigen/gui
+$env:WS_SHOT_OUT = "TMP/uigen/gui"   # pwsh；bash 用 WS_SHOT_OUT=TMP/uigen/gui
+export WS_SHOT_OUT
+go test ./internal/ui -run TestRenderScreens -count=1
+</code></pre>
+<p>覆盖：主窗口浅/深色、会话信息宽/中/窄、联系人、设置-账号/代理、代理面板/编辑/测试结果/窄屏、登录验证码、凭据页、中/窄三种主布局，以及「样例·多样文本」（中英混杂 / 纯英文 / emoji / 超长 URL / 无空格长串 / 多行 / 日韩文 / RTL 阿拉伯文 / 代码片段 / 数字符号）和「样例·长文本」（300 字对方 + 1000 字自己）四张文本样例图（gui-19~22）。</p>
+
+<h2>3. TUI 截图（ANSI → PNG）</h2>
+<p>夹具在 <code>cmd/tui-shot/main.go</code>，渲染 11 个界面的 ANSI 到输出目录（默认 <code>TMP/uigen/out</code>，<code>-out</code> 可改），再用 <code>cmd/tui-shot/ansi2png.py</code> 转 PNG：</p>
+<pre><code>go run ./cmd/tui-shot                 # 生成 TMP/uigen/out/*.ansi
+python cmd/tui-shot/ansi2png.py       # 转成同目录 *.png（Windows 字体路径，仅本机用）
+</code></pre>
+<p>覆盖：主界面浅/深色、联系人、设置、群聊/短对话、登录验证码、代理面板、凭据页，以及 09-variety-light / 10-variety-dark / 11-longtext-light 三张文本样例（与 GUI 同一批合成内容）。TUI 样例消息由 <code>varietyMessages()</code> / <code>longMessages()</code> 生成，改样例时两处（GUI 的 <code>shotVarietyMessages</code> / <code>shotLongMessages</code> 与这里的版本）保持同步。</p>
+
+<h2>4. 像素对比（回归检查）</h2>
+<pre><code>python -c "import os;from PIL import Image,ImageChops; \
+base,new='TMP/uigen/gui-base','TMP/uigen/gui-after'; \
+names=sorted(f for f in os.listdir(new) if f.endswith('.png'));bad=0; \
+[print(n,'IDENTICAL' if ImageChops.difference(Image.open(os.path.join(base,n)).convert('RGB'),Image.open(os.path.join(new,n)).convert('RGB')).getbbox() is None else 'DIFF') or None for n in names]"
+</code></pre>
+<p>或自写小脚本（放 TMP/）：逐张 <code>ImageChops.difference(...).getbbox()</code>，<code>None</code> 即像素级一致。允许亚像素级（&lt;20px 的单字符抗锯齿）差异，布局级差异必须解释。</p>
+
+<h2>5. 诊断探针不入库</h2>
+<p>一次性像素/几何诊断（如气泡尖角、勾间距、按钮居中）仍放 <code>TMP/uigen/shots/zz_probe*_test.go</code>，经 <code>-overlay</code> 临时注入运行，<strong>不提交仓库</strong>；有价值的断言应改写进正式测试（<code>internal/ui</code> 的 <code>*_test.go</code> 或 <code>internal/ui/components/*_test.go</code>）。</p>
+
+<footer>White Sail · 023 渲染截图测试 · 2026-12-04</footer>
+</body>
+</html>
