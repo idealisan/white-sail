@@ -413,6 +413,8 @@ func (a *App) refreshMessages(chatID int64) {
 	}
 	sort.SliceStable(all, func(i, j int) bool { return domain.Before(all[i], all[j]) })
 	rows := a.messageRows(all, statuses)
+	// 用本地缓存补齐媒体的缩略图路径（messageRows 是纯投影，不访问 cache）。
+	a.fillMediaPaths(all, rows)
 	a.setState(func(s *view.State) {
 		s.Messages = rows
 		s.HasMoreMessages = hasMore

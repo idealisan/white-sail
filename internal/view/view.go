@@ -338,6 +338,10 @@ type EventHandler interface {
 	// OnTestProxy 用表单草稿中的代理测试到 Telegram 服务器的连通性（015 AC-52）。
 	// pass 同样只来自视图本地草稿，绝不入 State 结果字段与日志。
 	OnTestProxy(proxyType, addr, port, user, pass string)
+	// OnPlayMedia 播放一条媒体消息（语音/视频）：由上层解码并输出音频。
+	OnPlayMedia(chatID, messageID int64)
+	// OnDownloadMedia 下载一条媒体消息的原始文件到本地缓存。
+	OnDownloadMedia(chatID, messageID int64)
 }
 
 // Callbacks 是 EventHandler 的函数字段适配器：未设置的字段被忽略，
@@ -374,6 +378,8 @@ type Callbacks struct {
 	OnProxyCancelEditFn      func()
 	OnSaveProxyFn            func(id, proxyType, addr, port, user, pass string)
 	OnTestProxyFn            func(proxyType, addr, port, user, pass string)
+	OnPlayMediaFn            func(chatID, messageID int64)
+	OnDownloadMediaFn        func(chatID, messageID int64)
 }
 
 func (c Callbacks) OnSubmitCredentials(apiID, apiHash string) {
@@ -529,5 +535,15 @@ func (c Callbacks) OnSaveProxy(id, proxyType, addr, port, user, pass string) {
 func (c Callbacks) OnTestProxy(proxyType, addr, port, user, pass string) {
 	if c.OnTestProxyFn != nil {
 		c.OnTestProxyFn(proxyType, addr, port, user, pass)
+	}
+}
+func (c Callbacks) OnPlayMedia(chatID, messageID int64) {
+	if c.OnPlayMediaFn != nil {
+		c.OnPlayMediaFn(chatID, messageID)
+	}
+}
+func (c Callbacks) OnDownloadMedia(chatID, messageID int64) {
+	if c.OnDownloadMediaFn != nil {
+		c.OnDownloadMediaFn(chatID, messageID)
 	}
 }

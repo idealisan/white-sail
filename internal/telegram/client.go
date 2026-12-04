@@ -49,6 +49,8 @@ type Client interface {
 	// Avatar 下载指定会话 / 用户的头像原始字节；没有头像时返回空切片。
 	// chatID 可以是私聊用户 ID、群组 ID 或频道 ID。
 	Avatar(ctx context.Context, chatID int64) ([]byte, error)
+	// MediaAPI 暴露底层 tg.Invoker，供媒体下载层（mediadownload）下载消息媒体文件。
+	MediaAPI() tg.Invoker
 	// Users 批量读取用户资料（昵称 / 用户名 / 头像），用于群聊成员展示。
 	Users(ctx context.Context, ids []int64) ([]*tg.User, error)
 	// Peers 分页拉取群成员或频道订阅者；query 非空时按成员搜索。
@@ -140,6 +142,9 @@ type client struct {
 }
 
 func (c *client) Auth() AuthFlow { return c.auth }
+
+// MediaAPI 暴露底层 tg.Invoker，供媒体下载层使用。
+func (c *client) MediaAPI() tg.Invoker { return c.raw.API().Invoker() }
 
 // Start 建立连接并立即返回；客户端在后台保持 reconnect，直到 Close 或生命周期结束。
 func (c *client) Start(ctx context.Context) error {

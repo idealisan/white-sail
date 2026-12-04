@@ -403,6 +403,8 @@ func (a *App) messages(c *ui.Context) {
 		Msgs:         a.state.Messages,
 		FindChat:     a.findChat,
 		AvatarSource: a.avatarSource,
+		MediaSource:  a.mediaSource,
+		MediaFor:     a.mediaFor,
 	})
 	if a.loadedChatID != a.state.SelectedChatID {
 		// 切换会话：复位滚动触发表记，并按服务端已读位置决定停靠点。

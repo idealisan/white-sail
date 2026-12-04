@@ -71,6 +71,10 @@ type App struct {
 	clientMu sync.Mutex
 	client   telegram.Client
 
+	// 媒体能力（下载/解码/播放），惰性初始化，任一不可用均优雅降级。
+	mediaOnce sync.Once
+	mediaRt   *mediaRuntime
+
 	phone    string // 仅内存，绝不写日志
 	codeHash string // 仅内存，绝不写日志
 
@@ -295,6 +299,8 @@ func (a *App) ensureClient() (telegram.Client, error) {
 	}
 	c.OnUpdate(a.handleUpdate)
 	a.client = c
+	// 客户端就绪后初始化媒体下载器（需要 tg.Invoker）。
+	a.ensureMediaDownloader(c)
 	slog.Info("app client created", "action", "app.ensureClient",
 		"duration_ms", time.Since(start).Milliseconds())
 	return c, nil

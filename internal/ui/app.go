@@ -126,11 +126,19 @@ func (a *App) mediaSource(path string) ui.ImageSource {
 }
 
 // mediaFor 把上层投影到 MessageRow 的媒体字段交给组件（028 §5/§6）。
-// 当前 worktree 的 view.MessageMedia 尚未同步 ThumbPath/FilePath/Waveform，
-// 因此先返回空 MediaExtras：缩略图/波形/播放下载由集成阶段在 media-support
-// 分支接上（从 cache 投影路径与 mediadownload / mediaengine 回调填充）。
+// 路径/波形来自 view.MessageMedia（app 投影产物），播放/下载通过 handler 抛给上层，
+// UI 不接触 gotd 类型。
 func (a *App) mediaFor(msg MessageRow) components.MediaExtras {
-	return components.MediaExtras{}
+	ex := components.MediaExtras{}
+	if msg.Media != nil {
+		ex.ThumbPath = msg.Media.ThumbPath
+		ex.FilePath = msg.Media.FilePath
+		ex.Waveform = msg.Media.Waveform
+	}
+	chatID, msgID := msg.ChatID, msg.ID
+	ex.OnPlay = func() { a.handler.OnPlayMedia(chatID, msgID) }
+	ex.OnDownload = func() { a.handler.OnDownloadMedia(chatID, msgID) }
+	return ex
 }
 
 // View 返回 mygo 窗口 Content。view 只读取 state 与本地草稿，

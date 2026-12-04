@@ -397,6 +397,8 @@ func (f *fakeClient) Avatar(_ context.Context, chatID int64) ([]byte, error) {
 	return nil, nil
 }
 
+func (f *fakeClient) MediaAPI() tg.Invoker { return nil }
+
 func (f *fakeClient) Users(_ context.Context, ids []int64) ([]*tg.User, error) {
 	if f.users != nil {
 		return f.users(ids)
