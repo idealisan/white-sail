@@ -416,7 +416,7 @@ func (a *App) chatInfoBody(c *ui.Context, chat *ChatRow) {
 		MaxLines(2).Ellipsis("...")
 	ui.Text(c, kind).FontSize(12).TextColor(t.TextMuted)
 
-	ui.Box(c).Height(1).Background(t.Border)
+	// 头像区与设置行之间不画 1 DIP 分割线（2026-12-04 用户反馈：多余）。
 	settingRow(c, "类型", kind)
 	settingRow(c, "未读", unreadLabel(chat.UnreadCount))
 	muteLabel := "否"

@@ -428,7 +428,8 @@
     <tr><td>11.2 头部连接状态颜色</td><td>原先一律 <code>t.Success</code> 绿字；改为按状态着色：在线 <code>Success</code>、连接中 <code>Warning</code>、离线 <code>TextMuted</code>。</td></tr>
     <tr><td>11.3 消息列表留白</td><td>列表左右内边距 <code>Padding(10, 24)</code> → <code>Padding(10, 18)</code>；日期分隔行不再自带 <code>Padding(8,0,4,0)</code>，改为 <code>Padding(2,0)</code>，行间距统一交给列表 <code>Gap(10)</code>。</td></tr>
     <tr><td>11.4 输入区排版</td><td>输入框与发送键<strong>等高 40 DIP</strong>、垂直对齐（原输入框与 36 高的发送键高度不一致）。UI 测试 <code>TestComposerInputAndSendAligned</code> 断言两者等高且中心 Y 一致。</td></tr>
-    <tr><td>11.5 不改的项</td><td>第二列会话列表选中行保持整行实心 <code>Accent</code>（与导航栏浅色激活态的不一致是刻意为之）；气泡内时间/状态行间距保持现状；气泡尖角尺寸见 016 修订记录。</td></tr>
+    <tr><td>11.5 第四列头像区分割线</td><td><strong>去掉</strong>会话信息面板中大头像/昵称/类型下方的 1 DIP 横线（原 <code>ui.Box(c).Height(1).Background(t.Border)</code>，2026-12-04 用户反馈顶部多余的边界线）；第四列只保留左侧 1 DIP 竖边框作为列分隔。</td></tr>
+    <tr><td>11.6 不改的项</td><td>第二列会话列表选中行保持整行实心 <code>Accent</code>（与导航栏浅色激活态的不一致是刻意为之）；气泡内时间/状态行间距保持现状；气泡尖角路径事故见 016/017 修订记录。</td></tr>
   </tbody>
 </table>
 
