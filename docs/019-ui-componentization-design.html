@@ -22,7 +22,7 @@
 <body>
 <div>
 <h1>019 - UI 组件化方案设计</h1>
-<div class="sub">状态：<span class="badge">方案，待用户确认后实施</span> · 2026-12-04 · 关联：<a href="018-backlog-ui-componentization-and-media-messages.html">018 待办（任务 A/B）</a>、001 产品设计、013/016 布局与气泡规范</div>
+<div class="sub">状态：<span class="badge">已实施完成（见 §9）</span> · 2026-12-04 · 关联：<a href="018-backlog-ui-componentization-and-media-messages.html">018 待办（任务 A/B）</a>、001 产品设计、013/016 布局与气泡规范</div>
 
 <div class="ok"><strong>目标</strong>：把 <code>internal/ui</code> 从「挂在 <code>*App</code> 上的大渲染方法」改成<strong>可复用组件</strong>——每条消息是一个组件（头像、气泡、时间、状态勾都在里面），聊天界面就是消息组件的列表；chat item、联系人 item、信息面板等同样组件化，为后续富媒体消息类型（018 任务 B）铺路。</div>
 
@@ -175,7 +175,20 @@ root 窗口 D — 代理面板（State.ProxyPanel=true 时独占全窗覆盖 →
   <li>截图对比靠人工目检，迁移步子要小（每步一个 commit），出问题立刻回退。</li>
 </ul>
 
-<footer>White Sail · 019 UI 组件化方案设计 · 2026-12-04 · 待用户确认后按第 5 节分步实施</footer>
+<h2>9. 实施记录（2026-12-04 完成）</h2>
+<p>按 §5 拆为 5 条并行工作流，各自独立 git worktree + 专属分支（<code>taskA/wsN-*</code>），按文件所有权切分、互不重叠；全部合并 main 后统一做第 6 步清理。合并 main 后 <code>go build ./... && go vet ./... && GOGC=25 go test ./...</code> 全绿，18 张 <code>TestRenderScreens</code> 截图（合成数据）与改造前逐张像素级一致（18/18 IDENTICAL）。</p>
+<table>
+  <tr><th>工作流</th><th>分支</th><th>内容</th><th>合并 main</th></tr>
+  <tr><td>ws1 叶子组件</td><td><code>taskA/ws1-leaf</code></td><td><code>components/props.go</code> + Avatar / StatusTicks / TimeLabel / Bubble / BubbleShape（<code>avatar.go</code>、<code>status_ticks.go</code>、<code>time_label.go</code>、<code>bubble.go</code>）</td><td><code>ae5314f</code></td></tr>
+  <tr><td>ws3 联系人</td><td><code>taskA/ws3-contacts</code></td><td><code>components/contacts.go</code>（ContactsPanel 等），<code>ui/contacts.go</code> 成薄包装器</td><td><code>82cbdcc</code> 之前已合并</td></tr>
+  <tr><td>ws4 代理</td><td><code>taskA/ws4-proxy</code></td><td><code>components/proxy.go</code>（ProxyPanel / ProxySection / ProxyListView / ProxyListItem / ProxyEditForm 等），<code>ui/proxy.go</code> 成薄包装器；密码只在草稿指针中流转</td><td><code>a02f237</code></td></tr>
+  <tr><td>ws5 设置 + 登录/凭据页</td><td><code>taskA/ws5-screens</code></td><td><code>components/settings.go</code>（SettingsPanel / SettingsMenu / 各 Section / SettingRow）、<code>components/login.go</code>（LoginView / CredentialsView）</td><td><code>a1d0118</code></td></tr>
+  <tr><td>ws2 主窗口</td><td><code>taskA/ws2-main</code></td><td><code>components/message.go</code>（MessageItem / MessageList）、<code>chatlist.go</code>、<code>inputpanel.go</code>（InputPanel / ConversationHeader）、<code>navbar.go</code>、<code>chatinfo.go</code>；<code>ui/mainwindow.go</code> 瘦身为薄包装器，全部原方法签名保留（<code>ui_test.go</code> 未改、全绿）</td><td><code>f9ca8f5</code></td></tr>
+</table>
+<p><strong>第 6 步清理（合并期重名收口）</strong>：<code>backArrowSVG</code> 集中到 <code>components/icons.go</code>；<code>settingRow</code> / <code>white</code> / <code>avatarColor</code> 集中到 <code>components/helpers.go</code>（ws2 的 <code>colorFromRGB</code> 统一改叫 <code>avatarColor</code>）；<code>Bubble</code> / <code>BubbleShape</code> / <code>BubbleProps</code> 以 ws1 的 <code>bubble.go</code> + <code>props.go</code> 为准（ws2 的 message.go 重复定义删除，内部改调 <code>StatusTicks</code>，渲染像素不变）；settings 侧代理包装组件改名 <code>SettingsProxySection</code> 避开与 proxy.go 的 <code>ProxySection</code> 重名；测试助手 <code>scanPixels</code> / <code>colorDist</code> / <code>countText</code> 去重收口到 <code>leaf_test.go</code>（Tester 版改名 <code>countTextInTester</code>）。清理 commit：<code>d7ce94c</code>、<code>0f9f66f</code>、<code>89d4ebd</code>。</p>
+<p><strong>遗留</strong>：各 <code>ui/*.go</code> 薄包装器暂保留（回归测试与既有调用点不动），后续可随任务 B 一并删除；TUI 对齐（021-T5）在独立分支 <code>taskT/ws6-tui</code> 进行，不影响本包。</p>
+
+<footer>White Sail · 019 UI 组件化方案设计 · 2026-12-04 · 已实施完成（§9 实施记录）</footer>
 </div>
 </body>
 </html>
