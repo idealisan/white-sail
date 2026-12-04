@@ -126,6 +126,8 @@ func viewMediaFromTG(m *tg.Message) *view.MessageMedia {
 	}
 	w, h := domain.Dimensions(media)
 	out := &view.MessageMedia{ThumbHint: domain.ThumbHint(media), Width: w, Height: h}
+	// ThumbPath / FilePath 暂时留空：由 app 层后续从 cache 投影填入
+	// （下载由 internal/mediadownload 负责，team-ui 接管渲染时接入）。
 	switch v := media.(type) {
 	case *tg.MessageMediaDocument:
 		if doc, ok := v.Document.(*tg.Document); ok {
@@ -137,6 +139,10 @@ func viewMediaFromTG(m *tg.Message) *view.MessageMedia {
 					out.DurationSec = a.Duration
 					if title := a.Title; title != "" {
 						out.FileName = title
+					}
+					// 语音波形由服务端直接给出，无需下载（docs/028 §4）。
+					if len(a.Waveform) > 0 {
+						out.Waveform = a.Waveform
 					}
 				case *tg.DocumentAttributeVideo:
 					out.DurationSec = int(a.Duration)

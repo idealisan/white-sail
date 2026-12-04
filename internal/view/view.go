@@ -162,8 +162,8 @@ const (
 )
 
 // MessageMedia 是富媒体消息的展示元数据（018-B）。只含渲染所需的纯文本/数值，
-// 不含任何下载路径、access hash、凭据；图片缩略图的实际下载是后续任务，
-// 当前 ThumbHint 仅作占位文案（如 "320×240"）。
+// 不含 access hash、凭据等 gotd 类型；ThumbHint 无真实缩略图时仍作占位文案
+// （如 "320×240"）。
 type MessageMedia struct {
 	FileName    string // 文件名（音频/视频/文件）
 	MimeType    string
@@ -175,6 +175,11 @@ type MessageMedia struct {
 	Title       string // 链接预览标题
 	Description string // 链接预览描述（截断由渲染层负责）
 	ThumbHint   string // 缩略图占位文案，如 "📷 320×240"
+
+	// 以下字段由 app 层从 cache 投影填入；view 本身不含 gotd 类型（docs/028 §5）。
+	ThumbPath string // 已下载的缩略图本地路径
+	FilePath  string // 已下载的原文件本地路径
+	Waveform  []byte // 语音波形（来自 DocumentAttributeAudio.Waveform）
 }
 
 // MessageRow 是消息区的一条消息。
