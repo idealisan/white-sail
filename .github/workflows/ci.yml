@@ -21,6 +21,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      # mygo 在 Linux 上用 Pango + fontconfig 渲染文字（dlopen libpango/libcairo/
+      # libfontconfig 等）；缺库会退化为 stub 引擎、画不出任何文字，ui 像素测试全败。
+      # 中文界面还需要 CJK 字体（2026-12-04 CI go test 失败根因，docs/020 §3）。
+      - name: 安装 Linux 文本渲染依赖与中文字体
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libglib2.0-0 libgobject-2.0-0 libpango-1.0-0 libpangocairo-1.0-0 libpangoft2-1.0-0 libcairo2 libharfbuzz0b libfontconfig1 fonts-noto-cjk
       - name: 检查 gofmt
         run: test -z "$(gofmt -l .)"
       - name: go vet

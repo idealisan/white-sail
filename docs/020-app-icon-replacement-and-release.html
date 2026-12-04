@@ -45,6 +45,7 @@
 <div class="note"><strong>待办（需在 macOS 上执行）</strong>：按 012 §4 用 <code>xcrun actool assets/AppIcon.icon --compile ... --app-icon AppIcon ...</code> 重新生成 <code>assets/Assets.car</code> 并提交，否则 macOS 26+ 仍显示旧图标。注意：新图标内容自带透明圆角，放进系统 squircle 后透明角会露出玻璃底——这是用户指定图样的预期效果（012 里「不要手工预留圆角」的旧约定以本次用户明确指令为准）。</div>
 
 <h2>2. Release 发布流程（v* tag 触发）</h2>
+
 <p>此前仓库没有 tag / release 机制。本次在 <code>.github/workflows/ci.yml</code> 增加：</p>
 <ul>
   <li><code>on.push.tags: ['v*']</code>：推送 v* tag 时除原有 check / build / package-macos 外，触发独立的 <code>release</code> job；</li>
@@ -64,6 +65,10 @@ git push origin main
 git tag v0.1.0
 git push origin v0.1.0</pre>
 <p class="sub">首个 tag 为 <code>v0.1.0</code>（对应当前 defaultVersion v0.1.0、CFBundleVersion 1、winres 0.1.0），CI 断言全部通过。</p>
+
+<h2>3. CI 在 Linux 上文字渲染依赖（2026-12-04 修复）</h2>
+<p>症状：所有 push 的 check job 中 <code>go test ./...</code> 失败（本地 Windows 全绿）。根因：mygo 在 Linux 上用 Pango + fontconfig 渲染文字（<code>internal/text/pango_linux.go</code> 通过 dlopen 加载 libpango/libpangocairo/libcairo/libfontconfig 等），库不存在时退化为 <code>stubEngine</code>、<strong>画不出任何文字</strong>，于是 <code>internal/ui</code> 的像素/文本回归测试全部失败；此外 ubuntu runner 没有 CJK 字体，中文会渲染成豆腐块。</p>
+<p>修复：check job 在 Linux 下先 <code>apt-get install</code> 上述动态库 + <code>fonts-noto-cjk</code>（ci.yml 中「安装 Linux 文本渲染依赖与中文字体」步骤）。此后本地与 CI 的测试行为一致。</p>
 
 <footer>White Sail · 020 换图标与 Release 流程 · 2026-12-04</footer>
 </div>
