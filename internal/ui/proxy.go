@@ -194,8 +194,9 @@ func proxyDraftErrs(addr, port string) (addrErr, portErr string) {
 	return
 }
 
-// proxyEditForm 编辑视图（015 AC-47/AC-48/AC-49/AC-52）：返回箭头 + 标题 + 删除，
-// 地址+端口同一行，用户名、密码各占一行整宽；行内校验错误；底部 测试连接/取消/保存。
+// proxyEditForm 编辑视图（015 AC-47/AC-48/AC-49/AC-52）：返回箭头 + 标题，
+// 地址+端口同一行，用户名、密码各占一行整宽；行内校验错误；底部 测试连接 … 删除/保存
+// （无「取消」按钮：标题行返回箭头与 Esc 已是退出入口，2026-12-04 用户要求去掉冗余取消）。
 func (a *App) proxyEditForm(c *ui.Context) {
 	t := c.Theme()
 	edit := a.state.ProxyEditing
@@ -286,13 +287,10 @@ func (a *App) proxyEditForm(c *ui.Context) {
 		}
 		a.proxyTestResult(c)
 		ui.Spacer(c).Grow(1)
-		// 删除按钮放在底部按钮行、取消的左边（2026-12-04 用户要求，不再放标题行）。
+		// 删除按钮放在底部按钮行最左（2026-12-04 用户要求：不再放标题行；
+		// 同轮去掉「取消」按钮后自然居左）。退出只靠标题行返回箭头 / Esc。
 		if !edit.IsNew {
 			a.proxyDeleteButton(c, edit.ID)
-		}
-		if ui.Button(c, "取消").Clicked() {
-			logAction("proxy_cancel")
-			a.handler.OnProxyCancelEdit()
 		}
 		save := ui.PrimaryButton(c, "保存").Label("保存").Tooltip("保存")
 		if invalid {

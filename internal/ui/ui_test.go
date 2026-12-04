@@ -581,7 +581,8 @@ func TestProxyPanelRowSelectsOnlyEditButtonEdits(t *testing.T) {
 	}
 }
 
-// 015 AC-47/AC-48/8.4：编辑视图有返回箭头、删除二次确认、取消、保存与测试连接。
+// 015 AC-47/AC-48/8.4/8.12：编辑视图有返回箭头、删除二次确认、保存与测试连接；
+// 无「取消」按钮（标题行返回箭头 + Esc 是退出入口，2026-12-04 用户要求去掉冗余取消）。
 func TestProxyEditFormButtons(t *testing.T) {
 	deleted, cancelled, saved := "", false, false
 	a := New(State{ProxyPanel: true,
@@ -594,21 +595,24 @@ func TestProxyEditFormButtons(t *testing.T) {
 	})
 	tester := ui.NewTester(a.view, 1100, 720)
 	tester.Frame()
-	for _, label := range []string{"测试连接", "删除", "取消", "保存"} {
+	for _, label := range []string{"测试连接", "删除", "保存"} {
 		if !tester.HasText(label) {
 			t.Fatalf("编辑表单缺少按钮 %q，实际文本: %v", label, tester.Texts())
 		}
 	}
-	// 删除按钮在底部按钮行、位于取消左侧（2026-12-04 用户要求）。
-	delRect, okDel := tester.Find("删除代理")
-	cancelRect, okCancel := tester.Find("取消")
-	if !okDel || !okCancel {
-		t.Fatalf("缺少删除/取消按钮标签，实际文本: %v", tester.Texts())
+	if tester.HasText("取消") {
+		t.Fatalf("编辑视图不应再有「取消」按钮，实际文本: %v", tester.Texts())
 	}
-	delCY, cancelCY := delRect.Y+delRect.H/2, cancelRect.Y+cancelRect.H/2
-	if delRect.X >= cancelRect.X || delCY-cancelCY > 2 || cancelCY-delCY > 2 {
-		t.Fatalf("删除按钮应在取消左边同一行: del=(%v,%v) cancel=(%v,%v)",
-			delRect.X, delCY, cancelRect.X, cancelCY)
+	// 删除按钮在底部按钮行最左、保存的左侧同一行（2026-12-04 用户要求）。
+	delRect, okDel := tester.Find("删除代理")
+	saveRect, okSave := tester.Find("保存")
+	if !okDel || !okSave {
+		t.Fatalf("缺少删除/保存按钮标签，实际文本: %v", tester.Texts())
+	}
+	delCY, saveCY := delRect.Y+delRect.H/2, saveRect.Y+saveRect.H/2
+	if delRect.X >= saveRect.X || delCY-saveCY > 2 || saveCY-delCY > 2 {
+		t.Fatalf("删除按钮应在保存左边同一行: del=(%v,%v) save=(%v,%v)",
+			delRect.X, delCY, saveRect.X, saveCY)
 	}
 	// 删除为二次点击确认：第一次只变文案，第二次才真删。
 	if err := tester.Click("删除"); err != nil {
@@ -626,15 +630,12 @@ func TestProxyEditFormButtons(t *testing.T) {
 	if deleted != "p1" {
 		t.Fatalf("删除回调 id = %q, 期望 p1", deleted)
 	}
-	// 返回箭头与取消等价，都触发 OnProxyCancelEdit。
+	// 标题行返回箭头触发 OnProxyCancelEdit（无取消按钮时的唯一退出入口之一，另一个是 Esc）。
 	if err := tester.Click("返回代理列表"); err != nil {
 		t.Fatalf("点击返回失败: %v", err)
 	}
 	if !cancelled {
 		t.Fatal("点击返回未触发 OnProxyCancelEdit")
-	}
-	if err := tester.Click("取消"); err != nil {
-		t.Fatalf("点击取消失败: %v", err)
 	}
 	if err := tester.Click("保存"); err != nil {
 		t.Fatalf("点击保存失败: %v", err)
