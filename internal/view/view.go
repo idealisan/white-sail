@@ -99,10 +99,14 @@ const (
 
 // Account 是当前登录账号在设置页与标题栏展示的信息。
 type Account struct {
-	Phone    string // 已脱敏，如 +86 **** **** 1234
-	Username string
+	Phone       string // 已脱敏，如 +86 **** **** 1234；日志与 TUI 默认使用
+	PhoneFull   string // 完整手机号，仅供设置页眼睛开关在本机显示
+	Username    string
+	DisplayName string
 	// AvatarColor 是导航栏头像的底色（0xRRGGBB），由 app 层按手机号哈希计算（014）。
 	AvatarColor uint32
+	// AvatarPath 是本地头像文件路径；为空时回退首字母占位。
+	AvatarPath string
 }
 
 // ChatRow 是会话列表的一行。
@@ -111,6 +115,7 @@ type ChatRow struct {
 	Title       string
 	Initial     string // 头像占位字符（首字）
 	AvatarColor uint32 // 0xRRGGBB，确定性配色，由 app 层计算
+	AvatarPath  string // 本地头像文件；为空时回退首字母占位
 	LastMessage string
 	TimeLabel   string
 	UnreadCount int
@@ -125,6 +130,7 @@ type ContactRow struct {
 	Title       string
 	Initial     string
 	AvatarColor uint32
+	AvatarPath  string
 	IsGroup     bool
 }
 
@@ -133,13 +139,23 @@ type ContactRow struct {
 type MessageKind string
 
 const (
-	KindText  MessageKind = "text"  // 纯文本（Media 为 nil）
-	KindPhoto MessageKind = "photo" // 图片
-	KindAudio MessageKind = "audio" // 语音 / 音频文件
-	KindVideo MessageKind = "video" // 视频
-	KindFile  MessageKind = "file"  // 普通文件
-	KindLink  MessageKind = "link"  // 网页链接预览（webpage）
-	KindOther MessageKind = "other" // 其他媒体（贴纸、地理位置等），用占位文案兜底
+	KindText      MessageKind = "text"       // 纯文本（Media 为 nil）
+	KindPhoto     MessageKind = "photo"      // 图片
+	KindAudio     MessageKind = "audio"      // 音频文件
+	KindVoice     MessageKind = "voice"      // 语音消息
+	KindVideo     MessageKind = "video"      // 视频
+	KindVideoNote MessageKind = "video_note" // 圆形视频消息
+	KindFile      MessageKind = "file"       // 普通文件
+	KindLink      MessageKind = "link"       // 网页链接预览（webpage）
+	KindSticker   MessageKind = "sticker"    // 贴纸
+	KindGIF       MessageKind = "gif"        // 动图
+	KindLocation  MessageKind = "location"   // 位置 / 地点
+	KindContact   MessageKind = "contact"    // 联系人名片
+	KindPoll      MessageKind = "poll"       // 投票
+	KindDice      MessageKind = "dice"       // 骰子 / 表情互动
+	KindGame      MessageKind = "game"       // 小游戏
+	KindStory     MessageKind = "story"      // 故事
+	KindOther     MessageKind = "other"      // 其他媒体，用占位文案兜底
 )
 
 // MessageMedia 是富媒体消息的展示元数据（018-B）。只含渲染所需的纯文本/数值，
@@ -165,6 +181,7 @@ type MessageRow struct {
 	SenderID   int64
 	SenderName string
 	Text       string // 纯文本；媒体消息的 caption 也放这里
+	AvatarPath string // 本地头像文件；为空时回退首字母占位
 	TimeLabel  string
 	Outgoing   bool
 	Status     MessageStatus
@@ -245,6 +262,7 @@ type State struct {
 	SelectedChatID    int64
 	SelectedContactID int64
 	HasMoreMessages   bool
+	HasMoreNewer      bool
 	ChatInfoPanel     bool
 
 	// 设置页
@@ -277,6 +295,7 @@ type EventHandler interface {
 	OnCloseChatInfo()
 	OnSendText(chatID int64, text string)
 	OnLoadEarlier(chatID int64)
+	OnLoadNewer(chatID int64)
 	OnSearch(query string)
 	OnFilter(filter ChatFilter)
 	OnThemeChanged(theme ThemeMode)
@@ -315,6 +334,7 @@ type Callbacks struct {
 	OnCloseChatInfoFn        func()
 	OnSendTextFn             func(chatID int64, text string)
 	OnLoadEarlierFn          func(chatID int64)
+	OnLoadNewerFn            func(chatID int64)
 	OnSearchFn               func(query string)
 	OnFilterFn               func(filter ChatFilter)
 	OnThemeChangedFn         func(theme ThemeMode)
@@ -397,6 +417,11 @@ func (c Callbacks) OnSendText(chatID int64, text string) {
 func (c Callbacks) OnLoadEarlier(chatID int64) {
 	if c.OnLoadEarlierFn != nil {
 		c.OnLoadEarlierFn(chatID)
+	}
+}
+func (c Callbacks) OnLoadNewer(chatID int64) {
+	if c.OnLoadNewerFn != nil {
+		c.OnLoadNewerFn(chatID)
 	}
 }
 func (c Callbacks) OnSearch(query string) {

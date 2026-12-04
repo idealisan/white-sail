@@ -127,12 +127,32 @@ func viewKindFromDomain(k domain.MessageKind) view.MessageKind {
 		return view.KindPhoto
 	case domain.MessageKindAudio:
 		return view.KindAudio
+	case domain.MessageKindVoice:
+		return view.KindVoice
 	case domain.MessageKindVideo:
 		return view.KindVideo
+	case domain.MessageKindVideoNote:
+		return view.KindVideoNote
 	case domain.MessageKindFile:
 		return view.KindFile
 	case domain.MessageKindLink:
 		return view.KindLink
+	case domain.MessageKindSticker:
+		return view.KindSticker
+	case domain.MessageKindGIF:
+		return view.KindGIF
+	case domain.MessageKindLocation:
+		return view.KindLocation
+	case domain.MessageKindContact:
+		return view.KindContact
+	case domain.MessageKindPoll:
+		return view.KindPoll
+	case domain.MessageKindDice:
+		return view.KindDice
+	case domain.MessageKindGame:
+		return view.KindGame
+	case domain.MessageKindStory:
+		return view.KindStory
 	case domain.MessageKindOther:
 		return view.KindOther
 	default:
@@ -198,24 +218,22 @@ func sameDay(a, b int64) bool {
 	return ta.Year() == tb.Year() && ta.YearDay() == tb.YearDay()
 }
 
-func chatRowFromDomain(c domain.Chat, last domain.Message, now time.Time) view.ChatRow {
+func (a *App) chatRowFromDomain(c domain.Chat, last domain.Message, now time.Time) view.ChatRow {
 	title := strings.TrimSpace(c.Title)
 	if title == "" {
 		title = fmt.Sprintf("会话 %d", c.ID)
 	}
 	stamp := c.SortKey
-	text := ""
-	if last.Text != "" {
-		text = last.Text
-		if last.Date > 0 {
-			stamp = last.Date
-		}
+	text := messageSummary(last)
+	if text != "" && last.Date > 0 {
+		stamp = last.Date
 	}
 	return view.ChatRow{
 		ID:          c.ID,
 		Title:       title,
 		Initial:     initial(title),
 		AvatarColor: avatarColor(title, c.ID),
+		AvatarPath:  a.avatarPathFor(c.ID),
 		LastMessage: text,
 		TimeLabel:   chatTimeLabel(stamp, now),
 		UnreadCount: c.UnreadCount,
@@ -226,7 +244,7 @@ func chatRowFromDomain(c domain.Chat, last domain.Message, now time.Time) view.C
 }
 
 // contactRowFromDomain 把私聊会话转换为联系人行，不包含任何消息内容。
-func contactRowFromDomain(c domain.Chat) view.ContactRow {
+func (a *App) contactRowFromDomain(c domain.Chat) view.ContactRow {
 	title := strings.TrimSpace(c.Title)
 	if title == "" {
 		title = fmt.Sprintf("联系人 %d", c.ID)
@@ -236,6 +254,7 @@ func contactRowFromDomain(c domain.Chat) view.ContactRow {
 		Title:       title,
 		Initial:     initial(title),
 		AvatarColor: avatarColor(title, c.ID),
+		AvatarPath:  a.avatarPathFor(c.ID),
 		IsGroup:     c.Type != domain.ChatPrivate,
 	}
 }
@@ -259,7 +278,10 @@ func (a *App) messageRows(msgs []domain.Message) []view.MessageRow {
 	var previous int64
 	for _, m := range msgs {
 		name := "我"
-		if !m.Outgoing {
+		avatarPath := a.avatarPathFor(m.ChatID)
+		if m.Outgoing {
+			avatarPath = a.selfAvatarPath()
+		} else {
 			name = a.chatTitle(m.ChatID)
 		}
 		rows = append(rows, view.MessageRow{
@@ -268,6 +290,7 @@ func (a *App) messageRows(msgs []domain.Message) []view.MessageRow {
 			SenderID:   m.SenderID,
 			SenderName: name,
 			Text:       m.Text,
+			AvatarPath: avatarPath,
 			TimeLabel:  timeLabel(m.Date),
 			Outgoing:   m.Outgoing,
 			Status:     statusFromDomain(m.Status),
@@ -278,6 +301,56 @@ func (a *App) messageRows(msgs []domain.Message) []view.MessageRow {
 		previous = m.Date
 	}
 	return rows
+}
+
+// messageSummary 生成会话列表摘要：有文本（含 caption）就压缩空白后展示，
+// 纯媒体则用方括号类型占位。
+func messageSummary(m domain.Message) string {
+	text := strings.Join(strings.Fields(m.Text), " ")
+	if text != "" {
+		return text
+	}
+	return mediaLabel(m.Kind)
+}
+
+// mediaLabel 把内容类型转成中文方括号摘要；纯文本 / 未知类型返回空串。
+func mediaLabel(k domain.MessageKind) string {
+	switch k {
+	case domain.MessageKindPhoto:
+		return "[图片]"
+	case domain.MessageKindVideo:
+		return "[视频]"
+	case domain.MessageKindVideoNote:
+		return "[视频消息]"
+	case domain.MessageKindVoice:
+		return "[语音]"
+	case domain.MessageKindAudio:
+		return "[音频]"
+	case domain.MessageKindSticker:
+		return "[贴纸]"
+	case domain.MessageKindGIF:
+		return "[动图]"
+	case domain.MessageKindFile:
+		return "[文件]"
+	case domain.MessageKindLink:
+		return "[链接]"
+	case domain.MessageKindLocation:
+		return "[位置]"
+	case domain.MessageKindContact:
+		return "[联系人]"
+	case domain.MessageKindPoll:
+		return "[投票]"
+	case domain.MessageKindDice:
+		return "[骰子]"
+	case domain.MessageKindGame:
+		return "[游戏]"
+	case domain.MessageKindStory:
+		return "[故事]"
+	case domain.MessageKindOther:
+		return "[附件]"
+	default:
+		return ""
+	}
 }
 
 // appendUnique 把 msgs 中未出现的消息追加到 dst；非正数 ID（乐观消息）由调用方单独管理。

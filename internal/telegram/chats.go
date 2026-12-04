@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gotd/td/telegram/downloader"
 	"github.com/gotd/td/telegram/message/peer"
 	"github.com/gotd/td/telegram/query"
 	"github.com/gotd/td/telegram/query/dialogs"
@@ -56,19 +58,87 @@ func (c *client) Dialogs(ctx context.Context) ([]domain.Chat, error) {
 	return chats, nil
 }
 
+// Self 返回当前登录账号的公开资料，用于左侧个人头像与设置页。
+func (c *client) Self(ctx context.Context) (domain.User, error) {
+	u, err := c.raw.Self(ctx)
+	if err != nil {
+		slog.Warn("telegram self fetch failed", "err", err)
+		return domain.User{}, fmt.Errorf("读取当前账号资料: %w", err)
+	}
+	c.mu.Lock()
+	c.peers[u.ID] = &tg.InputPeerUser{UserID: u.ID, AccessHash: u.AccessHash}
+	if photoID := profilePhotoID(u.Photo); photoID != 0 {
+		c.photos[u.ID] = photoID
+	}
+	c.mu.Unlock()
+	return domain.User{
+		ID:          u.ID,
+		FirstName:   u.FirstName,
+		LastName:    u.LastName,
+		Username:    u.Username,
+		DisplayName: userTitle(u),
+		Phone:       u.Phone,
+	}, nil
+}
+
+// Avatar 下载指定会话 / 用户的头像。没有头像时返回空切片，不视为错误。
+func (c *client) Avatar(ctx context.Context, chatID int64) ([]byte, error) {
+	p, err := c.peer(chatID)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.RLock()
+	photoID := c.photos[chatID]
+	c.mu.RUnlock()
+	if photoID == 0 {
+		return nil, nil
+	}
+	started := time.Now()
+	location := &tg.InputPeerPhotoFileLocation{Peer: p, PhotoID: photoID, Big: false}
+	var buf bytes.Buffer
+	if _, err := downloader.NewDownloader().Download(c.raw.API(), location).Stream(ctx, &buf); err != nil {
+		slog.Warn("telegram avatar download failed", "chat_id", chatID, "err", err,
+			"elapsed_ms", time.Since(started).Milliseconds())
+		return nil, fmt.Errorf("下载头像: %w", err)
+	}
+	slog.Info("telegram avatar downloaded", "chat_id", chatID, "bytes", buf.Len(),
+		"elapsed_ms", time.Since(started).Milliseconds())
+	return buf.Bytes(), nil
+}
+
+// profilePhotoID 从用户头像对象中取 photo ID；没有头像返回 0。
+func profilePhotoID(photo tg.UserProfilePhotoClass) int64 {
+	if p, ok := photo.(*tg.UserProfilePhoto); ok {
+		return p.PhotoID
+	}
+	return 0
+}
+
+func chatPhotoID(photo tg.ChatPhotoClass) int64 {
+	if p, ok := photo.(*tg.ChatPhoto); ok {
+		return p.PhotoID
+	}
+	return 0
+}
+
 // History 取最新 limit 条历史消息，按时间升序（旧 → 新）返回（AC-04）。
 func (c *client) History(ctx context.Context, chatID int64, limit int) ([]domain.Message, error) {
-	return c.history(ctx, chatID, 0, limit)
+	return c.history(ctx, chatID, 0, 0, limit)
 }
 
 // HistoryBefore 取指定时间之前的 limit 条历史消息（AC-04）。
 func (c *client) HistoryBefore(ctx context.Context, chatID int64, before int64, limit int) ([]domain.Message, error) {
-	return c.history(ctx, chatID, before, limit)
+	return c.history(ctx, chatID, before, 0, limit)
 }
 
-func (c *client) history(ctx context.Context, chatID int64, before int64, limit int) ([]domain.Message, error) {
+// HistoryAfter 取指定消息之后（更新）的 limit 条消息（AC-04）。
+func (c *client) HistoryAfter(ctx context.Context, chatID int64, afterID int64, limit int) ([]domain.Message, error) {
+	return c.history(ctx, chatID, 0, afterID, limit)
+}
+
+func (c *client) history(ctx context.Context, chatID int64, before int64, afterID int64, limit int) ([]domain.Message, error) {
 	started := time.Now()
-	slog.Info("telegram history fetch", "chat_id", chatID, "before", before, "limit", limit)
+	slog.Info("telegram history fetch", "chat_id", chatID, "before", before, "after_id", afterID, "limit", limit)
 	p, err := c.peer(chatID)
 	if err != nil {
 		slog.Error("telegram history peer lookup failed", "chat_id", chatID, "err", err)
@@ -83,6 +153,9 @@ func (c *client) history(ctx context.Context, chatID int64, before int64, limit 
 	request := &tg.MessagesGetHistoryRequest{Peer: p, Limit: limit}
 	if before > 0 {
 		request.OffsetDate = int(before)
+	}
+	if afterID > 0 {
+		request.MinID = int(afterID)
 	}
 	res, err := c.raw.API().MessagesGetHistory(ctx, request)
 	if err != nil {
@@ -224,18 +297,27 @@ func (c *client) cacheEntities(ent peer.Entities) {
 			continue
 		}
 		c.peers[id] = &tg.InputPeerUser{UserID: id, AccessHash: u.AccessHash}
+		if photoID := profilePhotoID(u.Photo); photoID != 0 {
+			c.photos[id] = photoID
+		}
 	}
 	for id, ch := range ent.Chats() {
 		if id == 0 || ch == nil {
 			continue
 		}
 		c.peers[id] = &tg.InputPeerChat{ChatID: id}
+		if photoID := chatPhotoID(ch.Photo); photoID != 0 {
+			c.photos[id] = photoID
+		}
 	}
 	for id, ch := range ent.Channels() {
 		if id == 0 || ch == nil {
 			continue
 		}
 		c.peers[id] = &tg.InputPeerChannel{ChannelID: id, AccessHash: ch.AccessHash}
+		if photoID := chatPhotoID(ch.Photo); photoID != 0 {
+			c.photos[id] = photoID
+		}
 	}
 }
 
@@ -246,6 +328,9 @@ func (c *client) cacheUsersChats(users []tg.UserClass, chats []tg.ChatClass) {
 			continue
 		}
 		c.peers[u.ID] = &tg.InputPeerUser{UserID: u.ID, AccessHash: u.AccessHash}
+		if photoID := profilePhotoID(u.Photo); photoID != 0 {
+			c.photos[u.ID] = photoID
+		}
 	}
 	for _, cc := range chats {
 		switch ch := cc.(type) {
@@ -253,9 +338,15 @@ func (c *client) cacheUsersChats(users []tg.UserClass, chats []tg.ChatClass) {
 			if ch.ID != 0 {
 				c.peers[ch.ID] = &tg.InputPeerChat{ChatID: ch.ID}
 			}
+			if photoID := chatPhotoID(ch.Photo); photoID != 0 {
+				c.photos[ch.ID] = photoID
+			}
 		case *tg.Channel:
 			if ch.ID != 0 && ch.AccessHash != 0 {
 				c.peers[ch.ID] = &tg.InputPeerChannel{ChannelID: ch.ID, AccessHash: ch.AccessHash}
+			}
+			if photoID := chatPhotoID(ch.Photo); photoID != 0 {
+				c.photos[ch.ID] = photoID
 			}
 		}
 	}

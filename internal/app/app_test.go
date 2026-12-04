@@ -116,6 +116,48 @@ func (s *fakeStore) Messages(chatID int64, before int64, limit int) ([]domain.Me
 	return out, nil
 }
 
+func (s *fakeStore) MessagesBefore(chatID int64, beforeID int64, limit int) ([]domain.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]domain.Message, 0)
+	for _, m := range s.messages[chatID] {
+		if m.ID < beforeID {
+			out = append(out, m)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Date == out[j].Date {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].Date < out[j].Date
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[len(out)-limit:]
+	}
+	return out, nil
+}
+
+func (s *fakeStore) MessagesAfter(chatID int64, afterID int64, limit int) ([]domain.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]domain.Message, 0)
+	for _, m := range s.messages[chatID] {
+		if m.ID > afterID {
+			out = append(out, m)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Date == out[j].Date {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].Date < out[j].Date
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
 func (s *fakeStore) SaveMessages(in []domain.Message) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -168,6 +210,8 @@ type fakeClient struct {
 	dialogs       []domain.Chat
 	history       func(int64, int) ([]domain.Message, error)
 	historyBefore func(int64, int64, int) ([]domain.Message, error)
+	historyAfter  func(int64, int64, int) ([]domain.Message, error)
+	self          domain.User
 	send          func(int64, string) (domain.Message, error)
 	callback      func(domain.Message)
 	captured      telegram.Options
@@ -210,6 +254,21 @@ func (f *fakeClient) HistoryBefore(_ context.Context, chatID int64, before int64
 	if f.historyBefore != nil {
 		return f.historyBefore(chatID, before, limit)
 	}
+	return nil, nil
+}
+
+func (f *fakeClient) HistoryAfter(_ context.Context, chatID int64, afterID int64, limit int) ([]domain.Message, error) {
+	if f.historyAfter != nil {
+		return f.historyAfter(chatID, afterID, limit)
+	}
+	return nil, nil
+}
+
+func (f *fakeClient) Self(context.Context) (domain.User, error) {
+	return f.self, nil
+}
+
+func (f *fakeClient) Avatar(context.Context, int64) ([]byte, error) {
 	return nil, nil
 }
 
@@ -749,5 +808,39 @@ func TestRendererReceivesStateAndClose(t *testing.T) {
 	_, closed = r.snapshot()
 	if !closed {
 		t.Fatal("app.Close 应关闭 renderer")
+	}
+}
+
+// TestLoadNewerFetchesFromServerWhenLocalCacheShort 覆盖向后分页（REQ-01）：
+// 本地没有更新消息时按最新消息 ID 向 Telegram 拉取，并保留 HasMoreNewer。
+func TestLoadNewerFetchesFromServerWhenLocalCacheShort(t *testing.T) {
+	st := newFakeStore()
+	st.settings = domain.Settings{APIID: 1, APIHash: "0123456789abcdef"}
+	for i := 1; i <= 10; i++ {
+		st.messages[7] = append(st.messages[7], domain.Message{
+			ID: int64(i), ChatID: 7, Date: int64(1000 + i), Text: "local",
+		})
+	}
+
+	newer := make([]domain.Message, pageSize)
+	for i := range newer {
+		newer[i] = domain.Message{ID: int64(100 + i), ChatID: 7, Date: int64(2000 + i), Text: "remote"}
+	}
+	client := &fakeClient{
+		historyAfter: func(chatID int64, afterID int64, limit int) ([]domain.Message, error) {
+			if chatID != 7 || afterID != 10 || limit != pageSize {
+				t.Fatalf("分页参数错误: chat=%d after=%d limit=%d", chatID, afterID, limit)
+			}
+			return newer, nil
+		},
+	}
+	app := newTestApp(t, st, client)
+	app.setState(func(s *view.State) { s.Screen = view.ScreenMain; s.SelectedChatID = 7 })
+	app.loadHistory(7)
+	app.OnLoadNewer(7)
+
+	waitFor(t, func() bool { return len(app.State().Messages) >= 10+pageSize })
+	if !app.State().HasMoreNewer {
+		t.Fatal("服务端返回满一页后应保留 HasMoreNewer")
 	}
 }

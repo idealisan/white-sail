@@ -271,6 +271,7 @@ func (a *App) afterAuthorized() {
 		s.Screen = view.ScreenMain
 		s.LoginStep = view.LoginPhone
 		s.Account.Phone = maskPhone(phone)
+		s.Account.PhoneFull = phone
 		// 头像底色按原始手机号做确定性哈希，同一账号颜色稳定（014）。
 		s.Account.AvatarColor = avatarColor(phone, 0)
 		s.Connection = view.ConnectionOnline
@@ -278,6 +279,7 @@ func (a *App) afterAuthorized() {
 		s.Error = ""
 	})
 	a.loadChats()
+	a.loadSelfProfile()
 	slog.Info("login flow completed", "action", "app.after_authorized", "screen", view.ScreenMain)
 
 	// 会话列表刷新在后台进行，不阻塞进入主界面。

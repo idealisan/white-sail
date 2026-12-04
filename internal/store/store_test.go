@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"os"
@@ -352,5 +353,97 @@ func TestMessagesPaginationAndUpsert(t *testing.T) {
 	}
 	if all[1] != replacement {
 		t.Fatalf("upsert 结果不符: got %+v, want %+v", all[1], replacement)
+	}
+}
+
+// TestMessagesIDPaginationAndMediaRoundTrip 覆盖按 ID 双向分页（REQ-01）
+// 与 Kind / Media 持久化（REQ-03）。
+func TestMessagesIDPaginationAndMediaRoundTrip(t *testing.T) {
+	s, _ := openTestStore(t)
+	defer s.Close()
+
+	seed := []domain.Message{
+		{ID: 1, ChatID: 10, Date: 100, Text: "m1", Kind: domain.MessageKindText},
+		{ID: 2, ChatID: 10, Date: 200, Text: "", Kind: domain.MessageKindPhoto,
+			Media: &domain.MessageMedia{Width: 320, Height: 240, ThumbHint: "320×240"}},
+		{ID: 3, ChatID: 10, Date: 300, Text: "", Kind: domain.MessageKindVoice,
+			Media: &domain.MessageMedia{DurationSec: 7, MimeType: "audio/ogg"}},
+		{ID: 4, ChatID: 10, Date: 400, Text: "m4", Kind: domain.MessageKindText},
+		{ID: 5, ChatID: 10, Date: 500, Text: "m5", Kind: domain.MessageKindText},
+	}
+	if err := s.SaveMessages(seed); err != nil {
+		t.Fatalf("保存消息失败: %v", err)
+	}
+
+	before, err := s.MessagesBefore(10, 4, 2)
+	if err != nil {
+		t.Fatalf("MessagesBefore 失败: %v", err)
+	}
+	if len(before) != 2 || before[0].ID != 2 || before[1].ID != 3 {
+		t.Fatalf("向前分页结果不符: %+v", before)
+	}
+	if before[0].Kind != domain.MessageKindPhoto || before[0].Media == nil ||
+		before[0].Media.Width != 320 || before[0].Media.ThumbHint != "320×240" {
+		t.Fatalf("媒体元数据往返丢失: %+v media=%+v", before[0], before[0].Media)
+	}
+
+	after, err := s.MessagesAfter(10, 3, 2)
+	if err != nil {
+		t.Fatalf("MessagesAfter 失败: %v", err)
+	}
+	if len(after) != 2 || after[0].ID != 4 || after[1].ID != 5 {
+		t.Fatalf("向后分页结果不符: %+v", after)
+	}
+
+	all, err := s.Messages(10, 0, 10)
+	if err != nil {
+		t.Fatalf("读取全部消息失败: %v", err)
+	}
+	if len(all) != 5 || all[2].Kind != domain.MessageKindVoice ||
+		all[2].Media == nil || all[2].Media.DurationSec != 7 {
+		t.Fatalf("Voice 元数据往返丢失: %+v media=%+v", all[2], all[2].Media)
+	}
+}
+
+// TestOpenMigratesLegacyMessageColumns 旧库没有 kind / media_json 列，
+// Open 应自动补列且不破坏已有消息（REQ-03 兼容性）。
+func TestOpenMigratesLegacyMessageColumns(t *testing.T) {
+	path := testDBPath(t)
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("打开旧库失败: %v", err)
+	}
+	if _, err := db.Exec(`CREATE TABLE messages (
+		id INTEGER NOT NULL,
+		chat_id INTEGER NOT NULL,
+		sender_id INTEGER NOT NULL DEFAULT 0,
+		text TEXT NOT NULL DEFAULT '',
+		date INTEGER NOT NULL DEFAULT 0,
+		outgoing INTEGER NOT NULL DEFAULT 0,
+		status TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (chat_id, id)
+	)`); err != nil {
+		t.Fatalf("创建旧表失败: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO messages(id, chat_id, sender_id, text, date, outgoing, status)
+		VALUES(1, 7, 1, 'legacy', 100, 0, 'read')`); err != nil {
+		t.Fatalf("写入旧消息失败: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("关闭旧库失败: %v", err)
+	}
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatalf("迁移旧库失败: %v", err)
+	}
+	defer s.Close()
+
+	msgs, err := s.Messages(7, 0, 10)
+	if err != nil {
+		t.Fatalf("迁移后读取消息失败: %v", err)
+	}
+	if len(msgs) != 1 || msgs[0].Text != "legacy" || msgs[0].Kind != "" || msgs[0].Media != nil {
+		t.Fatalf("旧消息迁移结果不符: %+v", msgs)
 	}
 }

@@ -15,7 +15,10 @@ import (
 // isMediaKind 判断是否为富媒体类型；零值与 KindText 走现有纯文本路径。
 func isMediaKind(k view.MessageKind) bool {
 	switch k {
-	case view.KindPhoto, view.KindAudio, view.KindVideo, view.KindFile, view.KindLink, view.KindOther:
+	case view.KindPhoto, view.KindAudio, view.KindVoice, view.KindVideo, view.KindVideoNote,
+		view.KindFile, view.KindLink, view.KindSticker, view.KindGIF, view.KindLocation,
+		view.KindContact, view.KindPoll, view.KindDice, view.KindGame, view.KindStory,
+		view.KindOther:
 		return true
 	}
 	return false
@@ -51,8 +54,12 @@ func mediaBlock(kind view.MessageKind, md *view.MessageMedia, wrapW int) ([]stri
 			inner += " " + strings.Join(parts, " · ")
 		}
 		lines = []string{truncateW("[▶ "+inner+"]", wrapW)}
-	case view.KindAudio:
-		head := "[▶ 音频"
+	case view.KindAudio, view.KindVoice:
+		label := "音频"
+		if kind == view.KindVoice {
+			label = "语音"
+		}
+		head := "[▶ " + label
 		if md.DurationSec > 0 {
 			head += " " + formatDuration(md.DurationSec)
 		}
@@ -61,6 +68,24 @@ func mediaBlock(kind view.MessageKind, md *view.MessageMedia, wrapW int) ([]stri
 			head += " " + md.FileName
 		}
 		lines = []string{truncateW(head, wrapW)}
+	case view.KindVideoNote:
+		lines = []string{truncateW("[▶ 视频消息]", wrapW)}
+	case view.KindSticker:
+		lines = []string{truncateW("[贴纸]", wrapW)}
+	case view.KindGIF:
+		lines = []string{truncateW("[动图]", wrapW)}
+	case view.KindLocation:
+		lines = []string{truncateW("[位置]", wrapW)}
+	case view.KindContact:
+		lines = []string{truncateW("[联系人]", wrapW)}
+	case view.KindPoll:
+		lines = []string{truncateW("[投票]", wrapW)}
+	case view.KindDice:
+		lines = []string{truncateW("[骰子]", wrapW)}
+	case view.KindGame:
+		lines = []string{truncateW("[游戏]", wrapW)}
+	case view.KindStory:
+		lines = []string{truncateW("[故事]", wrapW)}
 	case view.KindFile:
 		name := md.FileName
 		if name == "" {
@@ -74,7 +99,7 @@ func mediaBlock(kind view.MessageKind, md *view.MessageMedia, wrapW int) ([]stri
 	case view.KindLink:
 		lines = linkBlock(md, wrapW)
 	default: // KindOther 及未识别类型的兜底占位
-		lines = []string{truncateW("[不支持的消息类型]", wrapW)}
+		lines = []string{truncateW("[附件]", wrapW)}
 	}
 	w := 0
 	for _, l := range lines {

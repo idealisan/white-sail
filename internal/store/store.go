@@ -59,6 +59,10 @@ type Store interface {
 	// before 为 Unix 秒游标：0 表示取最新一页；>0 表示只取 date < before 的消息。
 	// limit <= 0 时使用默认页大小 20。
 	Messages(chatID int64, before int64, limit int) ([]domain.Message, error)
+	// MessagesBefore 按消息 ID 游标向前取一页，按时间升序返回。
+	MessagesBefore(chatID int64, beforeID int64, limit int) ([]domain.Message, error)
+	// MessagesAfter 按消息 ID 游标向后取一页，按时间升序返回。
+	MessagesAfter(chatID int64, afterID int64, limit int) ([]domain.Message, error)
 	// SaveMessages 按 (chat_id, id) upsert 消息（事务）。
 	SaveMessages([]domain.Message) error
 	Close() error
@@ -95,6 +99,8 @@ var schemaStatements = []string{
 		date INTEGER NOT NULL DEFAULT 0,
 		outgoing INTEGER NOT NULL DEFAULT 0,
 		status TEXT NOT NULL DEFAULT '',
+		kind TEXT NOT NULL DEFAULT '',
+		media_json TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (chat_id, id)
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_messages_chat_date ON messages(chat_id, date DESC, id DESC)`,
@@ -148,9 +154,60 @@ func Open(dbPath string) (Store, error) {
 			return nil, logError(actionOpen, "初始化表结构失败", err, "db_path", dbPath, "stmt_index", i)
 		}
 	}
+	if err := ensureMessageColumns(db); err != nil {
+		if closeErr := db.Close(); closeErr != nil {
+			slog.Default().Warn("关闭失败连接时出错", "action", actionOpen, "err", closeErr, "db_path", dbPath)
+		}
+		return nil, logError(actionOpen, "迁移消息表失败", err, "db_path", dbPath)
+	}
 	slog.Default().Info("数据库已打开并完成建表建索引", "action", actionOpen, "db_path", dbPath,
 		"statements", len(schemaStatements), "duration_ms", time.Since(start).Milliseconds())
 	return &sqliteStore{db: db}, nil
+}
+
+// ensureMessageColumns 兼容旧数据库：早期版本没有 kind / media_json 列。
+// 逐列检查后补齐，保留已有数据；新增列默认空串，扫描时按纯文本处理。
+func ensureMessageColumns(db *sql.DB) error {
+	rows, err := db.Query(`PRAGMA table_info(messages)`)
+	if err != nil {
+		return err
+	}
+	existing := make(map[string]bool)
+	for rows.Next() {
+		var (
+			cid          int
+			name         string
+			columnType   string
+			notNull      int
+			defaultValue sql.NullString
+			pk           int
+		)
+		if err := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		existing[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	columns := []struct{ name, ddl string }{
+		{"kind", `ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT ''`},
+		{"media_json", `ALTER TABLE messages ADD COLUMN media_json TEXT NOT NULL DEFAULT ''`},
+	}
+	for _, col := range columns {
+		if existing[col.name] {
+			continue
+		}
+		if _, err := db.Exec(col.ddl); err != nil {
+			return err
+		}
+		slog.Default().Info("消息表已补充列", "action", actionOpen, "column", col.name)
+	}
+	return nil
 }
 
 func (s *sqliteStore) Close() error {
@@ -356,7 +413,8 @@ func (s *sqliteStore) Messages(chatID int64, before int64, limit int) (messages 
 	if limit <= 0 {
 		limit = defaultPageSize
 	}
-	query := `SELECT id, chat_id, sender_id, text, date, outgoing, status FROM messages WHERE chat_id = ?`
+	query := `SELECT id, chat_id, sender_id, text, date, outgoing, status, kind, media_json
+		FROM messages WHERE chat_id = ?`
 	args := []any{chatID}
 	if before > 0 {
 		query += ` AND date < ?`
@@ -369,27 +427,89 @@ func (s *sqliteStore) Messages(chatID int64, before int64, limit int) (messages 
 		return nil, logError(actionMessages, "读取消息失败", err, "chat_id", chatID, "before", before, "limit", limit)
 	}
 	defer rows.Close()
-	messages = make([]domain.Message, 0)
+	messages, err = scanMessages(rows)
+	if err != nil {
+		return nil, logError(actionMessages, "扫描消息失败", err, "chat_id", chatID)
+	}
+	reverseMessages(messages)
+	return messages, nil
+}
+
+// MessagesBefore 按消息 ID 游标向前取一页，按时间升序返回。
+func (s *sqliteStore) MessagesBefore(chatID int64, beforeID int64, limit int) ([]domain.Message, error) {
+	if limit <= 0 {
+		limit = defaultPageSize
+	}
+	rows, err := s.db.Query(`SELECT id, chat_id, sender_id, text, date, outgoing, status, kind, media_json
+		FROM messages WHERE chat_id = ? AND id < ? ORDER BY date DESC, id DESC LIMIT ?`,
+		chatID, beforeID, limit)
+	if err != nil {
+		return nil, logError(actionMessages, "读取更早消息失败", err,
+			"chat_id", chatID, "before_id", beforeID, "limit", limit)
+	}
+	defer rows.Close()
+	messages, err := scanMessages(rows)
+	if err != nil {
+		return nil, logError(actionMessages, "扫描更早消息失败", err, "chat_id", chatID)
+	}
+	reverseMessages(messages)
+	return messages, nil
+}
+
+// MessagesAfter 按消息 ID 游标向后取一页，按时间升序返回。
+func (s *sqliteStore) MessagesAfter(chatID int64, afterID int64, limit int) ([]domain.Message, error) {
+	if limit <= 0 {
+		limit = defaultPageSize
+	}
+	rows, err := s.db.Query(`SELECT id, chat_id, sender_id, text, date, outgoing, status, kind, media_json
+		FROM messages WHERE chat_id = ? AND id > ? ORDER BY date ASC, id ASC LIMIT ?`,
+		chatID, afterID, limit)
+	if err != nil {
+		return nil, logError(actionMessages, "读取更新消息失败", err,
+			"chat_id", chatID, "after_id", afterID, "limit", limit)
+	}
+	defer rows.Close()
+	messages, err := scanMessages(rows)
+	if err != nil {
+		return nil, logError(actionMessages, "扫描更新消息失败", err, "chat_id", chatID)
+	}
+	return messages, nil
+}
+
+func scanMessages(rows *sql.Rows) ([]domain.Message, error) {
+	messages := make([]domain.Message, 0)
 	for rows.Next() {
 		var message domain.Message
 		var outgoing int
-		var status string
+		var status, kind, mediaJSON string
 		if err := rows.Scan(&message.ID, &message.ChatID, &message.SenderID, &message.Text,
-			&message.Date, &outgoing, &status); err != nil {
-			return nil, logError(actionMessages, "扫描消息失败", err, "chat_id", chatID)
+			&message.Date, &outgoing, &status, &kind, &mediaJSON); err != nil {
+			return nil, err
 		}
 		message.Outgoing = outgoing != 0
 		message.Status = domain.MessageStatus(status)
+		message.Kind = domain.MessageKind(kind)
+		if mediaJSON != "" {
+			var media domain.MessageMedia
+			if err := json.Unmarshal([]byte(mediaJSON), &media); err != nil {
+				slog.Default().Warn("解析消息媒体元数据失败", "action", actionMessages,
+					"chat_id", message.ChatID, "message_id", message.ID, "err", err)
+			} else {
+				message.Media = &media
+			}
+		}
 		messages = append(messages, message)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, logError(actionMessages, "遍历消息失败", err, "chat_id", chatID)
+		return nil, err
 	}
-	// 内部按时间倒序取一页，返回时反转成时间升序（旧 -> 新），方便 UI 直接渲染。
+	return messages, nil
+}
+
+func reverseMessages(messages []domain.Message) {
 	for i, j := 0, len(messages)-1; i < j; i, j = i+1, j-1 {
 		messages[i], messages[j] = messages[j], messages[i]
 	}
-	return messages, nil
 }
 
 func (s *sqliteStore) SaveMessages(input []domain.Message) (err error) {
@@ -408,21 +528,33 @@ func (s *sqliteStore) SaveMessages(input []domain.Message) (err error) {
 	}
 	defer func() { logRollback(tx.Rollback(), actionSaveMessages) }()
 	stmt, err := tx.Prepare(`INSERT INTO messages
-		(id, chat_id, sender_id, text, date, outgoing, status)
-		VALUES(?, ?, ?, ?, ?, ?, ?)
+		(id, chat_id, sender_id, text, date, outgoing, status, kind, media_json)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(chat_id, id) DO UPDATE SET
 			sender_id = excluded.sender_id,
 			text = excluded.text,
 			date = excluded.date,
 			outgoing = excluded.outgoing,
-			status = excluded.status`)
+			status = excluded.status,
+			kind = excluded.kind,
+			media_json = excluded.media_json`)
 	if err != nil {
 		return logError(actionSaveMessages, "准备保存消息语句失败", err)
 	}
 	defer stmt.Close()
 	for _, message := range input {
+		mediaJSON := ""
+		if message.Media != nil {
+			data, marshalErr := json.Marshal(message.Media)
+			if marshalErr != nil {
+				return logError(actionSaveMessages, "序列化媒体元数据失败", marshalErr,
+					"chat_id", message.ChatID, "message_id", message.ID)
+			}
+			mediaJSON = string(data)
+		}
 		if _, err := stmt.Exec(message.ID, message.ChatID, message.SenderID, message.Text,
-			message.Date, boolInt(message.Outgoing), string(message.Status)); err != nil {
+			message.Date, boolInt(message.Outgoing), string(message.Status),
+			string(message.Kind), mediaJSON); err != nil {
 			return logError(actionSaveMessages, "写入消息失败", err, "chat_id", message.ChatID, "message_id", message.ID)
 		}
 	}

@@ -95,7 +95,7 @@ func TestMediaBlockKinds(t *testing.T) {
 			lines: 3},
 		{name: "other", kind: view.KindOther,
 			md:   &view.MessageMedia{},
-			want: []string{"[不支持的消息类型]"}, lines: 1},
+			want: []string{"[附件]"}, lines: 1},
 	}
 	for _, c := range cases {
 		lines, w := mediaBlock(c.kind, c.md, 40)
@@ -180,7 +180,7 @@ func TestMessageBlockMediaKinds(t *testing.T) {
 		3: {"[▶ 视频 0:42 · 640×360]"},
 		4: {"[📄 白帆-需求评审-v3.docx 1.2 MB]", "✓"},
 		5: {"┃ 发布说明", "┃ example.com"},
-		6: {"[不支持的消息类型]", "…"},
+		6: {"[附件]", "…"},
 	}
 	for _, msg := range mediaFixtureRows() {
 		lines := m.messageBlock(msg, 100)

@@ -66,6 +66,8 @@ type App struct {
 	lastMessages map[int64]domain.Message
 	history      map[int64][]domain.Message
 	hasMore      map[int64]bool
+	hasMoreNewer map[int64]bool
+	avatars      map[int64]string // 会话 / 用户 ID -> 本地头像文件路径
 	pending      map[int64][]domain.Message
 	search       string
 	filter       view.ChatFilter
@@ -110,6 +112,8 @@ func New(deps Deps) (*App, error) {
 		lastMessages: make(map[int64]domain.Message),
 		history:      make(map[int64][]domain.Message),
 		hasMore:      make(map[int64]bool),
+		hasMoreNewer: make(map[int64]bool),
+		avatars:      make(map[int64]string),
 		pending:      make(map[int64][]domain.Message),
 	}
 	sessionPath := filepath.Join(deps.DataDir, "telegram.session")

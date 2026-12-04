@@ -37,8 +37,13 @@ type Client interface {
 	Auth() AuthFlow
 	Start(ctx context.Context) error
 	Dialogs(ctx context.Context) ([]domain.Chat, error)
+	// Self 返回当前登录账号的公开资料（昵称、用户名、手机号）。
+	Self(ctx context.Context) (domain.User, error)
+	// Avatar 下载指定会话 / 用户的头像原始字节；没有头像时返回空切片。
+	Avatar(ctx context.Context, chatID int64) ([]byte, error)
 	History(ctx context.Context, chatID int64, limit int) ([]domain.Message, error)
 	HistoryBefore(ctx context.Context, chatID int64, before int64, limit int) ([]domain.Message, error)
+	HistoryAfter(ctx context.Context, chatID int64, afterID int64, limit int) ([]domain.Message, error)
 	SendText(ctx context.Context, chatID int64, text string) (domain.Message, error)
 	OnUpdate(func(domain.Message))
 	Close() error
@@ -101,6 +106,7 @@ func New(opts Options) (Client, error) {
 		updates:     updates,
 		sessionPath: sessionPath,
 		peers:       make(map[int64]tg.InputPeerClass),
+		photos:      make(map[int64]int64),
 	}
 	updates.bind(c)
 	return c, nil
@@ -114,6 +120,7 @@ type client struct {
 
 	mu      sync.RWMutex
 	peers   map[int64]tg.InputPeerClass
+	photos  map[int64]int64 // 会话 / 用户 ID -> 头像 photo ID
 	started bool
 }
 

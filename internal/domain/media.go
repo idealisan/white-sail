@@ -5,13 +5,23 @@ package domain
 type MessageKind string
 
 const (
-	MessageKindText  MessageKind = "text"  // 纯文本（Media 为 nil）
-	MessageKindPhoto MessageKind = "photo" // 图片
-	MessageKindAudio MessageKind = "audio" // 语音 / 音频文件
-	MessageKindVideo MessageKind = "video" // 视频
-	MessageKindFile  MessageKind = "file"  // 普通文件
-	MessageKindLink  MessageKind = "link"  // 网页链接预览（webpage）
-	MessageKindOther MessageKind = "other" // 其他媒体（贴纸、地理位置等）
+	MessageKindText      MessageKind = "text"       // 纯文本（Media 为 nil）
+	MessageKindPhoto     MessageKind = "photo"      // 图片
+	MessageKindAudio     MessageKind = "audio"      // 音频文件
+	MessageKindVoice     MessageKind = "voice"      // 语音消息
+	MessageKindVideo     MessageKind = "video"      // 视频
+	MessageKindVideoNote MessageKind = "video_note" // 圆形视频消息
+	MessageKindFile      MessageKind = "file"       // 普通文件
+	MessageKindLink      MessageKind = "link"       // 网页链接预览（webpage）
+	MessageKindSticker   MessageKind = "sticker"    // 贴纸
+	MessageKindGIF       MessageKind = "gif"        // 动图
+	MessageKindLocation  MessageKind = "location"   // 位置 / 地点
+	MessageKindContact   MessageKind = "contact"    // 联系人名片
+	MessageKindPoll      MessageKind = "poll"       // 投票
+	MessageKindDice      MessageKind = "dice"       // 骰子 / 表情互动
+	MessageKindGame      MessageKind = "game"       // 小游戏
+	MessageKindStory     MessageKind = "story"      // 故事
+	MessageKindOther     MessageKind = "other"      // 其他媒体
 )
 
 // MessageMedia 是富媒体消息的展示元数据（018-B）。

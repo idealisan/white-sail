@@ -27,6 +27,9 @@ type User struct {
 	LastName    string
 	Username    string
 	DisplayName string
+	// Phone 是当前登录账号的完整手机号，仅用于设置页本机展示与脱敏回显，
+	// 禁止写入日志。
+	Phone string
 }
 
 // Chat 会话元数据，SortKey 用于按最近活动排序。

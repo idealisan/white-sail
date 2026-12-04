@@ -21,10 +21,22 @@ func mediaFromTG(media tg.MessageMediaClass) (domain.MessageKind, *domain.Messag
 		return documentMedia(m)
 	case *tg.MessageMediaWebPage:
 		return domain.MessageKindLink, webPageMedia(m.Webpage)
+	case *tg.MessageMediaGeo, *tg.MessageMediaGeoLive, *tg.MessageMediaVenue:
+		return domain.MessageKindLocation, &domain.MessageMedia{}
+	case *tg.MessageMediaContact:
+		return domain.MessageKindContact, &domain.MessageMedia{}
+	case *tg.MessageMediaPoll:
+		return domain.MessageKindPoll, &domain.MessageMedia{}
+	case *tg.MessageMediaDice:
+		return domain.MessageKindDice, &domain.MessageMedia{}
+	case *tg.MessageMediaGame:
+		return domain.MessageKindGame, &domain.MessageMedia{}
+	case *tg.MessageMediaStory:
+		return domain.MessageKindStory, &domain.MessageMedia{}
 	default:
-		// Contact / GeoPoint / GeoLive / Venue / Game / Invoice / Poll / Dice /
-		// Story 等其余媒体统一归为 other，由渲染层用占位文案兜底。
-		return domain.MessageKindOther, nil
+		// Invoice 等其余媒体统一归为 other，由渲染层用占位文案兜底。
+		// 返回非 nil 元数据，保证消息列表按富媒体卡片渲染而不是空白文本气泡。
+		return domain.MessageKindOther, &domain.MessageMedia{}
 	}
 }
 
@@ -58,8 +70,9 @@ func photoMedia(photo tg.PhotoClass) *domain.MessageMedia {
 	return media
 }
 
-// documentMedia 按 Document.Attributes 判定 audio / video / file，贴纸归为 other（018-B）。
-// MimeType、SizeBytes 取自 Document；FileName 取自 DocumentAttributeFilename。
+// documentMedia 按 Document.Attributes 判定 voice / audio / video / video_note /
+// sticker / gif / file（018-B）。MimeType、SizeBytes 取自 Document；
+// FileName 取自 DocumentAttributeFilename。
 func documentMedia(m *tg.MessageMediaDocument) (domain.MessageKind, *domain.MessageMedia) {
 	media := &domain.MessageMedia{}
 	doc, ok := m.Document.(*tg.Document)
@@ -74,12 +87,25 @@ func documentMedia(m *tg.MessageMediaDocument) (domain.MessageKind, *domain.Mess
 		switch a := attr.(type) {
 		case *tg.DocumentAttributeSticker:
 			// 贴纸（新版 TL 层 imageSticker 已并入 sticker 属性）
-			return domain.MessageKindOther, media
+			kind = domain.MessageKindSticker
+		case *tg.DocumentAttributeAnimated:
+			// 动图 / GIF；若同时是贴纸，保留贴纸类型（上面的分支已设置）。
+			if kind == domain.MessageKindFile {
+				kind = domain.MessageKindGIF
+			}
 		case *tg.DocumentAttributeAudio:
-			kind = domain.MessageKindAudio
+			if a.Voice {
+				kind = domain.MessageKindVoice
+			} else {
+				kind = domain.MessageKindAudio
+			}
 			media.DurationSec = a.Duration
 		case *tg.DocumentAttributeVideo:
-			kind = domain.MessageKindVideo
+			if a.RoundMessage {
+				kind = domain.MessageKindVideoNote
+			} else {
+				kind = domain.MessageKindVideo
+			}
 			media.DurationSec = int(a.Duration)
 			media.Width = a.W
 			media.Height = a.H
@@ -87,9 +113,9 @@ func documentMedia(m *tg.MessageMediaDocument) (domain.MessageKind, *domain.Mess
 			media.FileName = a.FileName
 		}
 	}
-	// 媒体级 Voice 标志（无 audio 属性时）也算 audio。
+	// 媒体级 Voice 标志（无 audio 属性时）也算语音。
 	if kind == domain.MessageKindFile && m.Voice {
-		kind = domain.MessageKindAudio
+		kind = domain.MessageKindVoice
 	}
 	return kind, media
 }

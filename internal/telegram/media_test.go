@@ -96,8 +96,8 @@ func TestMessageFromTGAudioVoice(t *testing.T) {
 		},
 	})
 	got, _ := messageFromTG(msg)
-	if got.Kind != domain.MessageKindAudio {
-		t.Fatalf("voice 应为 audio: %q", got.Kind)
+	if got.Kind != domain.MessageKindVoice {
+		t.Fatalf("voice 应为 voice: %q", got.Kind)
 	}
 	if got.Media.DurationSec != 7 || got.Media.MimeType != "audio/ogg" || got.Media.SizeBytes != 12345 {
 		t.Fatalf("audio 元数据错误: %+v", got.Media)
@@ -132,8 +132,8 @@ func TestMessageFromTGMediaLevelVoiceFlag(t *testing.T) {
 		Document: &tg.Document{ID: 4, MimeType: "audio/ogg", Size: 10, Attributes: []tg.DocumentAttributeClass{&tg.DocumentAttributeFilename{FileName: "v.ogg"}}},
 	})
 	got, _ := messageFromTG(msg)
-	if got.Kind != domain.MessageKindAudio {
-		t.Fatalf("媒体级 Voice 应为 audio: %q", got.Kind)
+	if got.Kind != domain.MessageKindVoice {
+		t.Fatalf("媒体级 Voice 应为 voice: %q", got.Kind)
 	}
 	if got.Media.FileName != "v.ogg" {
 		t.Fatalf("FileName 应保留: %+v", got.Media)
@@ -208,8 +208,8 @@ func TestMessageFromTGSticker(t *testing.T) {
 		},
 	})
 	got, _ := messageFromTG(msg)
-	if got.Kind != domain.MessageKindOther {
-		t.Fatalf("贴纸应为 other: %q", got.Kind)
+	if got.Kind != domain.MessageKindSticker {
+		t.Fatalf("贴纸应为 sticker: %q", got.Kind)
 	}
 	if got.Media == nil || got.Media.MimeType != "image/webp" {
 		t.Fatalf("贴纸仍应带 document 元数据: %+v", got.Media)
@@ -262,19 +262,26 @@ func TestMessageFromTGWebPageEmpty(t *testing.T) {
 }
 
 func TestMessageFromTGOtherMedia(t *testing.T) {
-	cases := []tg.MessageMediaClass{
-		&tg.MessageMediaContact{PhoneNumber: "+861234567890", FirstName: "合成"},
-		&tg.MessageMediaGeo{Geo: &tg.GeoPoint{Long: 116.4, Lat: 39.9}},
-		&tg.MessageMediaDice{Value: 6},
-		&tg.MessageMediaUnsupported{},
+	cases := []struct {
+		media tg.MessageMediaClass
+		want  domain.MessageKind
+	}{
+		{&tg.MessageMediaContact{PhoneNumber: "+861234567890", FirstName: "合成"}, domain.MessageKindContact},
+		{&tg.MessageMediaGeo{Geo: &tg.GeoPoint{Long: 116.4, Lat: 39.9}}, domain.MessageKindLocation},
+		{&tg.MessageMediaDice{Value: 6}, domain.MessageKindDice},
+		{&tg.MessageMediaUnsupported{}, domain.MessageKindOther},
 	}
-	for _, media := range cases {
-		got, ok := messageFromTG(baseTGMessage(media))
+	for _, tc := range cases {
+		got, ok := messageFromTG(baseTGMessage(tc.media))
 		if !ok {
-			t.Fatalf("%T 应展示", media)
+			t.Fatalf("%T 应展示", tc.media)
 		}
-		if got.Kind != domain.MessageKindOther || got.Media != nil {
-			t.Fatalf("%T 应为 other 且无媒体元数据: kind=%q media=%v", media, got.Kind, got.Media)
+		if got.Kind != tc.want {
+			t.Fatalf("%T kind=%q, want %q", tc.media, got.Kind, tc.want)
+		}
+		// 富媒体消息统一带非 nil 元数据，保证列表按媒体卡片渲染。
+		if got.Media == nil {
+			t.Fatalf("%T 应带非 nil 媒体元数据", tc.media)
 		}
 	}
 }
