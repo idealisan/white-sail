@@ -48,7 +48,7 @@
 
 <table>
   <tr><th style="width:18%">文档编号</th><td>015</td></tr>
-  <tr><th>状态</th><td><span class="badge">设计草案</span>，待确认</td></tr>
+  <tr><th>状态</th><td><span class="badge">设计已确认</span>（2026-12-04，第 8 节全部按草案确认）</td></tr>
   <tr><th>日期</th><td>2026-12-04</td></tr>
   <tr><th>相关</th><td>001 产品设计、013 自适应布局（窄屏栈式覆盖）、<code>internal/ui/proxy.go</code>、<code>internal/ui/settings.go</code> 的 <code>settingsProxy</code>、<code>internal/view/view.go</code> 的代理回调</td></tr>
 </table>
@@ -92,7 +92,8 @@
 
 <h3>3.3 列表视图布局</h3>
 <ul>
-  <li>第一行：<code>ui.Switch</code>「启用代理」+ 右侧说明文字「所有 Telegram 流量将经过所选代理」（12 DIP，<code>TextMuted</code>）。</li>
+  <li>第一行：<strong>拨动开关</strong>（<code>ui.Switch</code>，「启用代理」是开/关，不是单选）+ 右侧说明文字「所有 Telegram 流量将经过所选代理」（12 DIP，<code>TextMuted</code>）。</li>
+  <li>为什么代理行用 radio 而不是 checkbox：同一时刻只能启用<strong>一个</strong>代理，radio 的语义正是「多选一、互斥」，checkbox 会让人误以为可以同时启用多个；开关（Switch）表达的是「开或关」，只适合总开关，不适合从多个代理里选一个。</li>
   <li>代理行（高 56 DIP，Radius 8，整行可点 = 选中）：
     <ul>
       <li>左侧 20×20 圆形单选标记：未选中为空心圆（1.5 DIP <code>Border</code> 描边），选中为 <code>Accent</code> 圆环 + 中心实心点（用 SVG 或两次绘制，不用字符）。</li>
@@ -126,11 +127,11 @@
 <svg class="wire" viewBox="0 0 1160 420" role="img" aria-label="代理设置第三列：列表视图与编辑视图">
   <rect class="box" x="8" y="8" width="560" height="404" rx="10"/>
   <text class="svg-t" x="32" y="42" font-size="16" font-weight="600">网络代理</text>
-  <!-- 总开关行 -->
+  <!-- 总开关行（拨动开关，非单选） -->
   <rect class="soft" x="24" y="60" width="528" height="48" rx="8"/>
-  <circle cx="44" cy="84" r="10" class="accent-solid"/>
-  <circle cx="44" cy="84" r="4" class="svg-tw"/>
-  <text class="svg-t" x="64" y="89" font-size="13">启用代理</text>
+  <rect x="32" y="74" width="36" height="20" rx="10" class="accent-solid"/>
+  <circle cx="58" cy="84" r="8" class="svg-tw"/>
+  <text class="svg-t" x="80" y="89" font-size="13">启用代理</text>
   <text class="svg-m" x="552" y="89" font-size="11" text-anchor="end">流量将经过所选代理</text>
   <!-- 代理行 1（选中） -->
   <rect x="24" y="120" width="528" height="56" rx="8" fill="#eef4fd"/>
@@ -219,19 +220,20 @@
   </tbody>
 </table>
 
-<h2>8. 待确认</h2>
+<h2>8. 已确认决策（2026-12-04）</h2>
 <table>
-  <thead><tr><th style="width:34%">问题</th><th>草案选择</th></tr></thead>
+  <thead><tr><th style="width:34%">问题</th><th>已确认</th></tr></thead>
   <tbody>
-    <tr><td>8.1 登录前是否也并入设置页？</td><td>草案：不并入（登录前没有主窗口三列），保留独立面板但共用控件并自适应宽度。</td></tr>
-    <tr><td>8.2 「测试连接」按钮</td><td>草案：本期加入，需要新增 <code>OnTestProxy(addr, port, user, pass)</code> 回调与结果展示状态；若工作量大可放二期，届时 AC-48 前先去掉该按钮。</td></tr>
-    <tr><td>8.3 选中行是否保留 Accent 竖条？</td><td>草案：保留 3 DIP 竖条 + 淡色底，比整行 Accent 更克制。</td></tr>
-    <tr><td>8.4 删除确认方式</td><td>草案：按钮变「确认删除？」二次点击（3 秒窗口），不弹模态。</td></tr>
-    <tr><td>8.5 类型徽标放行内还是独立一行？</td><td>草案：放在地址下方的小胶囊（图 1），信息密度更高。</td></tr>
+    <tr><td>8.1 登录前是否也并入设置页？</td><td>不并入（登录前没有主窗口三列），保留独立面板但共用控件并自适应宽度。</td></tr>
+    <tr><td>8.2 「测试连接」按钮</td><td>本期加入，新增 <code>OnTestProxy(addr, port, user, pass)</code> 回调与结果展示状态。</td></tr>
+    <tr><td>8.3 选中行是否保留 Accent 竖条？</td><td>保留 3 DIP 竖条 + 淡色底，不整行 Accent 填充。</td></tr>
+    <tr><td>8.4 删除确认方式</td><td>按钮变「确认删除？」二次点击（3 秒窗口），不弹模态。</td></tr>
+    <tr><td>8.5 类型徽标位置</td><td>放在地址下方的小胶囊（图 1）。</td></tr>
+    <tr><td>8.6 开关 vs 单选的分工</td><td>「启用代理」用 <code>ui.Switch</code>（开/关）；代理行用圆形 radio（多选一、互斥），不用 checkbox。</td></tr>
   </tbody>
 </table>
 
-<footer>White Sail · 015 网络代理 UI 重新设计 · 2026-12-04 · 设计草案，待确认</footer>
+<footer>White Sail · 015 网络代理 UI 重新设计 · 2026-12-04 · 设计已确认</footer>
 </div>
 </body>
 </html>
