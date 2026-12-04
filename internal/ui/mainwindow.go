@@ -40,11 +40,13 @@ func (a *App) sidePane(c *ui.Context) {
 	}
 }
 
-// navBar 是左侧固定宽度导航栏。
+// navBar 是左侧固定宽度导航栏：全宽分格（014），顶部是当前用户头像格，
+// 下面依次是会话 / 联系人 / 设置；列底部不再显示在线状态。
 func (a *App) navBar(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Width(72).FillHeight().Background(t.Surface).
-		BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Padding(10, 6).Gap(6).Children(func() {
+		BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
+		a.navAvatar(c)
 		navItem(c, "会话", a.state.Screen == ScreenMain, func() {
 			logAction("navigate", "screen", ScreenMain)
 			a.handler.OnNavigate(ScreenMain)
@@ -57,30 +59,62 @@ func (a *App) navBar(c *ui.Context) {
 			logAction("navigate", "screen", ScreenSettings)
 			a.handler.OnNavigate(ScreenSettings)
 		})
-
-		ui.Spacer(c).Grow(1)
-		ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(6, 4, 0, 4).Children(func() {
-			dot := t.TextMuted
-			label := "离线"
-			switch a.state.Connection {
-			case ConnectionConnecting:
-				dot, label = t.Warning, "连接中"
-			case ConnectionOnline:
-				dot, label = t.Success, "在线"
-			case ConnectionOffline:
-				dot, label = t.Danger, "离线"
-			}
-			ui.Box(c).Size(9, 9).Radius(5).Background(dot)
-			ui.Text(c, label).FontSize(12).TextColor(dot)
-		})
 	})
 }
 
+// navAvatar 渲染第一列顶部的当前用户头像格：72×72 的正方形格内放
+// 40×40 圆形首字头像，点击进入「设置 → 账号」（AC-42）。
+func (a *App) navAvatar(c *ui.Context) {
+	t := c.Theme()
+	cell := ui.Box(c).Width(72).Height(72).Cursor(ui.CursorPointer).
+		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).
+		AlignItems(ui.Center).Justify(ui.Center).
+		Label("账户").Tooltip("账户设置")
+	if cell.Hovered() {
+		cell.Background(t.SurfaceHover)
+	}
+	avatar := ui.Box(c).Size(40, 40).Radius(20).
+		Background(colorFromRGB(a.state.Account.AvatarColor)).
+		AlignItems(ui.Center).Justify(ui.Center)
+	avatar.Children(func() {
+		ui.Text(c, accountInitial(a.state.Account)).FontSize(16).FontWeight(600).TextColor(white)
+	})
+	if cell.Clicked() {
+		logAction("nav_avatar", "screen", ScreenSettings, "section", SettingsAccount)
+		a.handler.OnNavigate(ScreenSettings)
+		a.handler.OnSettingsSection(SettingsAccount)
+	}
+}
+
+// accountInitial 取账户头像的首字：优先用户名首字符，其次脱敏手机号末位，最后「我」。
+func accountInitial(ac Account) string {
+	if s := strings.TrimSpace(ac.Username); s != "" {
+		for _, r := range s {
+			return string(r)
+		}
+	}
+	if s := strings.TrimSpace(ac.Phone); s != "" {
+		for i := len(s) - 1; i >= 0; i-- {
+			if s[i] >= '0' && s[i] <= '9' {
+				return string(s[i])
+			}
+		}
+	}
+	return "我"
+}
+
+// navItem 是全宽分格导航项：占满 72 DIP 列宽、高 56、无圆角，底边 1 DIP 分隔线（AC-41）。
 func navItem(c *ui.Context, label string, active bool, onClick func()) {
 	t := c.Theme()
-	box := ui.Box(c).Padding(10, 8).Radius(8).Cursor(ui.CursorPointer)
+	box := ui.Box(c).Width(72).Height(56).Radius(0).Cursor(ui.CursorPointer).
+		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).
+		AlignItems(ui.Center).Justify(ui.Center).Label(label)
 	if active {
 		box.Background(t.Accent)
+	} else if box.Pressed() {
+		box.Background(t.SurfacePressed)
+	} else if box.Hovered() {
+		box.Background(t.SurfaceHover)
 	}
 	box.Children(func() {
 		textColor := t.Text

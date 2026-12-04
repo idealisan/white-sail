@@ -101,6 +101,8 @@ const (
 type Account struct {
 	Phone    string // 已脱敏，如 +86 **** **** 1234
 	Username string
+	// AvatarColor 是导航栏头像的底色（0xRRGGBB），由 app 层按手机号哈希计算（014）。
+	AvatarColor uint32
 }
 
 // ChatRow 是会话列表的一行。
