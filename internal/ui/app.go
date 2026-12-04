@@ -28,7 +28,7 @@ type drafts struct {
 
 	// 代理输入草稿：密码只在这里，绝不写入 State 或日志。
 	proxyEnabled                               bool
-	proxyTypeIndex                             int // 0 = socks5, 1 = http
+	proxyType                                  string // socks5 | http（radio 单选）
 	proxyAddr, proxyPort, proxyUser, proxyPass string
 	proxyEditingKey                            string    // 避免每次 SetState 覆盖正在输入的内容
 	proxyDeleteArmedAt                         time.Time // 删除按钮二次确认窗口起点（015 8.4）
@@ -103,14 +103,22 @@ func (a *App) syncProxyDraft(s State) {
 		return
 	}
 	a.d.proxyEditingKey = editingKey
-	a.d.proxyTypeIndex = 0
-	if s.ProxyEditing.Type == "http" {
-		a.d.proxyTypeIndex = 1
+	a.d.proxyType = s.ProxyEditing.Type
+	if a.d.proxyType != "http" {
+		a.d.proxyType = "socks5"
 	}
 	a.d.proxyAddr = s.ProxyEditing.Addr
 	a.d.proxyPort = s.ProxyEditing.Port
 	a.d.proxyUser = s.ProxyEditing.User
 	a.d.proxyPass = ""
+}
+
+// proxyTypeOrDefault 返回草稿中的代理类型，空时回落 socks5。
+func (d *drafts) proxyTypeOrDefault() string {
+	if d.proxyType == "http" {
+		return "http"
+	}
+	return "socks5"
 }
 
 // SetState 用新快照替换当前状态并请求重绘。可从任意 goroutine 调用。

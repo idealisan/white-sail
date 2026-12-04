@@ -55,7 +55,7 @@
 
 <h2>1. 现状问题</h2>
 <ol>
-  <li><strong>两套代理 UI 并存且重复</strong>：登录页 / 凭据页右下角的「Proxy」按钮打开全屏居中模态面板（<code>proxyPanel</code>，固定宽 520、高 420/520）；登录后「设置 → 网络代理」又是另一套内联内容（<code>settingsProxy</code>），行宽 360。两处逻辑重复、宽度不一致、维护成本高。</li>
+  <li><strong>两套代理 UI 并存且重复</strong>：登录页 / 凭据页右下角的「代理」按钮（原为英文「Proxy」+ 字母圈图标，2026-12-04 已改为地球 SVG）打开全屏居中模态面板（<code>proxyPanel</code>，固定宽 520、高 420/520）；登录后「设置 → 网络代理」又是另一套内联内容（<code>settingsProxy</code>），行宽 360。两处逻辑重复、宽度不一致、维护成本高。</li>
   <li><strong>单选标记是文本</strong>：代理行用 <code>( )</code> / <code>(x)</code> 字符充当单选框，选中时整行填满 <code>Accent</code> 大色块，观感生硬。</li>
   <li><strong>点击语义混杂</strong>：点代理行同时触发 <code>OnProxySelected</code> 和 <code>OnEditProxy</code>，用户分不清「选中」和「编辑」。</li>
   <li><strong>编辑表单简陋</strong>：固定面板高度（420/520），字段纵向堆叠加大 <code>Margin</code>；没有地址/端口校验提示；没有「测试连接」；「删除」混在底部按钮行里，容易误点。</li>
@@ -67,7 +67,7 @@
   <li>一套代理 UI：登录前面板与设置页共用同一组子控件（列表视图 / 编辑表单），只改变容器。</li>
   <li>列表行是「真单选」：左侧圆形单选标记（SVG 绘制，选中为实心圆点），右侧独立「编辑」按钮；点行身 = 选中，点按钮 = 编辑。</li>
   <li>编辑在设置页第三列内切换视图（列表 ↔ 编辑），不弹第二层模态；登录前保持独立面板，但改为自适应宽度 + 内容可滚动。</li>
-  <li>表单有即时校验（地址非空、端口为 1–65535 数字），保存按钮在校验未通过时禁用；删除按钮放编辑视图顶部右侧，危险色，并二次确认。</li>
+  <li>表单有即时校验（地址非空、端口为 1–65535 数字），保存按钮在校验未通过时禁用；删除按钮放底部按钮行「取消」左侧，危险色，并二次确认。</li>
   <li>与 013 自适应布局兼容：设置页在窄屏本身就是栈式覆盖页，代理编辑视图在同一页内切换即可。</li>
 </ul>
 
@@ -76,7 +76,7 @@
 <h3>3.1 入口统一</h3>
 <ul>
   <li>登录后：只保留「设置 → 网络代理」。删除设置页里的重复实现，改为渲染共享的 <code>proxySection(c)</code>（见 3.2）。</li>
-  <li>登录前（登录页 / 凭据页）：保留「Proxy」按钮，打开的仍是独立面板，但面板改为：宽度 <code>min(520, 窗口宽 - 32)</code>、高度自适应（最大窗口高 - 64）、内容区 <code>ui.Scroll</code> 可滚动，不再写死 420/520。面板内部同样渲染 <code>proxySection(c)</code>。</li>
+  <li>登录前（登录页 / 凭据页）：保留「代理」按钮（地球图标 + 中文文案，8.11），打开的仍是独立面板，但面板改为：宽度 <code>min(520, 窗口宽 - 32)</code>、高度自适应（最大窗口高 - 64）、内容区 <code>ui.Scroll</code> 可滚动，不再写死 420/520。面板内部同样渲染 <code>proxySection(c)</code>。</li>
   <li>这样两处入口看到的是完全一致的控件与交互。</li>
 </ul>
 
@@ -86,7 +86,7 @@
   <thead><tr><th style="width:20%">视图</th><th>内容</th></tr></thead>
   <tbody>
     <tr><td>列表视图（<code>ProxyEditing == nil</code>）</td><td>总开关行 + 代理列表 + 空状态 + 「添加代理」主按钮。</td></tr>
-    <tr><td>编辑视图（<code>ProxyEditing != nil</code>）</td><td>顶部返回箭头 + 标题（新增代理 / 编辑代理）+ 表单 + 底部按钮行（取消 / 保存）；删除按钮在标题行右侧。</td></tr>
+    <tr><td>编辑视图（<code>ProxyEditing != nil</code>）</td><td>顶部返回箭头 + 标题（新增代理 / 编辑代理）+ 表单 + 底部按钮行（测试连接 … 删除 / 取消 / 保存）。</td></tr>
   </tbody>
 </table>
 
@@ -108,10 +108,10 @@
 
 <h3>3.4 编辑视图布局</h3>
 <ul>
-  <li>顶部行：返回箭头（复用 013 的 <code>stackBackButton</code> 样式，触发 <code>OnProxyCancelEdit</code>）+ 标题「新增代理」/「编辑代理」；右侧「删除」（危险色文字按钮，仅 <code>!IsNew</code> 时显示，点击先弹确认）。</li>
+  <li>顶部行：返回箭头（复用 013 的 <code>stackBackButton</code> 样式，触发 <code>OnProxyCancelEdit</code>）+ 标题「新增代理」/「编辑代理」，标题行不再放其他按钮。</li>
   <li>表单（标签在上、输入框在下，间距 6/12）：
     <ul>
-      <li>「类型」：<code>ui.Segmented</code> SOCKS5 / HTTP，宽 200。</li>
+      <li>「类型」：<code>ui.Radio</code> 单选 SOCKS5 / HTTP（2026-12-04 用户要求用 radio，不用 Segmented）。</li>
       <li>「地址」+「端口」同一行：地址输入框 <code>Grow(1)</code>，端口固定宽 90，占位「10808」。</li>
       <li>「用户名」「密码」<strong>各占一行、整宽</strong>（不同一行排版，2026-12-04 用户反馈同一行效果不好）；密码 <code>Password()</code>，密码只在视图草稿里。</li>
       <li>校验错误显示在对应字段正下方，12 DIP <code>Danger</code> 色：地址为空 → 「请输入代理地址」；端口不是 1–65535 的整数 → 「端口应为 1–65535 的数字」。</li>
@@ -169,12 +169,12 @@
   <rect class="box" x="592" y="8" width="560" height="404" rx="10"/>
   <text class="svg-blue" x="616" y="42" font-size="16">‹</text>
   <text class="svg-t" x="636" y="42" font-size="16" font-weight="600">编辑代理</text>
-  <text class="svg-danger" x="1128" y="42" font-size="12" text-anchor="end">删除</text>
   <text class="svg-m" x="616" y="76" font-size="12">类型</text>
-  <rect x="616" y="84" width="96" height="28" rx="6" class="accent"/>
-  <text class="svg-blue" x="664" y="103" font-size="12" text-anchor="middle">SOCKS5</text>
-  <rect x="716" y="84" width="96" height="28" rx="6" fill="none" stroke="#c8d1da"/>
-  <text class="svg-m" x="764" y="103" font-size="12" text-anchor="middle">HTTP</text>
+  <circle cx="640" cy="98" r="8" fill="none" stroke="#2563eb" stroke-width="2"/>
+  <circle cx="640" cy="98" r="3.5" class="accent-solid"/>
+  <text class="svg-t" x="656" y="103" font-size="12">SOCKS5</text>
+  <circle cx="726" cy="98" r="8" fill="none" stroke="#c8d1da"/>
+  <text class="svg-m" x="742" y="103" font-size="12">HTTP</text>
   <text class="svg-m" x="616" y="140" font-size="12">地址</text>
   <text class="svg-m" x="900" y="140" font-size="12">端口</text>
   <rect x="616" y="148" width="264" height="32" rx="6" fill="none" stroke="#c8d1da"/>
@@ -188,12 +188,13 @@
   <rect x="616" y="268" width="366" height="32" rx="6" fill="none" stroke="#c8d1da"/>
   <text class="svg-m" x="626" y="288" font-size="12">••••</text>
   <text class="svg-danger" x="892" y="196" font-size="11">端口应为 1–65535</text>
-  <rect x="616" y="368" width="96" height="32" rx="8" fill="none" stroke="#c8d1da"/>
-  <text class="svg-t" x="664" y="389" font-size="12" text-anchor="middle">取消</text>
+  <rect x="616" y="368" width="100" height="32" rx="8" fill="none" stroke="#c8d1da"/>
+  <text class="svg-t" x="666" y="389" font-size="12" text-anchor="middle">测试连接</text>
+  <text class="svg-danger" x="928" y="389" font-size="12" text-anchor="end">删除</text>
+  <rect x="940" y="368" width="80" height="32" rx="8" fill="none" stroke="#c8d1da"/>
+  <text class="svg-t" x="980" y="389" font-size="12" text-anchor="middle">取消</text>
   <rect x="1032" y="368" width="96" height="32" rx="8" class="accent-solid"/>
   <text class="svg-tw" x="1080" y="389" font-size="12" text-anchor="middle">保存</text>
-  <rect x="920" y="368" width="100" height="32" rx="8" fill="none" stroke="#c8d1da"/>
-  <text class="svg-m" x="970" y="389" font-size="12" text-anchor="middle">测试连接</text>
 </svg>
 <figcaption>图 1 — 左：设置页第三列的代理列表视图；右：同页切换的编辑视图（校验错误显示在字段下方，保存按钮禁用态）。</figcaption>
 </figure>
@@ -221,7 +222,7 @@
     <tr><td>AC-44</td><td>登录后只有「设置 → 网络代理」一个代理入口，内容为共享 <code>proxySection</code>；登录前面板与其渲染同一控件。</td><td>代码审查 + 两处渲染对照截图。</td></tr>
     <tr><td>AC-45</td><td>代理行左侧为圆形单选标记（非字符），点行身只触发选中；编辑按钮单独触发编辑。</td><td>UI 测试：点击行身断言只回调 <code>OnProxySelected</code>。</td></tr>
     <tr><td>AC-46</td><td>选中行样式为淡色底 + 填充 radio，不整行 Accent 填充，左侧无 Accent 竖条（2026-12-04 用户反馈去掉）。</td><td>渲染截图对照。</td></tr>
-    <tr><td>AC-47</td><td>编辑视图在同一容器内切换：返回箭头 + Esc 回列表；标题区分新增/编辑；删除按钮在标题行右侧且有二次确认。</td><td>UI 测试：<code>ProxyEditing</code> 非空时渲染表单，Esc 触发 <code>OnProxyCancelEdit</code>。</td></tr>
+    <tr><td>AC-47</td><td>编辑视图在同一容器内切换：返回箭头 + Esc 回列表；标题区分新增/编辑；删除按钮在底部按钮行「取消」左侧且有二次确认（2026-12-04 用户要求，不再放标题行）。</td><td>UI 测试：<code>ProxyEditing</code> 非空时渲染表单，Esc 触发 <code>OnProxyCancelEdit</code>；断言删除按钮 X 小于取消按钮 X 且同一行。</td></tr>
     <tr><td>AC-48</td><td>表单即时校验：地址为空、端口非 1–65535 整数时，字段下方显示错误且「保存」禁用。</td><td>UI 测试：非法端口下 <code>HasText("端口应为 1–65535")</code> 且保存按钮 Disabled。</td></tr>
     <tr><td>AC-49</td><td>地址+端口同一行（地址 Grow、端口固定 90）；用户名、密码各占一行整宽（不同一行排版）；不再纵向堆叠大 Margin。</td><td>布局测试：地址与端口 Y 坐标相同；用户名与密码 Y 坐标不同且输入框等宽。</td></tr>
     <tr><td>AC-50</td><td>登录前面板宽度 <code>min(520, W-32)</code>、内容可滚动；480 DIP 窗口下不裁剪。</td><td>480×640 渲染截图。</td></tr>
@@ -238,6 +239,9 @@
     <tr><td>8.2 「测试连接」按钮</td><td>本期加入；行为见 3.5——经所填代理测到 Telegram 服务器的连通性（10s 超时），新增 <code>OnTestProxy(type, addr, port, user, pass)</code> 回调与 <code>State.ProxyTest</code> 结果状态。</td></tr>
     <tr><td>8.3 选中行是否保留 Accent 竖条？</td><td>原草案保留；2026-12-04 用户确认去掉，见 8.8。</td></tr>
     <tr><td>8.8 选中行左侧的 Accent 竖条</td><td>去掉（2026-12-04 用户反馈「有点别扭」），选中行只保留淡色底 + 填充 radio。</td></tr>
+    <tr><td>8.9 类型选择控件</td><td>用 <code>ui.Radio</code> 单选（SOCKS5 / HTTP），不用 <code>ui.Segmented</code>（2026-12-04 用户要求）。</td></tr>
+    <tr><td>8.10 删除按钮位置</td><td>放在编辑视图底部按钮行、「取消」左边，不再放标题行右侧（2026-12-04 用户要求）。</td></tr>
+    <tr><td>8.11 登录前入口按钮</td><td>文案由「Proxy」改为「代理」，图标为地球 SVG（globe），不用字母圈（2026-12-04 用户要求）。</td></tr>
     <tr><td>8.4 删除确认方式</td><td>按钮变「确认删除？」二次点击（3 秒窗口），不弹模态。</td></tr>
     <tr><td>8.5 类型徽标位置</td><td>放在地址下方的小胶囊（图 1）。</td></tr>
     <tr><td>8.6 开关 vs 单选的分工</td><td>「启用代理」用 <code>ui.Switch</code>（开/关）；代理行用圆形 radio（多选一、互斥），不用 checkbox。</td></tr>

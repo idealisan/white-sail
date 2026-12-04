@@ -15,11 +15,11 @@ var globeSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" v
 func (a *App) proxyButton(c *ui.Context) {
 	t := c.Theme()
 	button := ui.Box(c).Padding(6, 10).Radius(8).Border(1, t.Border).
-		Cursor(ui.CursorPointer).Label("Proxy")
+		Cursor(ui.CursorPointer).Label("代理")
 	button.Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Icon(c, globeSVG).Size(16, 16).TextColor(t.TextMuted)
-			ui.Text(c, "Proxy").FontSize(12).TextColor(t.Text)
+			ui.Text(c, "代理").FontSize(12).TextColor(t.Text)
 		})
 	})
 	if button.Clicked() {
@@ -219,18 +219,27 @@ func (a *App) proxyEditForm(c *ui.Context) {
 		}
 		ui.Text(c, title).FontSize(18).FontWeight(600).TextColor(t.Text)
 		ui.Spacer(c).Grow(1)
-		if !edit.IsNew {
-			a.proxyDeleteButton(c, edit.ID)
-		}
 	})
 
 	if a.state.Error != "" {
 		ui.Text(c, a.state.Error).FontSize(13).TextColor(t.Danger)
 	}
 
-	typeSwitch := ui.Segmented(c, &a.d.proxyTypeIndex, "SOCKS5", "HTTP").Width(200).Label("代理类型")
-	if typeSwitch.Changed() {
-		logAction("proxy_type_change", "index", a.d.proxyTypeIndex)
+	// 代理类型用 radio 单选（2026-12-04 用户要求，替代 Segmented 分段控件）。
+	typeChanged := false
+	ui.RadioGroup(c, func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(16).Children(func() {
+			ui.Text(c, "类型").FontSize(12).TextColor(t.TextMuted)
+			if ui.Radio(c, &a.d.proxyType, "socks5", "SOCKS5").Changed() {
+				typeChanged = true
+			}
+			if ui.Radio(c, &a.d.proxyType, "http", "HTTP").Changed() {
+				typeChanged = true
+			}
+		})
+	})
+	if typeChanged {
+		logAction("proxy_type_change", "type", a.d.proxyType)
 	}
 
 	addrErr, portErr := proxyDraftErrs(a.d.proxyAddr, a.d.proxyPort)
@@ -271,16 +280,16 @@ func (a *App) proxyEditForm(c *ui.Context) {
 			testBtn.Disabled(true)
 		}
 		if testBtn.Clicked() {
-			proxyType := "socks5"
-			if a.d.proxyTypeIndex == 1 {
-				proxyType = "http"
-			}
 			// 密码只从草稿传递，绝不写入日志。
-			logAction("proxy_test", "proxy_type", proxyType)
-			a.handler.OnTestProxy(proxyType, a.d.proxyAddr, a.d.proxyPort, a.d.proxyUser, a.d.proxyPass)
+			logAction("proxy_test", "proxy_type", a.d.proxyTypeOrDefault())
+			a.handler.OnTestProxy(a.d.proxyTypeOrDefault(), a.d.proxyAddr, a.d.proxyPort, a.d.proxyUser, a.d.proxyPass)
 		}
 		a.proxyTestResult(c)
 		ui.Spacer(c).Grow(1)
+		// 删除按钮放在底部按钮行、取消的左边（2026-12-04 用户要求，不再放标题行）。
+		if !edit.IsNew {
+			a.proxyDeleteButton(c, edit.ID)
+		}
 		if ui.Button(c, "取消").Clicked() {
 			logAction("proxy_cancel")
 			a.handler.OnProxyCancelEdit()
@@ -294,13 +303,9 @@ func (a *App) proxyEditForm(c *ui.Context) {
 			if edit != nil {
 				proxyID = edit.ID
 			}
-			proxyType := "socks5"
-			if a.d.proxyTypeIndex == 1 {
-				proxyType = "http"
-			}
 			// 代理密码绝不写入日志。
-			logAction("proxy_save", "proxy_type", proxyType)
-			a.handler.OnSaveProxy(proxyID, proxyType, a.d.proxyAddr, a.d.proxyPort, a.d.proxyUser, a.d.proxyPass)
+			logAction("proxy_save", "proxy_type", a.d.proxyTypeOrDefault())
+			a.handler.OnSaveProxy(proxyID, a.d.proxyTypeOrDefault(), a.d.proxyAddr, a.d.proxyPort, a.d.proxyUser, a.d.proxyPass)
 		}
 	})
 }

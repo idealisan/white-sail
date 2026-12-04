@@ -255,7 +255,17 @@
 </table>
 <p>至此 014 全部决策已确认，无遗留问题。</p>
 
-<footer>White Sail · 014 第一列导航全宽分格 + 顶部头像 · 2026-12-04 · 已实现</footer>
+<h2>8. 修订记录（2026-12-04，实现后的用户反馈）</h2>
+<table>
+  <thead><tr><th style="width:34%">事项</th><th>修订</th></tr></thead>
+  <tbody>
+    <tr><td>8.1 导航项内容对齐</td><td>由水平居中改为<strong>左对齐</strong>：<code>AlignItems(Start)</code> + 左内边距 12 DIP，垂直仍居中；头像格同样左对齐。UI 测试断言导航文字 <code>x == 12</code>。</td></tr>
+    <tr><td>8.2 激活态配色</td><td>由整格实心 <code>Accent</code> 底 + <code>AccentText</code> 文字，改为<strong>浅色标记</strong>：<code>Accent.Alpha(0.14)</code> 淡色底 + <code>Accent</code> 色文字；悬停仍是 <code>SurfaceHover</code>、按下 <code>SurfacePressed</code>。</td></tr>
+    <tr><td>8.3 格间横分隔线</td><td><strong>去掉</strong>头像格与三个导航格的底边框（原 AC-41 的「1 DIP 分隔线」不再绘制），hover 时的背景色变化足以区分；第一列右侧的 1 DIP 竖边框保留。</td></tr>
+  </tbody>
+</table>
+
+<footer>White Sail · 014 第一列导航全宽分格 + 顶部头像 · 2026-12-04 · 已实现（含第 8 节修订）</footer>
 </div>
 </body>
 </html>

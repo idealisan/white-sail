@@ -20,19 +20,21 @@ func (a *App) contactsPane(c *ui.Context, width float32) {
 			}
 			return i
 		}
+		// 列表本身不留内边距、行间不留空隙（2026-12-04 用户要求）：
+		// 每个 item 是占满全宽的矩形，视觉上整列被行高切成若干格。
 		ui.List(c, &a.contactList, len(a.state.Contacts), func(i int) {
 			if i >= len(a.state.Contacts) {
 				return
 			}
 			a.contactRow(c, a.state.Contacts[i])
-		}).Grow(1).Padding(4, 8).Gap(2)
+		}).Grow(1).Padding(0).Gap(0)
 	})
 }
 
 func (a *App) contactRow(c *ui.Context, contact ContactRow) {
 	t := c.Theme()
 	selected := contact.ID == a.state.SelectedContactID
-	row := ui.Box(c).Height(60).Padding(9, 12).Radius(8).Cursor(ui.CursorPointer).
+	row := ui.Box(c).Height(60).Padding(9, 12).Radius(0).Cursor(ui.CursorPointer).
 		Label(contact.Title)
 	if selected {
 		row.Background(t.Accent)
