@@ -220,16 +220,16 @@ func fixtures() ([]chatFixture, []chatFixture) {
 		rounds := roundsList[i] // 1..30 轮
 		group := i == 2 || i == 3 || i == 6 || i == 8 || i == 10 || i == 12 || i == 16
 		chats = append(chats, chatFixture{
-			id:      int64(1000 + i),
-			title:   name,
-			initial: initials[i],
-			color:   uint32(0x3b82f6 + i*0x001a0f),
-			group:   group,
-			muted:   i == 5 || i == 12,
-			pinned:  i < 2,
-			unread:  []int{3, 0, 12, 128, 0, 0, 1, 0, 2400, 0}[i%10],
-			lastMsg: previews[i],
-			timeLbl: times[i],
+			id:       int64(1000 + i),
+			title:    name,
+			initial:  initials[i],
+			color:    uint32(0x3b82f6 + i*0x001a0f),
+			group:    group,
+			muted:    i == 5 || i == 12,
+			pinned:   i < 2,
+			unread:   []int{3, 0, 12, 128, 0, 0, 1, 0, 2400, 0}[i%10],
+			lastMsg:  previews[i],
+			timeLbl:  times[i],
 			messages: conversation(name, group, rounds, i),
 		})
 	}

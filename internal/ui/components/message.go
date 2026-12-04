@@ -110,5 +110,3 @@ func MessageList(c *ui.Context, p MessageListProps) {
 		list.TrackScroll(p.Scroll)
 	}
 }
-
-

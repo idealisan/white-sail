@@ -539,7 +539,7 @@ func TestNavFollowsScreen(t *testing.T) {
 func TestChatInfoPanel(t *testing.T) {
 	var opened, closed int
 	h := view.Callbacks{
-		OnOpenChatInfoFn: func() { opened++ },
+		OnOpenChatInfoFn:  func() { opened++ },
 		OnCloseChatInfoFn: func() { closed++ },
 	}
 	state := view.State{

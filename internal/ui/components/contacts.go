@@ -182,11 +182,9 @@ func stackBackButton(c *ui.Context, label string, onClose func()) {
 	}
 }
 
-
 func kindLabel(isGroup bool) string {
 	if isGroup {
 		return "群组"
 	}
 	return "私聊"
 }
-
