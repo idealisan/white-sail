@@ -405,14 +405,15 @@ func (a *App) messages(c *ui.Context) {
 	if a.messageScroll.MaxY > 0 {
 		a.scrolledOnce = true
 	}
-	// 停到服务端已读位置（Telegram read_inbox_max_id）：该消息即上次读到的地方，
-	// 其后的未读消息不自动显示，用户主动往下滚才看。
+	// 停到服务端已读位置（Telegram read_inbox_max_id）：已读那条对齐到视口底部，
+	// 上方是历史、下方是未读（不默认展示），与 Telegram 官方一致。
+	// 消息可能异步才到位，未找到行时保留 needRestore 等下一帧。
 	if a.needRestore {
 		if row := a.rowOfMessage(a.readAnchorID); row >= 0 {
 			a.messageList.FollowEnd = false
-			a.messageList.ScrollTo(row, ui.Start)
+			a.messageList.ScrollTo(row, ui.End)
+			a.needRestore = false
 		}
-		a.needRestore = false
 	}
 	// 加载更早消息后列表变长：若触发时视图在顶部，滚回新加载内容处，
 	// 否则新消息插在屏幕外，用户以为没加载。

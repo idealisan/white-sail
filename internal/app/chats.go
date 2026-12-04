@@ -425,7 +425,16 @@ func (a *App) OnSelectChat(id int64) {
 		if err := c.Start(a.ctx); err != nil {
 			return
 		}
-		msgs, err := c.History(a.ctx, id, pageSize)
+		readID := a.readPositionOf(id)
+		fetch := func() ([]*tg.Message, error) {
+			if readID > 0 {
+				// 有服务端已读位置：从该消息往前多取几页，返回结果末条即已读处，
+				// 其后的未读不包含在内。不依赖本地缓存，久未进入的会话也正确。
+				return c.HistoryFrom(a.ctx, id, readID, pageSize*loadHistoryPages)
+			}
+			return c.History(a.ctx, id, pageSize)
+		}
+		msgs, err := fetch()
 		if err != nil {
 			// 冷启动时 Dialogs 可能尚未完成，peer 缓存为空导致首拉失败。
 			// 主动拉一次会话列表补齐 peer，再重试一次历史。
@@ -433,7 +442,7 @@ func (a *App) OnSelectChat(id int64) {
 				"chat_id", id, "err", err)
 			if entries, dErr := c.Dialogs(a.ctx); dErr == nil {
 				_ = a.st.SaveChats(dialogEntriesToRecords(entries))
-				msgs, err = c.History(a.ctx, id, pageSize)
+				msgs, err = fetch()
 			}
 			if err != nil {
 				slog.Warn("fetch history failed, showing cache", "action", "app.fetch_history",
@@ -456,7 +465,15 @@ func (a *App) OnSelectChat(id int64) {
 		if selected != id {
 			return
 		}
-		a.loadHistory(id)
+		// 用刚取到的消息直接作为当前窗口（而不是再从缓存读最新页），
+		// 保证停在已读位置而不是最新。hasMoreNewer：已读位置之后还有未读。
+		a.mu.Lock()
+		a.history[id] = msgs
+		a.hasMore[id] = len(msgs) >= pageSize
+		a.hasMoreNewer[id] = readID > 0 && len(msgs) > 0 &&
+			int64(msgs[len(msgs)-1].ID) <= readID
+		a.mu.Unlock()
+		a.refreshMessages(id)
 	})
 }
 

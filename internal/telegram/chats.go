@@ -124,20 +124,27 @@ func chatPhotoID(photo tg.ChatPhotoClass) int64 {
 
 // History 取最新 limit 条历史消息，按时间升序（旧 → 新）返回（AC-04）。
 func (c *client) History(ctx context.Context, chatID int64, limit int) ([]*tg.Message, error) {
-	return c.history(ctx, chatID, 0, 0, limit)
+	return c.history(ctx, chatID, 0, 0, 0, limit)
 }
 
 // HistoryBefore 取指定时间之前的 limit 条历史消息（AC-04）。
 func (c *client) HistoryBefore(ctx context.Context, chatID int64, before int64, limit int) ([]*tg.Message, error) {
-	return c.history(ctx, chatID, before, 0, limit)
+	return c.history(ctx, chatID, before, 0, 0, limit)
 }
 
 // HistoryAfter 取指定消息之后（更新）的 limit 条消息（AC-04）。
 func (c *client) HistoryAfter(ctx context.Context, chatID int64, afterID int64, limit int) ([]*tg.Message, error) {
-	return c.history(ctx, chatID, 0, afterID, limit)
+	return c.history(ctx, chatID, 0, afterID, 0, limit)
 }
 
-func (c *client) history(ctx context.Context, chatID int64, before int64, afterID int64, limit int) ([]*tg.Message, error) {
+// HistoryFrom 从 offsetID 这条消息（含）开始往更早方向取 limit 条，按时间升序返回。
+// 用于从服务端已读位置读取：返回的最后一条就是 offsetID 本身，
+// 其上方是历史、下方是未读（未读不包含在结果里）。
+func (c *client) HistoryFrom(ctx context.Context, chatID int64, offsetID int64, limit int) ([]*tg.Message, error) {
+	return c.history(ctx, chatID, 0, 0, offsetID, limit)
+}
+
+func (c *client) history(ctx context.Context, chatID int64, before int64, afterID int64, offsetID int64, limit int) ([]*tg.Message, error) {
 	started := time.Now()
 	slog.Info("telegram history fetch", "chat_id", chatID, "before", before, "after_id", afterID, "limit", limit)
 	p, err := c.peer(chatID)
@@ -157,6 +164,10 @@ func (c *client) history(ctx context.Context, chatID int64, before int64, afterI
 	}
 	if afterID > 0 {
 		request.MinID = int(afterID)
+	}
+	if offsetID > 0 {
+		// OffsetID 表示「从该消息 ID 开始」（含），往更早方向取，offset 取 +1 保证包含该条本身。
+		request.OffsetID = int(offsetID) + 1
 	}
 	res, err := c.raw.API().MessagesGetHistory(ctx, request)
 	if err != nil {
