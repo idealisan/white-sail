@@ -2,8 +2,8 @@ package ui
 
 // TestRenderScreens 离线 GUI 截图回归：用 mygo 的软件渲染 Tester 把真实视图渲染成 PNG。
 // 运行方式（docs/023）：WS_SHOT_OUT=TMP/uigen/gui go test ./internal/ui -run TestRenderScreens -count=1
-// 未设置 WS_SHOT_OUT 时 skip，不影响 CI。输出 200% DPI 的 22 张 PNG（主窗口/会话信息/联系人/
-// 设置/代理/登录/凭据/窄屏 + 多样文本与长文本样例）。
+// 未设置 WS_SHOT_OUT 时 skip，不影响 CI。输出 200% DPI 的 24 张 PNG（主窗口/会话信息/联系人/
+// 设置/代理/登录/凭据/窄屏 + 多样文本、长文本与富媒体样例）。
 // 所有会话、联系人、消息均为合成数据，绝不含真实用户数据。
 
 import (
@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/idealisan/white-sail/internal/view"
 )
 
 func TestRenderScreens(t *testing.T) {
@@ -33,7 +35,9 @@ func TestRenderScreens(t *testing.T) {
 		lastMsg: "emoji 混杂 🎉", timeLbl: "10:01", messages: shotVarietyMessages()}
 	longChat := shotChat{id: 2002, title: "样例·长文本", initial: "长", color: 0xdb2777,
 		lastMsg: "1000 字长消息…", timeLbl: "10:02", messages: shotLongMessages()}
-	chats = append(chats, varietyChat, longChat)
+	mediaChat := shotChat{id: 2003, title: "样例·富媒体", initial: "媒", color: 0x7c3aed,
+		lastMsg: "🔗 链接预览", timeLbl: "10:26", messages: shotMediaMessages()}
+	chats = append(chats, varietyChat, longChat, mediaChat)
 	base := State{
 		Screen:            ScreenMain,
 		Theme:             ThemeLight,
@@ -61,6 +65,10 @@ func TestRenderScreens(t *testing.T) {
 	longText := base
 	longText.SelectedChatID = longChat.id
 	longText.Messages = longChat.messages
+
+	media := base
+	media.SelectedChatID = mediaChat.id
+	media.Messages = mediaChat.messages
 
 	login := base
 	login.Screen = ScreenLogin
@@ -139,6 +147,9 @@ func TestRenderScreens(t *testing.T) {
 		{name: "gui-20-variety-dark", st: variety, dark: true, w: 1280, h: 800},
 		{name: "gui-21-longtext-light", st: longText, w: 1280, h: 1200},
 		{name: "gui-22-longtext-dark", st: longText, dark: true, w: 1280, h: 1200},
+		// 富媒体样例：photo(带 caption) / audio / video / file / link / other 各一条（合成数据，018-B）。
+		{name: "gui-23-media-light", st: media, w: 1280, h: 900},
+		{name: "gui-24-media-dark", st: media, dark: true, w: 1280, h: 900},
 	}
 
 	for _, c := range cases {
@@ -311,6 +322,45 @@ func shotLongMessages() []MessageRow {
 			Text: cnRepeat(300), TimeLabel: "10:10", DateLabel: "今天", Status: MessageRead},
 		{ID: 9101, ChatID: 2002, SenderID: 1, SenderName: "我",
 			Text: cnRepeat(1000), TimeLabel: "10:11", Outgoing: true, Status: MessageRead},
+	}
+}
+
+// shotMediaMessages 生成富媒体样例（全部合成数据，018-B / 019 §7）：
+// photo（带 caption）、audio、video、file、link、other 各一条，incoming/outgoing 混合。
+// 缩略图尚未下载，渲染为占位卡片（灰色块 + 图标 + ThumbHint）。
+func shotMediaMessages() []MessageRow {
+	return []MessageRow{
+		{ID: 9200, ChatID: 2003, SenderID: 7, SenderName: "样例·富媒体",
+			Kind: view.KindPhoto, DateLabel: "今天", Text: "周末爬山拍的照片 🏔️ 海拔 2400 米",
+			TimeLabel: "10:20", Status: MessageRead,
+			Media: &view.MessageMedia{
+				FileName: "IMG_2041.jpg", MimeType: "image/jpeg", SizeBytes: 245760,
+				Width: 1280, Height: 960, ThumbHint: "📷 1280×960"}},
+		{ID: 9201, ChatID: 2003, SenderID: 1, SenderName: "我",
+			Kind: view.KindAudio, TimeLabel: "10:21", Outgoing: true, Status: MessageRead,
+			Media: &view.MessageMedia{
+				FileName: "语音消息.ogg", MimeType: "audio/ogg", SizeBytes: 83412, DurationSec: 42}},
+		{ID: 9202, ChatID: 2003, SenderID: 7, SenderName: "样例·富媒体",
+			Kind: view.KindVideo, Text: "徒步路线视频", TimeLabel: "10:22", Status: MessageRead,
+			Media: &view.MessageMedia{
+				FileName: "hike-clip.mp4", MimeType: "video/mp4", SizeBytes: 5767168,
+				DurationSec: 95, Width: 640, Height: 360, ThumbHint: "▶ 640×360"}},
+		{ID: 9203, ChatID: 2003, SenderID: 1, SenderName: "我",
+			Kind: view.KindFile, TimeLabel: "10:24", Outgoing: true, Status: MessageSent,
+			Media: &view.MessageMedia{
+				FileName:  "白帆需求文档-v3.docx",
+				MimeType:  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+				SizeBytes: 1258291}},
+		{ID: 9204, ChatID: 2003, SenderID: 7, SenderName: "样例·富媒体",
+			Kind: view.KindLink, TimeLabel: "10:25", Status: MessageRead,
+			Media: &view.MessageMedia{
+				URL:         "https://example.com/blog/white-sail-0.3-media",
+				Title:       "White Sail 0.3 发布：富媒体消息上线",
+				Description: "新版本支持图片、视频、音频、文件与链接预览，全部本地渲染，不上传任何服务器，欢迎体验并反馈问题。",
+				ThumbHint:   "🔗 封面图 320×180"}},
+		{ID: 9205, ChatID: 2003, SenderID: 1, SenderName: "我",
+			Kind: view.KindOther, TimeLabel: "10:26", Outgoing: true, Status: MessageSent,
+			Media: &view.MessageMedia{}},
 	}
 }
 
