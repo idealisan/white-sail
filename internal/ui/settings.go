@@ -121,7 +121,7 @@ func (a *App) settingsCredentials(c *ui.Context) {
 // settingsProxy 渲染设置 → 网络代理第三列（015 AC-44）：与登录前面板共用同一套 proxySection，
 // 保证两个入口的列表 / 编辑双视图表现完全一致。
 func (a *App) settingsProxy(c *ui.Context) {
-	components.ProxySection(c, a.proxySection)
+	components.SettingsProxySection(c, a.proxySection)
 }
 
 func (a *App) settingsAbout(c *ui.Context) {

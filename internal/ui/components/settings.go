@@ -163,7 +163,7 @@ func SettingsContent(c *ui.Context, p SettingsContentProps) {
 					APIID: p.APIID, APIHash: p.APIHash, OnEdit: p.OnEditCredentials,
 				})
 			case view.SettingsProxy:
-				ProxySection(c, p.ProxySection)
+				SettingsProxySection(c, p.ProxySection)
 			case view.SettingsAbout:
 				AboutSection(c, AboutSectionProps{Version: p.Version})
 			default:
@@ -233,10 +233,10 @@ func CredentialsSection(c *ui.Context, p CredentialsSectionProps) {
 	SettingRow(c, SettingRowProps{Label: "api_hash", Value: p.APIHash, OnEdit: onEdit("api_hash")})
 }
 
-// ProxySection 渲染「网络代理」分节：直接调用上层注入的渲染器（现 settingsProxy）。
+// SettingsProxySection 渲染「网络代理」分节：直接调用上层注入的渲染器（现 settingsProxy）。
 // 登录前面板与设置页共用同一套代理区实现（015 AC-44），这里只做包装，
-// 不改变渲染器的调用方式。
-func ProxySection(c *ui.Context, render func(c *ui.Context)) {
+// 不改变渲染器的调用方式。（命名避开 proxy.go 的 ProxySection 组件）
+func SettingsProxySection(c *ui.Context, render func(c *ui.Context)) {
 	if render != nil {
 		render(c)
 	}

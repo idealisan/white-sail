@@ -280,20 +280,20 @@ func TestSettingRowPlainAndEdit(t *testing.T) {
 }
 
 // 代理分节只做包装：应原样调用上层注入的渲染器。
-func TestProxySectionDelegates(t *testing.T) {
+func TestSettingsProxySectionDelegates(t *testing.T) {
 	called := false
 	tester := newTester(func(c *ui.Context) {
-		ProxySection(c, func(c *ui.Context) {
+		SettingsProxySection(c, func(c *ui.Context) {
 			called = true
 			ui.Text(c, "PROXY_MARKER")
 		})
 	}, 500, 200)
 	tester.Frame()
 	if !called || !tester.HasText("PROXY_MARKER") {
-		t.Fatalf("ProxySection 应调用注入的渲染器，called=%v 文本=%v", called, tester.Texts())
+		t.Fatalf("SettingsProxySection 应调用注入的渲染器，called=%v 文本=%v", called, tester.Texts())
 	}
 	// nil 渲染器不应 panic。
-	tester = newTester(func(c *ui.Context) { ProxySection(c, nil) }, 500, 200)
+	tester = newTester(func(c *ui.Context) { SettingsProxySection(c, nil) }, 500, 200)
 	tester.Frame()
 }
 
