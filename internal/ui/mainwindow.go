@@ -589,7 +589,8 @@ func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
 	}
 
 	// 自己的消息：头像在气泡右侧；对方的消息：头像在气泡左侧。
-	// 尖角始终画在气泡朝向头像的一侧（drawBubbleTail）。
+	// 气泡+尖角是同一条路径（bubbleShape），填充和描边各一次，
+	// 边框沿尖角连续，不会断。
 	ui.Row(c).AlignItems(ui.Start).Gap(8).Children(func() {
 		if msg.Outgoing {
 			ui.Spacer(c).Grow(1)
@@ -597,10 +598,11 @@ func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
 			a.messageAvatar(c, msg)
 		}
 
-		bubble := ui.Column(c).MaxWidth(460).Padding(9, 14).Radius(10).
-			Background(bubbleBackground).Border(1, bubbleBorder)
+		bubble := ui.Column(c).MaxWidth(460).Padding(9, 14).Radius(10)
 		bubble.Draw(func(p *ui.Painter, r ui.Rect) {
-			drawBubbleTail(p, r, msg.Outgoing, bubbleBackground)
+			shape := bubbleShape(r, 10, msg.Outgoing)
+			p.FillPath(shape, bubbleBackground)
+			p.StrokePath(shape, 1, bubbleBorder)
 		})
 		bubble.Children(func() {
 			ui.Text(c, msg.Text).FontSize(13).Selectable().TextColor(t.Text)
@@ -637,20 +639,38 @@ func (a *App) messageAvatar(c *ui.Context, msg MessageRow) {
 	})
 }
 
-// drawBubbleTail 在气泡上沿画一个指向头像的小尖角。
-func drawBubbleTail(p *ui.Painter, r ui.Rect, outgoing bool, color ui.Color) {
-	var tail ui.Path
-	if outgoing {
-		tail.MoveTo(r.X+r.W-10, r.Y+1).
-			LineTo(r.X+r.W-1, r.Y+1).
-			LineTo(r.X+r.W-1, r.Y+11)
-	} else {
-		tail.MoveTo(r.X+1, r.Y+1).
-			LineTo(r.X+10, r.Y+1).
-			LineTo(r.X+1, r.Y+11)
+// bubbleShape 生成“圆角矩形 + 指向头像的尖角”的单一路径。
+// 尖角从朝向头像的那条竖边伸出（outgoing 为右边，否则左边），靠近顶部，
+// 路径整体闭合，因此 FillPath 填充、StrokePath 描边后边框沿尖角连续不断。
+func bubbleShape(r ui.Rect, radius float32, outgoing bool) *ui.Path {
+	const (
+		tailTop = 12 // 尖角底边起点（距气泡顶）
+		tailLen = 10 // 尖角底边高度
+		tip     = 7  // 尖角伸出长度
+	)
+	x, y, w, h := r.X, r.Y, r.W, r.H
+	edge := x + w // 右边
+	sign := float32(1)
+	if !outgoing {
+		edge = x // 左边
+		sign = -1
 	}
-	tail.Close()
-	p.FillPath(&tail, color)
+	path := new(ui.Path)
+	path.MoveTo(x+radius, y)
+	path.LineTo(edge-sign*radius, y)
+	path.QuadTo(edge, y, edge, y+radius) // 朝向头像一侧的上角
+	// 竖边到尖角底边，出尖，再回到竖边继续向下。
+	path.LineTo(edge, y+tailTop)
+	path.LineTo(edge+sign*tip, y+tailTop+tailLen/2)
+	path.LineTo(edge, y+tailTop+tailLen)
+	path.LineTo(edge, y+h-radius)
+	path.QuadTo(edge, y+h, edge-sign*radius, y+h) // 下角
+	path.LineTo(x+radius, y+h)
+	path.QuadTo(x, y+h, x, y+h-radius)
+	path.LineTo(x, y+radius)
+	path.QuadTo(x, y, x+radius, y)
+	path.Close()
+	return path
 }
 
 func statusIcon(s MessageStatus) string {
