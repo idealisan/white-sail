@@ -428,9 +428,18 @@ func (a *App) OnSelectChat(id int64) {
 		s.ChatInfoPanel = false
 		s.Error = ""
 	})
+	// 有服务端已读位置就锁定该会话在已读处：实时新消息不再拉走视图。
+	readID := a.readPositionOf(id)
+	a.mu.Lock()
+	if readID > 0 {
+		a.pinnedAtRead[id] = true
+	} else {
+		delete(a.pinnedAtRead, id)
+	}
+	a.mu.Unlock()
 	// 有服务端已读位置、且缓存里没有含已读位置的消息时，先清空消息区并显示
 	// 加载态，避免先闪一下最新页再跳回已读处；等 fetch_history 直接渲染已读位置。
-	if readID := a.readPositionOf(id); readID > 0 && !a.cacheHasAround(id, readID) {
+	if readID > 0 && !a.cacheHasAround(id, readID) {
 		a.mu.Lock()
 		a.history[id] = nil
 		a.hasMore[id] = false
@@ -525,6 +534,8 @@ func (a *App) OnSendText(chatID int64, text string) {
 		PeerID:  peerIDFor(chatID),
 	}
 	a.mu.Lock()
+	// 自己发消息：解除已读锁定，确保能看到刚发出的内容与最新消息。
+	delete(a.pinnedAtRead, chatID)
 	a.pending[chatID] = append(a.pending[chatID], pendingMsg{msg: msg, status: view.MessageSending})
 	a.mu.Unlock()
 	a.refreshMessages(chatID)
@@ -607,7 +618,12 @@ func (a *App) handleUpdate(chatID int64, msg *tg.Message) {
 		}
 	}
 	a.mu.Lock()
-	a.history[id] = appendUnique(a.history[id], msg)
+	pinned := a.pinnedAtRead[id]
+	// 锁在服务端已读位置时：新消息只写缓存并更新列表摘要，不追加到当前窗口，
+	// 否则消息区会被新消息拉走/重排。用户主动往下翻或自己发消息时解除锁定。
+	if !pinned {
+		a.history[id] = appendUnique(a.history[id], msg)
+	}
 	// 移除匹配的乐观消息（文本相同且为发出）。
 	items := a.pending[id]
 	out := items[:0]
@@ -630,10 +646,10 @@ func (a *App) handleUpdate(chatID int64, msg *tg.Message) {
 	selected := a.state.SelectedChatID
 	a.mu.Unlock()
 	a.applyChatFilter()
-	if selected == id {
+	if selected == id && !pinned {
 		a.refreshMessages(id)
 	}
-	slog.Info("app update persisted", "action", "app.update", "chat_id", id, "message_id", msg.ID)
+	slog.Info("app update persisted", "action", "app.update", "chat_id", id, "message_id", msg.ID, "pinned_at_read", pinned)
 }
 
 // OnLoadEarlier 向上翻页：按最早消息 ID 向前取，不足时向服务端补。
@@ -705,6 +721,10 @@ func (a *App) finishLoadEarlier(chatID int64, current, older []*tg.Message) {
 
 // OnLoadNewer 向下翻页：按最新消息 ID 向后取，本地不足时向服务端拉。
 func (a *App) OnLoadNewer(chatID int64) {
+	// 用户主动往下翻：解除已读锁定，之后随最新消息滚动。
+	a.mu.Lock()
+	delete(a.pinnedAtRead, chatID)
+	a.mu.Unlock()
 	a.mu.RLock()
 	current := append([]*tg.Message(nil), a.history[chatID]...)
 	a.mu.RUnlock()

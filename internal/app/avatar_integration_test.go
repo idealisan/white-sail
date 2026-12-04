@@ -182,3 +182,55 @@ func TestNoFlashLatestOnReadPosition(t *testing.T) {
 	waitFor(t, func() bool { return !a.State().MessagesLoading })
 	t.Logf("打开会话未闪最新页，先进入加载态 ✓")
 }
+
+// TestLiveUpdateDoesNotMovePinnedView 验证锁在已读位置时，实时新消息不改变消息区。
+func TestLiveUpdateDoesNotMovePinnedView(t *testing.T) {
+	st := newFakeStore()
+	st.settings.APIID = 1
+	st.settings.APIHash = "0123456789abcdef"
+	fc := newFakeCache()
+	dialog := &tg.Dialog{TopMessage: 60, ReadInboxMaxID: 60}
+	client := &fakeClient{
+		dialogs: []telegram.DialogEntry{{Dialog: dialog, Chat: &tg.Channel{ID: 700, Title: "合成"}}},
+		historyFrom: func(int64, int64, int) ([]*tg.Message, error) {
+			out := make([]*tg.Message, 0, 60)
+			for i := 1; i <= 60; i++ {
+				out = append(out, &tg.Message{ID: i, Message: "m", Date: int(1700000000) + i, PeerID: &tg.PeerChat{ChatID: 700}})
+			}
+			return out, nil
+		},
+	}
+	a := newTestAppWithCache(t, st, client, fc)
+	a.setState(func(s *view.State) { s.Screen = view.ScreenMain })
+	entries, _ := client.Dialogs(context.Background())
+	_ = a.st.SaveChats(dialogEntriesToRecords(entries))
+	a.loadChats()
+	a.OnSelectChat(700)
+	waitFor(t, func() bool { return len(a.State().Messages) == 60 })
+
+	before := a.State().Messages
+	lastBefore := before[len(before)-1].ID
+
+	// 模拟实时新消息（ID 61）推送到当前会话。
+	client.emit(700, &tg.Message{ID: 61, Message: "new", Date: int(1700000061), PeerID: &tg.PeerChat{ChatID: 700}})
+
+	after := a.State().Messages
+	if len(after) != len(before) {
+		t.Fatalf("锁定已读位置时新消息不应追加到窗口：前 %d 后 %d", len(before), len(after))
+	}
+	if after[len(after)-1].ID != lastBefore {
+		t.Fatalf("窗口末条应保持 %d，实际 %d", lastBefore, after[len(after)-1].ID)
+	}
+	// 但新消息应已写入缓存。
+	if msgs, _ := fc.History(context.Background(), 700, 200); len(msgs) == 0 || msgs[len(msgs)-1].ID != 61 {
+		t.Fatalf("新消息应写入缓存，末条=%d", lastID(msgs))
+	}
+	t.Logf("锁定已读位置时实时新消息不改变视图，且已写缓存 ✓")
+}
+
+func lastID(msgs []*tg.Message) int {
+	if len(msgs) == 0 {
+		return 0
+	}
+	return msgs[len(msgs)-1].ID
+}

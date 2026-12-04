@@ -82,6 +82,9 @@ type App struct {
 	avatars      map[int64]string   // 会话 / 用户 ID -> 本地头像文件路径
 	users        map[int64]*tg.User // 用户缓存，用于群聊发送者名称解析
 	pending      map[int64][]pendingMsg
+	// pinnedAtRead 标记当前锁在服务端已读位置的会话：实时新消息只写缓存、
+	// 不改变消息区（避免被新消息拉走）；用户主动往下翻或自己发消息时解除。
+	pinnedAtRead map[int64]bool
 	search       string
 	filter       view.ChatFilter
 
@@ -133,6 +136,7 @@ func New(deps Deps) (*App, error) {
 		avatars:      make(map[int64]string),
 		users:        make(map[int64]*tg.User),
 		pending:      make(map[int64][]pendingMsg),
+		pinnedAtRead: make(map[int64]bool),
 	}
 	sessionPath := filepath.Join(deps.DataDir, "telegram.session")
 	_, sessionErr := os.Stat(sessionPath)
