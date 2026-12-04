@@ -140,3 +140,18 @@ func TestMessageListRendersRows(t *testing.T) {
 		}
 	}
 }
+
+// 群聊头像验证：对方消息应渲染发送者昵称首字（不再画空位）。
+func TestGroupMessageShowsSenderAvatar(t *testing.T) {
+	msg := view.MessageRow{
+		ID: 1, ChatID: 7, SenderID: 8,
+		SenderName: "张 三", SenderInitial: "张", SenderColor: 0x4A90D9,
+		Text: "群聊消息", TimeLabel: "13:00",
+	}
+	tester := renderComponent(func(c *ui.Context) {
+		MessageItem(c, MessageItemProps{Msg: msg})
+	}, false)
+	if !tester.HasText("张") {
+		t.Fatalf("群聊消息应显示发送者头像首字，实际文本: %v", tester.Texts())
+	}
+}

@@ -66,6 +66,10 @@ type App struct {
 	scrolledOnce bool
 	// loadedChatID 记录当前消息列表对应的会话，切换会话时复位触发表记。
 	loadedChatID int64
+	// prevMsgCount / prevChatID 用于检测「加载更早消息导致列表变长」，
+	// 变长后主动滚到顶部，让用户看到刚加载的历史。
+	prevMsgCount int
+	prevChatID   int64
 
 	// 头像解码缓存：键为本地文件路径，失败后不再每帧重试。
 	avatarSources map[string]ui.ImageSource

@@ -101,6 +101,27 @@ func (a *App) ensureSenders(c telegram.Client, msgs []*tg.Message) {
 	}
 	a.mu.Unlock()
 	slog.Debug("senders resolved", "action", "app.senders", "count", len(users))
+	// 后台补齐发送者头像：失败只影响占位图，不影响消息展示。
+	for _, u := range users {
+		if u == nil || a.avatarPathFor(u.ID) != "" {
+			continue
+		}
+		go func(id int64) {
+			if _, err := a.downloadAvatar(id, false); err != nil {
+				slog.Debug("sender avatar unavailable", "action", "app.senders", "user_id", id, "err", err)
+				return
+			}
+			a.refreshMessagesFor(id)
+		}(u.ID)
+	}
+}
+
+// refreshMessagesFor 在发送者头像到位后刷新当前会话的消息列表。
+func (a *App) refreshMessagesFor(senderID int64) {
+	a.mu.RLock()
+	chatID := a.state.SelectedChatID
+	a.mu.RUnlock()
+	a.refreshMessages(chatID)
 }
 
 // loadSelfProfile 读取当前账号昵称与用户名，仅用于界面展示，不写入日志。

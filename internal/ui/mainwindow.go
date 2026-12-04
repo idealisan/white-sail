@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"log/slog"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -401,6 +402,16 @@ func (a *App) messages(c *ui.Context) {
 	if a.messageScroll.MaxY > 0 {
 		a.scrolledOnce = true
 	}
+	// 加载更早消息后列表变长：若触发时视图在顶部，滚回新加载内容处，
+	// 否则新消息插在屏幕外，用户以为没加载。
+	if a.prevChatID == a.state.SelectedChatID && len(a.state.Messages) > a.prevMsgCount &&
+		a.messageScroll.Y <= messageLoadEarlierDIPs && a.prevMsgCount > 0 {
+		a.messageList.ScrollTo(0, ui.Start)
+		slog.Debug("scrolled to newly loaded earlier messages", "action", "messages_load_earlier",
+			"chat_id", a.state.SelectedChatID, "added", len(a.state.Messages)-a.prevMsgCount)
+	}
+	a.prevMsgCount = len(a.state.Messages)
+	a.prevChatID = a.state.SelectedChatID
 	a.maybeLoadEarlier()
 	a.maybeLoadNewer()
 }

@@ -281,6 +281,8 @@ func (a *App) messageRows(msgs []*tg.Message, statuses map[int]view.MessageStatu
 		}
 		name := "我"
 		avatarPath := a.avatarPathFor(domain.ChatID(m))
+		senderInitial := "我"
+		senderColor := domain.AvatarColor("我", 0)
 		if m.Out {
 			avatarPath = a.selfAvatarPath()
 		} else {
@@ -288,6 +290,17 @@ func (a *App) messageRows(msgs []*tg.Message, statuses map[int]view.MessageStatu
 			if sender != "" {
 				name = sender
 			}
+			senderID := domain.SenderID(m)
+			// 发送者头像优先用用户缓存；没有时用首字占位。
+			if senderID > 0 {
+				if p := a.avatarPathFor(senderID); p != "" {
+					avatarPath = p
+				} else {
+					avatarPath = ""
+				}
+			}
+			senderInitial = firstRune(name)
+			senderColor = domain.AvatarColor(name, senderID)
 		}
 		status := view.MessageSent
 		if s, ok := statuses[m.ID]; ok {
@@ -300,18 +313,20 @@ func (a *App) messageRows(msgs []*tg.Message, statuses map[int]view.MessageStatu
 		}
 		kind := domain.Kind(m.Media)
 		rows = append(rows, view.MessageRow{
-			ID:         int64(m.ID),
-			ChatID:     domain.ChatID(m),
-			SenderID:   domain.SenderID(m),
-			SenderName: name,
-			Text:       m.Message,
-			AvatarPath: avatarPath,
-			TimeLabel:  domain.TimeLabel(m, time.Local),
-			Outgoing:   m.Out,
-			Status:     status,
-			Kind:       kindToView(kind),
-			Media:      viewMediaFromTG(m),
-			DateLabel:  dateLabelStr,
+			ID:            int64(m.ID),
+			ChatID:        domain.ChatID(m),
+			SenderID:      domain.SenderID(m),
+			SenderName:    name,
+			SenderInitial: senderInitial,
+			SenderColor:   senderColor,
+			Text:          m.Message,
+			AvatarPath:    avatarPath,
+			TimeLabel:     domain.TimeLabel(m, time.Local),
+			Outgoing:      m.Out,
+			Status:        status,
+			Kind:          kindToView(kind),
+			Media:         viewMediaFromTG(m),
+			DateLabel:     dateLabelStr,
 		})
 		previous = date
 	}

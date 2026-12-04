@@ -180,11 +180,14 @@ type MessageRow struct {
 	ChatID     int64
 	SenderID   int64
 	SenderName string
-	Text       string // 纯文本；媒体消息的 caption 也放这里
-	AvatarPath string // 本地头像文件；为空时回退首字母占位
-	TimeLabel  string
-	Outgoing   bool
-	Status     MessageStatus
+	// SenderInitial / SenderColor 是发送者头像占位（昵称首字 + 确定性颜色）。
+	SenderInitial string
+	SenderColor   uint32
+	Text          string // 纯文本；媒体消息的 caption 也放这里
+	AvatarPath    string // 本地头像文件（发送者/自己）；为空时回退首字母占位
+	TimeLabel     string
+	Outgoing      bool
+	Status        MessageStatus
 	// Kind 是内容类型，零值视为 KindText（兼容旧数据）。
 	Kind MessageKind
 	// Media 非 nil 时表示富媒体消息；Text 可同时非空（caption）。

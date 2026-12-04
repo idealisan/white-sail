@@ -74,7 +74,9 @@ func MessageItem(c *ui.Context, p MessageItemProps) {
 	})
 }
 
-// MessageAvatar 显示消息头像；群组/频道省略头像但保留空位，尖角仍指向该位置。
+// MessageAvatar 显示消息头像。
+// 自己的消息用自己头像；对方消息用发送者头像（群聊里是发言成员，不是群头像）。
+// app 已把发送者昵称、首字、颜色、头像路径投影到 MessageRow，这里只渲染。
 func MessageAvatar(c *ui.Context, p MessageItemProps) {
 	msg := p.Msg
 	if msg.Outgoing {
@@ -87,20 +89,24 @@ func MessageAvatar(c *ui.Context, p MessageItemProps) {
 		})
 		return
 	}
-	var chat *view.ChatRow
-	if p.FindChat != nil {
-		chat = p.FindChat(msg.ChatID)
+	initial := msg.SenderInitial
+	if initial == "" {
+		// 兼容旧 view 数据：回退到会话头像占位。
+		if p.FindChat != nil {
+			if chat := p.FindChat(msg.ChatID); chat != nil {
+				initial = chat.Initial
+			}
+		}
 	}
-	if chat == nil || chat.IsGroup {
-		ui.Box(c).Size(34, 34).Shrink(0)
-		return
+	if initial == "" {
+		initial = "?"
 	}
 	Avatar(c, AvatarProps{
-		Initial: chat.Initial,
-		Color:   avatarColor(chat.AvatarColor),
+		Initial: initial,
+		Color:   avatarColor(msg.SenderColor),
 		Size:    34,
 		Source:  loadAvatar(p.AvatarSource, msg.AvatarPath),
-		Label:   "头像：" + chat.Title,
+		Label:   "头像：" + msg.SenderName,
 	})
 }
 
