@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/idealisan/white-sail/internal/domain"
+	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/view"
 )
@@ -290,10 +292,60 @@ func (a *App) afterAuthorized() {
 			a.setState(func(s *view.State) { s.Error = "会话列表拉取失败，当前显示本地缓存" })
 			return
 		}
-		if err := a.st.SaveChats(chats); err != nil {
-			slog.Error("save dialogs failed", "action", "app.after_authorized", "err", err, "count", len(chats))
+		records := dialogEntriesToRecords(chats)
+		if err := a.st.SaveChats(records); err != nil {
+			slog.Error("save dialogs failed", "action", "app.after_authorized", "err", err, "count", len(records))
 			return
 		}
 		a.loadChats()
 	}()
+}
+
+// dialogEntriesToRecords 把 telegram.DialogEntry 投影成 store.ChatRecord。
+func dialogEntriesToRecords(entries []telegram.DialogEntry) []store.ChatRecord {
+	out := make([]store.ChatRecord, 0, len(entries))
+	now := time.Now()
+	for _, e := range entries {
+		if e.Dialog == nil {
+			continue
+		}
+		var id int64
+		var title string
+		chatType := "group"
+		switch {
+		case e.User != nil:
+			id = e.User.ID
+			chatType = "private"
+			title = domain.DisplayName(e.User)
+		case e.Chat != nil:
+			id = domain.ChatIDOf(e.Chat)
+			if domain.IsChannel(e.Chat) {
+				chatType = "channel"
+			}
+			title = domain.Title(e.Chat)
+		default:
+			continue
+		}
+		if id == 0 {
+			continue
+		}
+		if title == "" {
+			title = "会话 " + strconv.FormatInt(id, 10)
+		}
+		rec := store.ChatRecord{
+			ID:          id,
+			Type:        chatType,
+			Title:       title,
+			UnreadCount: e.Dialog.UnreadCount,
+			Pinned:      e.Dialog.Pinned,
+			Muted:       domain.Muted(e.Dialog.GetNotifySettings().MuteUntil, now),
+			SortKey:     0,
+		}
+		rec.LastMessageID = int64(e.Dialog.GetTopMessage())
+		if e.Last != nil {
+			rec.SortKey = int64(e.Last.Date)
+		}
+		out = append(out, rec)
+	}
+	return out
 }

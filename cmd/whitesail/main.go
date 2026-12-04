@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"github.com/idealisan/white-sail/internal/app"
+	"github.com/idealisan/white-sail/internal/cache"
 	"github.com/idealisan/white-sail/internal/config"
 	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/ui"
@@ -69,8 +70,19 @@ func run() error {
 		"cost_ms", time.Since(storeStart).Milliseconds())
 
 	appStart := time.Now()
-	controller, err := app.New(app.Deps{Store: st, DataDir: paths.DataDir})
+	cacheDir := filepath.Join(paths.DataDir, "cache")
+	ca, err := cache.New(cacheDir)
 	if err != nil {
+		if closeErr := st.Close(); closeErr != nil {
+			slog.Error("关闭数据库失败", "action", "app.Close", "err", closeErr)
+		}
+		return fmt.Errorf("打开缓存: %w", err)
+	}
+	controller, err := app.New(app.Deps{Store: st, Cache: ca, DataDir: paths.DataDir})
+	if err != nil {
+		if closeErr := ca.Close(); closeErr != nil {
+			slog.Error("关闭缓存失败", "action", "app.Close", "err", closeErr)
+		}
 		if closeErr := st.Close(); closeErr != nil {
 			slog.Error("关闭数据库失败", "action", "app.Close", "err", closeErr)
 		}

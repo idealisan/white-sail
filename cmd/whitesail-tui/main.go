@@ -16,6 +16,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/idealisan/white-sail/internal/app"
+	"github.com/idealisan/white-sail/internal/cache"
 	"github.com/idealisan/white-sail/internal/config"
 	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/tui"
@@ -70,8 +71,19 @@ func run() error {
 	slog.Info("数据库已就绪", "ac", "AC-12", "db_path", paths.DBPath,
 		"cost_ms", time.Since(storeStart).Milliseconds())
 
-	controller, err := app.New(app.Deps{Store: st, DataDir: paths.DataDir})
+	cacheDir := filepath.Join(paths.DataDir, "cache")
+	ca, err := cache.New(cacheDir)
 	if err != nil {
+		if closeErr := st.Close(); closeErr != nil {
+			slog.Error("关闭数据库失败", "action", "app.Close", "err", closeErr)
+		}
+		return fmt.Errorf("打开缓存: %w", err)
+	}
+	controller, err := app.New(app.Deps{Store: st, Cache: ca, DataDir: paths.DataDir})
+	if err != nil {
+		if closeErr := ca.Close(); closeErr != nil {
+			slog.Error("关闭缓存失败", "action", "app.Close", "err", closeErr)
+		}
 		if closeErr := st.Close(); closeErr != nil {
 			slog.Error("关闭数据库失败", "action", "app.Close", "err", closeErr)
 		}

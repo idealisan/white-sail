@@ -3,38 +3,47 @@ package app
 import (
 	"testing"
 
-	"github.com/idealisan/white-sail/internal/domain"
+	"github.com/gotd/td/tg"
+
 	"github.com/idealisan/white-sail/internal/view"
 )
 
-// 以下用例全部使用合成数据（018-B 富媒体映射）。
+// 以下用例全部使用合成数据（018-B 富媒体映射，docs/027）。
 
-func TestViewKindFromDomain(t *testing.T) {
+func TestKindToView(t *testing.T) {
 	cases := []struct {
-		in   domain.MessageKind
+		in   string
 		want view.MessageKind
 	}{
 		{"", view.KindText},
-		{domain.MessageKindText, view.KindText},
-		{domain.MessageKindPhoto, view.KindPhoto},
-		{domain.MessageKindAudio, view.KindAudio},
-		{domain.MessageKindVideo, view.KindVideo},
-		{domain.MessageKindFile, view.KindFile},
-		{domain.MessageKindLink, view.KindLink},
-		{domain.MessageKindOther, view.KindOther},
+		{"text", view.KindText},
+		{"photo", view.KindPhoto},
+		{"audio", view.KindAudio},
+		{"video", view.KindVideo},
+		{"file", view.KindFile},
+		{"link", view.KindLink},
+		{"other", view.KindOther},
 	}
 	for _, c := range cases {
-		if got := viewKindFromDomain(c.in); got != c.want {
-			t.Fatalf("viewKindFromDomain(%q)=%q, want %q", c.in, got, c.want)
+		if got := kindToView(c.in); got != c.want {
+			t.Fatalf("kindToView(%q)=%q, want %q", c.in, got, c.want)
 		}
 	}
 }
 
+func newTestRowsApp() *App {
+	return &App{
+		users:   make(map[int64]*tg.User),
+		avatars: make(map[int64]string),
+		state:   view.State{},
+	}
+}
+
 func TestMessageRowsPlainText(t *testing.T) {
-	a := &App{allChats: []domain.Chat{{ID: 7, Title: "合成会话"}}}
-	rows := a.messageRows([]domain.Message{
-		{ID: 1, ChatID: 7, SenderID: 8, Text: "你好", Date: 1700000000, Status: domain.MessageSent},
-	})
+	a := newTestRowsApp()
+	rows := a.messageRows([]*tg.Message{
+		{ID: 1, Message: "你好", Date: 1700000000, PeerID: &tg.PeerChat{ChatID: 7}, FromID: &tg.PeerUser{UserID: 8}},
+	}, nil)
 	if len(rows) != 1 {
 		t.Fatalf("rows=%d", len(rows))
 	}
@@ -42,34 +51,32 @@ func TestMessageRowsPlainText(t *testing.T) {
 	if r.Kind != view.KindText || r.Media != nil {
 		t.Fatalf("纯文本: kind=%q media=%v", r.Kind, r.Media)
 	}
-	if r.Text != "你好" || r.SenderName != "合成会话" {
+	if r.Text != "你好" {
 		t.Fatalf("基本字段错误: %+v", r)
 	}
 }
 
 func TestMessageRowsMediaMapping(t *testing.T) {
-	a := &App{}
-	media := &domain.MessageMedia{
-		FileName:    "clip.mp4",
-		MimeType:    "video/mp4",
-		SizeBytes:   2048,
-		DurationSec: 12,
-		Width:       640,
-		Height:      480,
-		URL:         "https://example.com",
-		Title:       "标题",
-		Description: "描述",
-		ThumbHint:   "640×480",
+	a := newTestRowsApp()
+	videoDoc := &tg.Document{
+		MimeType: "video/mp4",
+		Size:     2048,
+		Attributes: []tg.DocumentAttributeClass{
+			&tg.DocumentAttributeVideo{Duration: 12, W: 640, H: 480},
+			&tg.DocumentAttributeFilename{FileName: "clip.mp4"},
+		},
 	}
-	msgs := []domain.Message{
-		{ID: 1, ChatID: 7, Text: "caption", Date: 1700000000, Kind: domain.MessageKindPhoto,
-			Media: &domain.MessageMedia{Width: 1280, Height: 720, ThumbHint: "1280×720"}},
-		{ID: 2, ChatID: 7, Date: 1700000001, Kind: domain.MessageKindVideo, Media: media},
-		{ID: 3, ChatID: 7, Date: 1700000002, Kind: domain.MessageKindLink,
-			Media: &domain.MessageMedia{URL: "https://example.com/a", Title: "链接标题", Description: "链接描述"}},
-		{ID: 4, ChatID: 7, Date: 1700000003, Kind: domain.MessageKindOther},
+	msgs := []*tg.Message{
+		{ID: 1, Message: "caption", Date: 1700000000, Media: &tg.MessageMediaPhoto{Photo: &tg.Photo{
+			Sizes: []tg.PhotoSizeClass{&tg.PhotoSize{W: 1280, H: 720}},
+		}}},
+		{ID: 2, Date: 1700000001, Media: &tg.MessageMediaDocument{Document: videoDoc}},
+		{ID: 3, Date: 1700000002, Media: &tg.MessageMediaWebPage{Webpage: &tg.WebPage{
+			URL: "https://example.com/a", Title: "链接标题", Description: "链接描述",
+		}}},
+		{ID: 4, Date: 1700000003, Media: &tg.MessageMediaUnsupported{}},
 	}
-	rows := a.messageRows(msgs)
+	rows := a.messageRows(msgs, nil)
 	if len(rows) != 4 {
 		t.Fatalf("rows=%d", len(rows))
 	}
@@ -88,13 +95,9 @@ func TestMessageRowsMediaMapping(t *testing.T) {
 		t.Fatalf("video 映射错误: kind=%q", rows[1].Kind)
 	}
 	got := rows[1].Media
-	want := &view.MessageMedia{
-		FileName: "clip.mp4", MimeType: "video/mp4", SizeBytes: 2048,
-		DurationSec: 12, Width: 640, Height: 480,
-		URL: "https://example.com", Title: "标题", Description: "描述", ThumbHint: "640×480",
-	}
-	if *got != *want {
-		t.Fatalf("video media 映射错误:\n got %+v\nwant %+v", *got, *want)
+	if got.FileName != "clip.mp4" || got.MimeType != "video/mp4" || got.SizeBytes != 2048 ||
+		got.DurationSec != 12 || got.Width != 640 || got.Height != 480 {
+		t.Fatalf("video media 映射错误: %+v", *got)
 	}
 
 	if rows[2].Kind != view.KindLink || rows[2].Media == nil ||
@@ -104,5 +107,16 @@ func TestMessageRowsMediaMapping(t *testing.T) {
 
 	if rows[3].Kind != view.KindOther || rows[3].Media != nil {
 		t.Fatalf("other 映射错误: kind=%q media=%v", rows[3].Kind, rows[3].Media)
+	}
+}
+
+func TestMessageRowsSenderName(t *testing.T) {
+	a := newTestRowsApp()
+	a.users[8] = &tg.User{ID: 8, FirstName: "张", LastName: "三"}
+	rows := a.messageRows([]*tg.Message{
+		{ID: 1, Message: "hi", Date: 1700000000, PeerID: &tg.PeerChat{ChatID: 7}, FromID: &tg.PeerUser{UserID: 8}},
+	}, nil)
+	if rows[0].SenderName != "张 三" {
+		t.Fatalf("群聊发送者应为真实用户名，实际 %q", rows[0].SenderName)
 	}
 }
