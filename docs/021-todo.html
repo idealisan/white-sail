@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>021 - 待办清单（后续处理）</title>
+<style>
+  :root { --border:#d9dee4; --code-bg:#f2f4f7; --muted:#656d76; --warn:#9a6700; --warn-bg:#fff8e6; --ok:#1a7f37; --ok-bg:#e8f7ee; }
+  body { font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; max-width:960px; margin:2rem auto; padding:0 1rem; line-height:1.7; color:#1f2328; }
+  h1 { font-size:1.5rem; } h2 { font-size:1.15rem; margin-top:2rem; border-bottom:1px solid var(--border); padding-bottom:.3rem; }
+  code { background:var(--code-bg); padding:.1em .35em; border-radius:4px; font-size:.88em; }
+  pre { background:var(--code-bg); padding:.8rem 1rem; border-radius:8px; overflow:auto; font-size:.85rem; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .ok { border-left:4px solid var(--ok); background:var(--ok-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .sub { color:var(--muted); }
+  footer { margin-top:3rem; color:var(--muted); font-size:.85rem; border-top:1px solid var(--border); padding-top:1rem; }
+</style>
+</head>
+<body>
+<div>
+<h1>021 - 待办清单（后续处理）</h1>
+<div class="sub">日期：2026-12-04 · 状态：进行中 · 相关：018 backlog、019 组件化方案、020 换图标与 Release</div>
+
+<h2>1. 待办事项</h2>
+<table>
+  <thead><tr><th style="width:6%">编号</th><th style="width:34%">事项</th><th style="width:14%">优先级</th><th style="width:16%">状态</th><th>备注 / 来源</th></tr></thead>
+  <tbody>
+    <tr><td>T1</td><td>macOS 26+ 上用 <code>xcrun actool</code> 重新编译 <code>assets/AppIcon.icon</code> 生成新的 <code>assets/Assets.car</code> 并提交（Windows 上编不了，需 macOS 26+/Xcode）。此后 Dock /「关于」窗口才显示新帆船图标。</td><td>P1</td><td>待办（需 macOS 环境）</td><td>docs/020 待办、012 §4；CI 打包的 .app 目前仍带旧 Assets.car</td></tr>
+    <tr><td>T2</td><td>对方（incoming）消息气泡配色对比度偏低：气泡底 <code>Surface #f4f4f5</code> 落在窗口背景 <code>#ffffff</code> 上几乎融为一体。待设计确认后调整（加深底色或加边框）。</td><td>P2</td><td>待办（需用户确认方案）</td><td>用户已知悉的独立未办事项，2026-12-04 记录</td></tr>
+    <tr><td>T3</td><td>任务 A：UI 组件化（docs/019 §5 六步迁移），拆为 5 条并行工作流（叶子组件 / mainwindow / contacts / proxy / settings+screens），各在独立 git worktree 分支上开发，合并后做第 6 步清理。</td><td>P0</td><td>进行中（2026-12-04 启动）</td><td>docs/019；命名约定：MessageItem（列表项）/ Bubble（真气泡）/ InputPanel（原 Composer）</td></tr>
+    <tr><td>T4</td><td>任务 B：富媒体消息类型（图片/音频/视频/文件/链接预览），依赖任务 A 的 MessageItem 按 <code>Msg.Kind</code> 分支。</td><td>P1</td><td>待开始（依赖 T3）</td><td>docs/018-B、019 §7</td></tr>
+  </tbody>
+</table>
+
+<h2>2. 已完成（归档）</h2>
+<ul>
+  <li>2026-12-04：换应用图标为帆船图 + v* tag 发布流程验证通过——tag <code>v0.1.0</code> 触发 CI 10 个 job 全绿，GitHub Release 已创建（11 个附件含 SHA256SUMS）。见 docs/020。</li>
+  <li>2026-12-04：CI check 在 Linux 缺 Pango/fontconfig/cairo 动态库 + CJK 字体导致 mygo 文本引擎退化、go test 全败的问题已修复（ci.yml 安装依赖 + fonts-noto-cjk），见 docs/020 §3。</li>
+</ul>
+
+<footer>White Sail · 021 待办清单 · 2026-12-04</footer>
+</div>
+</body>
+</html>
