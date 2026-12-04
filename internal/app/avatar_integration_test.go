@@ -100,11 +100,11 @@ func TestReadPositionFromServerMock(t *testing.T) {
 	var gotOffset int64
 	client := &fakeClient{
 		dialogs: []telegram.DialogEntry{{Dialog: dialog, Chat: &tg.Channel{ID: 500, Title: "合成频道"}}},
-		// 服务端按已读位置 60 返回 1..60（已读处为末条），不含未读 61..100。
-		historyFrom: func(chatID int64, offsetID int64, limit int) ([]*tg.Message, error) {
+		// 参照 tdesktop：以第一条未读 61 为中心，返回 51..70（含未读 61..70）。
+		historyAround: func(chatID int64, offsetID int64, limit int) ([]*tg.Message, error) {
 			gotOffset = offsetID
-			out := make([]*tg.Message, 0, 60)
-			for i := 1; i <= 60; i++ {
+			out := make([]*tg.Message, 0, 20)
+			for i := 51; i <= 70; i++ {
 				out = append(out, &tg.Message{ID: i, Message: "m", Date: int(1700000000) + i, PeerID: &tg.PeerChat{ChatID: 500}})
 			}
 			return out, nil
@@ -123,19 +123,19 @@ func TestReadPositionFromServerMock(t *testing.T) {
 	a.OnSelectChat(500)
 	waitFor(t, func() bool { return len(a.State().Messages) > 0 })
 
-	if gotOffset != 60 {
-		t.Fatalf("应从服务端按已读 ID 60 取历史，实际 offset=%d", gotOffset)
+	if gotOffset != 61 {
+		t.Fatalf("应以第一条未读 61 为中心取历史，实际 offset=%d", gotOffset)
 	}
 	s := a.State()
 	first := s.Messages[0].ID
 	last := s.Messages[len(s.Messages)-1].ID
-	if first != 1 || last != 60 {
-		t.Fatalf("应显示已读位置往前的消息 1..60，实际 %d..%d", first, last)
+	if first != 51 || last != 70 {
+		t.Fatalf("应显示以未读首条 61 为中心的窗口 51..70，实际 %d..%d", first, last)
 	}
 	if !s.HasMoreNewer {
-		t.Fatal("已读位置之后有未读，应允许向下翻（HasMoreNewer=true）")
+		t.Fatal("窗口下方还有未读，应允许向下翻（HasMoreNewer=true）")
 	}
-	t.Logf("服务端已读位置定位到 %d..%d，未读不默认展示 ✓", first, last)
+	t.Logf("以第一条未读 61 为中心的窗口 %d..%d ✓", first, last)
 }
 
 // TestNoFlashLatestOnReadPosition 验证有已读位置且本地无缓存时，打开会话不会先闪最新页：
@@ -157,7 +157,7 @@ func TestNoFlashLatestOnReadPosition(t *testing.T) {
 	client := &fakeClient{
 		dialogs:    []telegram.DialogEntry{{Dialog: dialog, Chat: &tg.Channel{ID: 600, Title: "合成"}}},
 		startBlock: release,
-		historyFrom: func(int64, int64, int) ([]*tg.Message, error) {
+		historyAround: func(int64, int64, int) ([]*tg.Message, error) {
 			return []*tg.Message{{ID: 60, Message: "read", Date: 1700000060, PeerID: &tg.PeerChat{ChatID: 600}}}, nil
 		},
 	}
@@ -192,7 +192,7 @@ func TestLiveUpdateDoesNotMovePinnedView(t *testing.T) {
 	dialog := &tg.Dialog{TopMessage: 60, ReadInboxMaxID: 60}
 	client := &fakeClient{
 		dialogs: []telegram.DialogEntry{{Dialog: dialog, Chat: &tg.Channel{ID: 700, Title: "合成"}}},
-		historyFrom: func(int64, int64, int) ([]*tg.Message, error) {
+		historyAround: func(int64, int64, int) ([]*tg.Message, error) {
 			out := make([]*tg.Message, 0, 60)
 			for i := 1; i <= 60; i++ {
 				out = append(out, &tg.Message{ID: i, Message: "m", Date: int(1700000000) + i, PeerID: &tg.PeerChat{ChatID: 700}})

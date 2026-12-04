@@ -315,7 +315,7 @@ type fakeClient struct {
 	history       func(int64, int) ([]*tg.Message, error)
 	historyBefore func(int64, int64, int) ([]*tg.Message, error)
 	historyAfter  func(int64, int64, int) ([]*tg.Message, error)
-	historyFrom   func(int64, int64, int) ([]*tg.Message, error)
+	historyAround func(int64, int64, int) ([]*tg.Message, error)
 	self          *tg.User
 	users         func([]int64) ([]*tg.User, error)
 	avatar        func(int64) ([]byte, error)
@@ -379,9 +379,9 @@ func (f *fakeClient) HistoryAfter(_ context.Context, chatID int64, afterID int64
 	return nil, nil
 }
 
-func (f *fakeClient) HistoryFrom(_ context.Context, chatID int64, offsetID int64, limit int) ([]*tg.Message, error) {
-	if f.historyFrom != nil {
-		return f.historyFrom(chatID, offsetID, limit)
+func (f *fakeClient) HistoryAround(_ context.Context, chatID int64, offsetID int64, limit int) ([]*tg.Message, error) {
+	if f.historyAround != nil {
+		return f.historyAround(chatID, offsetID, limit)
 	}
 	return nil, nil
 }

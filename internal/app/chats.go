@@ -466,9 +466,9 @@ func (a *App) OnSelectChat(id int64) {
 		readID := a.readPositionOf(id)
 		fetch := func() ([]*tg.Message, error) {
 			if readID > 0 {
-				// 有服务端已读位置：从该消息往前多取几页，返回结果末条即已读处，
-				// 其后的未读不包含在内。不依赖本地缓存，久未进入的会话也正确。
-				return c.HistoryFrom(a.ctx, id, readID, pageSize*loadHistoryPages)
+				// 参照 Telegram Desktop：以「第一条未读」(readID+1) 为中心，
+				// 上下各取半页，未读首条位于窗口中部。不依赖本地缓存。
+				return c.HistoryAround(a.ctx, id, readID+1, pageSize*loadHistoryPages)
 			}
 			return c.History(a.ctx, id, pageSize)
 		}
@@ -511,8 +511,9 @@ func (a *App) OnSelectChat(id int64) {
 		a.mu.Lock()
 		a.history[id] = msgs
 		a.hasMore[id] = len(msgs) >= pageSize
+		// 以未读首条为中心加载：窗口里还有未读（末条 >= 未读首条）说明下面还有更多。
 		a.hasMoreNewer[id] = readID > 0 && len(msgs) > 0 &&
-			int64(msgs[len(msgs)-1].ID) <= readID
+			int64(msgs[len(msgs)-1].ID) >= readID+1
 		a.mu.Unlock()
 		// 清掉加载态再渲染，避免闪现。
 		a.setState(func(s *view.State) { s.MessagesLoading = false })

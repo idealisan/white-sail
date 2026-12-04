@@ -406,7 +406,12 @@ func (a *App) messages(c *ui.Context) {
 		a.scrolledOnce = false
 		a.loadEarlierArmed = false
 		a.loadNewerArmed = false
-		a.readAnchorID = a.readPositionOf(a.state.SelectedChatID)
+		// 第一条未读 = 已读位置 + 1（与 Telegram Desktop 的 inboxReadBefore 一致）。
+		if rp := a.readPositionOf(a.state.SelectedChatID); rp > 0 {
+			a.readAnchorID = rp + 1
+		} else {
+			a.readAnchorID = 0
+		}
 		a.needRestore = a.readAnchorID > 0
 		// 无服务端已读位置时跟随最新一条。
 		a.messageList.FollowEnd = !a.needRestore
@@ -414,13 +419,13 @@ func (a *App) messages(c *ui.Context) {
 	if a.messageScroll.MaxY > 0 {
 		a.scrolledOnce = true
 	}
-	// 停到服务端已读位置（Telegram read_inbox_max_id）：已读那条对齐到视口底部，
-	// 上方是历史、下方是未读（不默认展示），与 Telegram 官方一致。
-	// 消息可能异步才到位，未找到行时保留 needRestore 等下一帧。
+	// 停到第一条未读：对齐视口中部，上方是已读历史、下方是未读。
+	// 与 Telegram Desktop 一致（未读首条在中间）。消息可能异步才到位，
+	// 未找到行时保留 needRestore 等下一帧。
 	if a.needRestore {
 		if row := a.rowOfMessage(a.readAnchorID); row >= 0 {
 			a.messageList.FollowEnd = false
-			a.messageList.ScrollTo(row, ui.End)
+			a.messageList.ScrollTo(row, ui.Center)
 			a.needRestore = false
 		}
 	}

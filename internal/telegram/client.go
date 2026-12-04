@@ -56,8 +56,9 @@ type Client interface {
 	History(ctx context.Context, chatID int64, limit int) ([]*tg.Message, error)
 	HistoryBefore(ctx context.Context, chatID int64, before int64, limit int) ([]*tg.Message, error)
 	HistoryAfter(ctx context.Context, chatID int64, afterID int64, limit int) ([]*tg.Message, error)
-	// HistoryFrom 从 offsetID（含）开始往更早方向取 limit 条，用于按服务端已读位置读取。
-	HistoryFrom(ctx context.Context, chatID int64, offsetID int64, limit int) ([]*tg.Message, error)
+	// HistoryAround 以 offsetID 为中心上下各取约 limit/2 条（offsetID 通常是第一条未读），
+	// 参照 Telegram Desktop 打开会话定位到未读的实现。
+	HistoryAround(ctx context.Context, chatID int64, offsetID int64, limit int) ([]*tg.Message, error)
 	SendText(ctx context.Context, chatID int64, text string) (*tg.Message, error)
 	OnUpdate(func(chatID int64, m *tg.Message))
 	Close() error
