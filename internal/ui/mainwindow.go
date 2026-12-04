@@ -365,8 +365,11 @@ func (a *App) chatInfoColumn(c *ui.Context) {
 		return
 	}
 	t := c.Theme()
+	// BorderWidth 是 CSS 顺序 (top,right,bottom,left)：之前写的 (1,0,0,0) 画的是
+	// 顶部横线（2026-12-04 用户反馈第四区域顶部多余细线），改为左侧竖边框 (0,0,0,1)，
+	// 与其他三列一样只有列间竖线、没有顶部线。
 	col := ui.Column(c).Width(detailW).FillHeight().Background(t.Surface).
-		BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Padding(22, 24).Gap(14)
+		BorderWidth(0, 0, 0, 1).BorderColor(t.Border).Padding(22, 24).Gap(14)
 	col.Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "会话信息").FontSize(18).FontWeight(600).TextColor(t.Text)
@@ -389,7 +392,7 @@ func (a *App) chatInfoStackPage(c *ui.Context, pageW float32) {
 	t := c.Theme()
 	ui.Overlay(c, func() {
 		page := ui.Column(c).Width(pageW).Absolute().Top(0).Bottom(0).Right(0).
-			Background(t.Surface).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).
+			Background(t.Surface).BorderWidth(0, 0, 0, 1).BorderColor(t.Border). // 左侧竖边框，无顶部线（同 chatInfoColumn）
 			Padding(22, 24).Gap(14)
 		a.stackSlide(page, pageW)
 		page.Children(func() {
@@ -440,7 +443,7 @@ func (a *App) contentStackPage(c *ui.Context, pageW float32) {
 	t := c.Theme()
 	ui.Overlay(c, func() {
 		page := ui.Column(c).Width(pageW).Absolute().Top(0).Bottom(0).Right(0).
-			Background(t.Background).BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
+			Background(t.Background).BorderWidth(0, 0, 0, 1).BorderColor(t.Border) // 左侧竖边框，无顶部线
 		a.stackSlide(page, pageW)
 		page.Children(func() {
 			a.contentBody(c)
@@ -614,14 +617,24 @@ func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
 	// 边框沿尖角连续，不会断。
 	// 头像与气泡间隔 10 DIP，尖端伸出 6 DIP，与头像之间留 4 DIP 缝隙
 	// （2026-12-04 修订：原 Gap 8 + tip 7 只剩 1 DIP，看着太紧）。
+	//
+	// 时间放到气泡外部、下对齐（2026-12-04 用户要求，mygo 原型渲染确认过）：
+	// 对方消息时间在气泡右侧，我的消息时间在气泡左侧。
+	// 我的消息的状态勾放在气泡内部右下角（Absolute 脱离布局流，不再单独一行）；
+	// outgoing 气泡右 padding 从 14 加到 34，给勾留出空间，避免遮挡正文。
 	ui.Row(c).AlignItems(ui.Start).Gap(10).Children(func() {
 		if msg.Outgoing {
 			ui.Spacer(c).Grow(1)
+			ui.Text(c, msg.TimeLabel).FontSize(11).TextColor(t.TextMuted).AlignSelf(ui.End)
 		} else {
 			a.messageAvatar(c, msg)
 		}
 
-		bubble := ui.Column(c).MaxWidth(460).Padding(9, 14).Radius(10)
+		padR := float32(14)
+		if msg.Outgoing {
+			padR = 34
+		}
+		bubble := ui.Column(c).MaxWidth(460).Padding(9, padR, 9, 14).Radius(10)
 		bubble.Draw(func(p *ui.Painter, r ui.Rect) {
 			shape := bubbleShape(r, 10, msg.Outgoing)
 			p.FillPath(shape, bubbleBackground)
@@ -629,19 +642,18 @@ func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
 		})
 		bubble.Children(func() {
 			ui.Text(c, msg.Text).FontSize(13).Selectable().TextColor(t.Text)
-			ui.Row(c).Justify(ui.End).Gap(4).Padding(4, 0, 0, 0).Children(func() {
-				ui.Text(c, msg.TimeLabel).FontSize(11).TextColor(t.TextMuted)
-				// 状态勾只显示在自己发出的消息上，对方消息不显示（2026-12-04 用户要求）。
-				// 已读双勾 = 两个 Text，第二个负左 Margin -13 DIP：像素实测 11px 「✓」的
-				// box 宽（advance）≈11 DIP、勾墨水宽≈4 DIP、行 Gap=4，故 -13 后两勾中心距
-				// = 11+4-13 = 2 DIP = 勾宽的一半，即相互重叠 1/2。注意 Margin 是 CSS 顺序
-				// (top,right,bottom,left)，负值要写在第四个参数（此前写成第一个曾只向上偏移）。
-				// 勾用浅绿色，深色主题换亮绿（2026-12-04 用户要求）。
-				if msg.Outgoing {
-					tick := ui.Hex("#22c55e") // 浅绿（浅色主题）
-					if t.Dark {
-						tick = ui.Hex("#4ade80") // 亮绿（深色主题）
-					}
+			// 状态勾只显示在自己发出的消息上，对方消息不显示（2026-12-04 用户要求）。
+			// 已读双勾 = 两个 Text，第二个负左 Margin -13 DIP：像素实测 11px「✓」的
+			// box 宽（advance）≈11 DIP、勾墨水宽≈4 DIP、行 Gap=4，故 -13 后两勾中心距
+			// = 11+4-13 = 2 DIP = 勾宽的一半，即相互重叠 1/2。注意 Margin 是 CSS 顺序
+			// (top,right,bottom,left)，负值要写在第四个参数（此前写成第一个曾只向上偏移）。
+			// 勾用浅绿色，深色主题换亮绿（2026-12-04 用户要求）。
+			if msg.Outgoing {
+				tick := ui.Hex("#22c55e") // 浅绿（浅色主题）
+				if t.Dark {
+					tick = ui.Hex("#4ade80") // 亮绿（深色主题）
+				}
+				ui.Row(c).Absolute().Right(8).Bottom(5).Gap(4).Children(func() {
 					switch msg.Status {
 					case MessageRead:
 						ui.Text(c, "✓").FontSize(11).TextColor(tick)
@@ -653,13 +665,14 @@ func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
 					case MessageFailed:
 						ui.Text(c, "!").FontSize(11).TextColor(t.Danger)
 					}
-				}
-			})
+				})
+			}
 		})
 
 		if msg.Outgoing {
 			a.messageAvatar(c, msg)
 		} else {
+			ui.Text(c, msg.TimeLabel).FontSize(11).TextColor(t.TextMuted).AlignSelf(ui.End)
 			ui.Spacer(c).Grow(1)
 		}
 	})

@@ -268,10 +268,11 @@ func TestBubblePathFilledAndStroked(t *testing.T) {
 		if !okIn || !okOut {
 			t.Fatalf("dark=%v 找不到消息文字: %v", dark, tester.Texts())
 		}
-		// 气泡几何：Padding(9,14)，尖角中心在气泡顶+17、向头像侧伸出 6 DIP，
-		// 头像间隔 10 DIP（头像右缘距气泡左缘 10 DIP）。
+		// 气泡几何：incoming Padding(9,14,9,14)；outgoing 右 padding 是 34（给内部右下角
+		// 的状态勾留位，2026-12-04 时间/勾外置修订）。尖角中心在气泡顶+17、向头像侧伸出
+		// 6 DIP，头像间隔 10 DIP。
 		inL, inT := in.X-14, in.Y-9
-		outR, outT := out.X+out.W+14, out.Y-9
+		outR, outT := out.X+out.W+34, out.Y-9
 		eq("背景", at(640, 80), bg)
 		eq("incoming 填充中心", at(in.X+in.W/2, in.Y+in.H/2), surface)
 		eq("incoming 尖角内", at(inL-3, inT+17), surface)
@@ -443,7 +444,8 @@ func TestSearchInputTextCentered(t *testing.T) {
 
 // 2026-12-04 像素回归：已读双勾渲染为重叠的一团绿色（第二个勾负左 Margin -13，
 // 中心距 = 勾宽一半），而不是两个分开的勾（修复前实测两段间隙 11 DIP、跨度 19 DIP）。
-// 断言时间行右侧绿色像素连成 1 段且总跨度 <= 10 DIP。
+// 勾在气泡内部右下角（2026-12-04 时间/勾外置修订），扫描区取气泡范围。
+// 断言绿色像素连成 1 段且总跨度 <= 10 DIP。
 func TestReadTicksOverlap(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		st := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
@@ -456,11 +458,12 @@ func TestReadTicksOverlap(t *testing.T) {
 		tester.Advance(400 * time.Millisecond)
 		tester.Frame()
 		img := tester.Image()
-		tm, ok := tester.Find("13:01")
+		mt, ok := tester.Find("我的消息")
 		if !ok {
-			t.Fatalf("dark=%v 找不到时间文本: %v", dark, tester.Texts())
+			t.Fatalf("dark=%v 找不到消息文字: %v", dark, tester.Texts())
 		}
-		zone := ui.Rect{X: tm.X + tm.W, Y: tm.Y - 6, W: 40, H: tm.H + 12}
+		// outgoing 气泡 = 文字 rect 外扩 padding(9, 34, 9, 14)
+		zone := ui.Rect{X: mt.X - 14, Y: mt.Y - 9, W: mt.W + 14 + 34, H: mt.H + 18}
 		green := func(r, g, b uint8) bool {
 			return g > 150 && int(g)-int(r) > 60 && int(g)-int(b) > 30
 		}
@@ -499,6 +502,118 @@ func TestReadTicksOverlap(t *testing.T) {
 		}
 		if segs != 1 || gb.W > 10 {
 			t.Fatalf("dark=%v 双勾应重叠成 1 段且跨度<=10 DIP，实际段数=%d 跨度=%.2f bbox=%+v", dark, segs, gb.W, gb)
+		}
+	}
+}
+
+// 2026-12-04 像素回归：第四列（会话信息）顶部不应有横线。
+// 根因记录：chatInfoColumn 原 BorderWidth(1,0,0,0)，mygo 边框是 CSS 顺序
+// (top,right,bottom,left)，画出来的是顶部 1px 线；改为 (0,0,0,1) 左侧竖边框。
+// 断言：宽屏下第四列顶部 3 DIP 条带内与背景色差异>25 的像素 < 50 个
+// （修复前一条 1 DIP 线在 scale 2 下约 1300+ 像素）。
+func TestChatInfoColumnNoTopLine(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		st := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline, ChatInfoPanel: true,
+			Chats: []ChatRow{{ID: 1, Title: "Synthetic", Initial: "S"}}, SelectedChatID: 1,
+			Messages: []MessageRow{{ID: 1, ChatID: 1, Text: "消息", TimeLabel: "13:00", Status: MessageSent}}}
+		app := New(st, Callbacks{})
+		tester := ui.NewTesterWith(app.view, 1280, 800, ui.TesterOptions{Dark: dark}) // W≥1112 且详情打开，第四列出现
+		tester.SetScale(2)
+		tester.Frame()
+		tester.Advance(400 * time.Millisecond)
+		tester.Frame()
+		img := tester.Image()
+		title, ok := tester.Find("会话信息")
+		if !ok {
+			t.Fatalf("dark=%v 找不到「会话信息」标题（第四列未出现？）: %v", dark, tester.Texts())
+		}
+		// 第四列左缘 ≈ 标题 X - 左 padding(24)，宽 detailW=340
+		strip := ui.Rect{X: title.X - 24, Y: 0, W: 340, H: 3}
+		base := img.RGBAAt(int((strip.X+2)*2), int(1*2)) // 条带内背景色
+		_, n := scanPixels(img, strip, 2, func(r, g, b uint8) bool {
+			return colorDist(r, g, b, base.R, base.G, base.B) > 25
+		})
+		if n >= 50 {
+			t.Fatalf("dark=%v 第四列顶部 3 DIP 条带内出现 %d 个异于背景的像素，疑似仍有顶部横线: strip=%+v base=#%02x%02x%02x", dark, n, strip, base.R, base.G, base.B)
+		}
+	}
+}
+
+// 2026-12-04 像素回归：深色模式下时间放在气泡外部（2026-12-04 时间/勾外置修订），
+// 落在消息区深色背景 #18181b 上，文字要足够亮。TextMuted(#a1a1aa) 与背景距离约 417。
+// 断言时间文字框内与背景色距离最大的像素 > 300。
+func TestDarkOutgoingTimeLegible(t *testing.T) {
+	st := State{Screen: ScreenMain, Theme: ThemeDark, Connection: ConnectionOnline,
+		Chats: []ChatRow{{ID: 1, Title: "Synthetic", Initial: "S"}}, SelectedChatID: 1,
+		Messages: []MessageRow{{ID: 1, ChatID: 1, Text: "我的消息", TimeLabel: "13:01", Outgoing: true, Status: MessageSent}}}
+	app := New(st, Callbacks{})
+	tester := ui.NewTesterWith(app.view, 900, 700, ui.TesterOptions{Dark: true})
+	tester.SetScale(2)
+	tester.Frame()
+	tester.Advance(400 * time.Millisecond)
+	tester.Frame()
+	img := tester.Image()
+	tm, ok := tester.Find("13:01")
+	if !ok {
+		t.Fatalf("找不到时间文本: %v", tester.Texts())
+	}
+	maxD := 0
+	x0, y0 := int(tm.X*2), int(tm.Y*2)
+	x1, y1 := int((tm.X+tm.W)*2), int((tm.Y+tm.H)*2)
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			c := img.RGBAAt(x, y)
+			if d := colorDist(c.R, c.G, c.B, 24, 24, 27); d > maxD { // 深色消息区背景 #18181b
+				maxD = d
+			}
+		}
+	}
+	if maxD <= 300 {
+		t.Fatalf("深色下气泡外时间文字与背景最大距离仅 %d（应>300），时间颜色太暗: timeRect=%+v", maxD, tm)
+	}
+}
+
+// 2026-12-04 几何回归：时间放在气泡外部且下对齐——对方消息时间在气泡右侧，
+// 我的消息时间在气泡左侧；两者底边与气泡底边对齐（±2.5 DIP 内）。
+func TestTimeOutsideBubbleBottomAligned(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		st := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
+			Chats: []ChatRow{{ID: 1, Title: "Synthetic", Initial: "S"}}, SelectedChatID: 1,
+			Messages: []MessageRow{
+				{ID: 1, ChatID: 1, Text: "对方消息", TimeLabel: "13:00", Status: MessageRead},
+				{ID: 2, ChatID: 1, Text: "我的消息", TimeLabel: "13:01", Outgoing: true, Status: MessageSent},
+			}}
+		app := New(st, Callbacks{})
+		tester := ui.NewTesterWith(app.view, 900, 700, ui.TesterOptions{Dark: dark})
+		tester.SetScale(2)
+		tester.Frame()
+		tester.Advance(400 * time.Millisecond)
+		tester.Frame()
+
+		inText, ok1 := tester.Find("对方消息")
+		outText, ok2 := tester.Find("我的消息")
+		inTime, ok3 := tester.Find("13:00")
+		outTime, ok4 := tester.Find("13:01")
+		if !ok1 || !ok2 || !ok3 || !ok4 {
+			t.Fatalf("dark=%v 找不到消息/时间文本: %v", dark, tester.Texts())
+		}
+		// 气泡 rect = 文字 rect 外扩 padding(9, padR, 9, 14)；incoming padR=14, outgoing padR=34
+		inBubble := ui.Rect{X: inText.X - 14, Y: inText.Y - 9, W: inText.W + 28, H: inText.H + 18}
+		outBubble := ui.Rect{X: outText.X - 14, Y: outText.Y - 9, W: outText.W + 48, H: outText.H + 18}
+
+		// 对方消息：时间在气泡右侧外部、下对齐
+		if inTime.X < inBubble.X+inBubble.W-1 {
+			t.Fatalf("dark=%v 对方消息时间应在气泡右侧外部: time=%+v bubble=%+v", dark, inTime, inBubble)
+		}
+		if d := (inTime.Y + inTime.H) - (inBubble.Y + inBubble.H); d < -2.5 || d > 2.5 {
+			t.Fatalf("dark=%v 对方消息时间应与气泡底对齐，偏差 %.2f DIP: time=%+v bubble=%+v", dark, d, inTime, inBubble)
+		}
+		// 我的消息：时间在气泡左侧外部、下对齐
+		if outTime.X+outTime.W > outBubble.X+1 {
+			t.Fatalf("dark=%v 自己消息时间应在气泡左侧外部: time=%+v bubble=%+v", dark, outTime, outBubble)
+		}
+		if d := (outTime.Y + outTime.H) - (outBubble.Y + outBubble.H); d < -2.5 || d > 2.5 {
+			t.Fatalf("dark=%v 自己消息时间应与气泡底对齐，偏差 %.2f DIP: time=%+v bubble=%+v", dark, d, outTime, outBubble)
 		}
 	}
 }

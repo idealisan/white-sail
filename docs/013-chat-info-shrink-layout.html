@@ -431,7 +431,9 @@
     <tr><td>11.5 第四列头像区分割线</td><td><strong>去掉</strong>会话信息面板中大头像/昵称/类型下方的 1 DIP 横线（原 <code>ui.Box(c).Height(1).Background(t.Border)</code>，2026-12-04 用户反馈顶部多余的边界线）；第四列只保留左侧 1 DIP 竖边框作为列分隔。</td></tr>
     <tr><td>11.6 发送按钮箭头居中</td><td>发送键 <code>Padding(6,12)</code>（覆盖按钮默认左右 14）：原内容区宽只剩 44-28=16 DIP，20px 箭头溢出，mygo 在内容溢出时 justify center 退化为 start，箭头右偏 2 DIP（像素实测 dx=+2.00）；改窄后内容区恰为 20 DIP，箭头居中 dx=0.00。回归测试 <code>TestSendArrowCentered</code>（浅/深色 |dx|≤0.75 DIP）。</td></tr>
     <tr><td>11.7 输入框文字纵向居中</td><td>搜索框与消息输入框均 <code>Padding(5,10,7,10)</code>，补偿字体 line box 与墨水中心的 1 DIP 偏差（实测 dy=+1.00 → 0.00），见 011 第 8 节。</td></tr>
-    <tr><td>11.8 不改的项</td><td>第二列会话列表选中行保持整行实心 <code>Accent</code>（与导航栏浅色激活态的不一致是刻意为之）；气泡内时间/状态行间距保持现状；气泡尖角路径事故见 016/017 修订记录。</td></tr>
+    <tr><td>11.8 第四列顶部横线（真正的根因）</td><td><code>chatInfoColumn</code> / <code>chatInfoStackPage</code> / <code>contentStackPage</code> 原 <code>BorderWidth(1,0,0,0)</code>，mygo 边框是 CSS 顺序 (top,right,bottom,left)，画出来的是<strong>顶部 1px 横线</strong>而非左侧竖线（2026-12-04 用户再次反馈第四区域顶部仍有细线）；改为 <code>BorderWidth(0,0,0,1)</code>，与其他三列一致：只有列间竖线、无顶部线。回归测试 <code>TestChatInfoColumnNoTopLine</code>（宽屏第四列顶部 3 DIP 条带内异于背景的像素 &lt;50）。</td></tr>
+    <tr><td>11.9 消息时间/勾外置</td><td>时间移到气泡外部下对齐（对方在气泡右、自己在气泡左），自己的状态勾移到气泡内部右下角，不再占气泡内单独一行（2026-12-04 用户要求，mygo 原型渲染确认）；详见 016 修订记录与 <code>TestTimeOutsideBubbleBottomAligned</code>。</td></tr>
+    <tr><td>11.10 不改的项</td><td>第二列会话列表选中行保持整行实心 <code>Accent</code>（与导航栏浅色激活态的不一致是刻意为之）；气泡尖角路径事故见 016/017 修订记录。</td></tr>
   </tbody>
 </table>
 
