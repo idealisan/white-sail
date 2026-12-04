@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"image"
 	"strings"
 	"testing"
 	"time"
@@ -291,7 +292,8 @@ func TestBubblePathFilledAndStroked(t *testing.T) {
 }
 
 // 016 修订（2026-12-04）：状态勾只出现在自己发出的消息上；已读显示两个「✓」
-// （渲染时重叠 1/2），已发送一个「✓」，对方消息不显示勾。
+// （第二个负左 Margin -13，像素上重叠 1/2，见 TestReadTicksOverlap），
+// 已发送一个「✓」，对方消息不显示勾。
 func TestStatusTicksOnlyOnOutgoing(t *testing.T) {
 	countTicks := func(msgs ...MessageRow) int {
 		st := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
@@ -316,6 +318,188 @@ func TestStatusTicksOnlyOnOutgoing(t *testing.T) {
 	}
 	if n := countTicks(MessageRow{ID: 1, ChatID: 1, Text: "我的消息", TimeLabel: "13:01", Outgoing: true, Status: MessageSent}); n != 1 {
 		t.Fatalf("自己消息已发送应显示一个勾，实际 %d 个", n)
+	}
+}
+
+// scanPixels 在 img 中扫描 DIP 矩形 r（scale 为 tester scale）内满足 pred 的像素，
+// 返回命中 bbox（DIP）与命中数。
+func scanPixels(img *image.RGBA, r ui.Rect, scale float32, pred func(r, g, b uint8) bool) (ui.Rect, int) {
+	x0, y0 := int(r.X*scale), int(r.Y*scale)
+	x1, y1 := int((r.X+r.W)*scale), int((r.Y+r.H)*scale)
+	minX, minY, maxX, maxY := 1<<30, 1<<30, -1, -1
+	n := 0
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			c := img.RGBAAt(x, y)
+			if pred(c.R, c.G, c.B) {
+				n++
+				if x < minX {
+					minX = x
+				}
+				if x > maxX {
+					maxX = x
+				}
+				if y < minY {
+					minY = y
+				}
+				if y > maxY {
+					maxY = y
+				}
+			}
+		}
+	}
+	if n == 0 {
+		return ui.Rect{}, 0
+	}
+	return ui.Rect{X: float32(minX) / scale, Y: float32(minY) / scale,
+		W: float32(maxX-minX+1) / scale, H: float32(maxY-minY+1) / scale}, n
+}
+
+func colorDist(r1, g1, b1, r2, g2, b2 uint8) int {
+	d := int(r1) - int(r2)
+	if d < 0 {
+		d = -d
+	}
+	d2 := int(g1) - int(g2)
+	if d2 < 0 {
+		d2 = -d2
+	}
+	d3 := int(b1) - int(b2)
+	if d3 < 0 {
+		d3 = -d3
+	}
+	return d + d2 + d3
+}
+
+// 2026-12-04 像素回归：发送按钮箭头在按钮内横向居中。
+// 根因记录：默认 Padding 左右 14 使内容区只剩 16 DIP，20px 箭头溢出，
+// justify center 溢出时退化为 start，箭头右偏 2 DIP（实测 dx=+2.00）。
+// 修复为 Padding(6,12) 后断言 |dx| <= 0.75 DIP。
+func TestSendArrowCentered(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		st := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
+			Chats: []ChatRow{{ID: 1, Title: "Synthetic", Initial: "S"}}, SelectedChatID: 1,
+			Messages: []MessageRow{{ID: 1, ChatID: 1, Text: "消息", TimeLabel: "13:00", Outgoing: true, Status: MessageSent}}}
+		app := New(st, Callbacks{})
+		app.d.message = "非空，让发送按钮启用"
+		tester := ui.NewTesterWith(app.view, 900, 700, ui.TesterOptions{Dark: dark})
+		tester.SetScale(2)
+		tester.Frame()
+		tester.Advance(400 * time.Millisecond)
+		tester.Frame()
+		img := tester.Image()
+		btn, ok := tester.Find("发送")
+		if !ok {
+			t.Fatalf("dark=%v 找不到发送按钮: %v", dark, tester.Texts())
+		}
+		// 底色取按钮内左缘 3 DIP 处（避开圆角与箭头）
+		base := img.RGBAAt(int((btn.X+3)*2), int((btn.Y+btn.H/2)*2))
+		inner := ui.Rect{X: btn.X + 5, Y: btn.Y + 5, W: btn.W - 10, H: btn.H - 10}
+		arrow, n := scanPixels(img, inner, 2, func(r, g, b uint8) bool {
+			return colorDist(r, g, b, base.R, base.G, base.B) > 90
+		})
+		if n == 0 {
+			t.Fatalf("dark=%v 按钮内找不到箭头像素", dark)
+		}
+		dx := (arrow.X + arrow.W/2) - (btn.X + btn.W/2)
+		if dx < -0.75 || dx > 0.75 {
+			t.Fatalf("dark=%v 箭头横向偏移 %.2f DIP（应居中 ±0.75 内）: btn=%+v arrow=%+v", dark, dx, btn, arrow)
+		}
+	}
+}
+
+// 2026-12-04 像素回归：搜索框 placeholder 文字纵向居中。
+// 根因记录：TextInput 默认 Padding 上下 6/6 时，line box 居中但文字墨水中心偏下
+// 1 DIP（实测 dy=+1.00）；改为 Padding(5,10,7,10) 抵消后断言 |dy| <= 0.75 DIP。
+func TestSearchInputTextCentered(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		st := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
+			Chats: []ChatRow{{ID: 1, Title: "Synthetic", Initial: "S"}}, SelectedChatID: 1}
+		app := New(st, Callbacks{})
+		tester := ui.NewTesterWith(app.view, 900, 700, ui.TesterOptions{Dark: dark})
+		tester.SetScale(2)
+		tester.Frame()
+		tester.Advance(400 * time.Millisecond)
+		tester.Frame()
+		img := tester.Image()
+		box, ok := tester.Find("搜索会话")
+		if !ok {
+			t.Fatalf("dark=%v 找不到搜索框: %v", dark, tester.Texts())
+		}
+		// 底色取框内左上 inset 3 DIP 处（表面填充）
+		base := img.RGBAAt(int((box.X+3)*2), int((box.Y+3)*2))
+		text, n := scanPixels(img, box, 2, func(r, g, b uint8) bool {
+			return colorDist(r, g, b, base.R, base.G, base.B) > 90
+		})
+		if n == 0 {
+			t.Fatalf("dark=%v 搜索框内找不到文字像素", dark)
+		}
+		dy := (text.Y + text.H/2) - (box.Y + box.H/2)
+		if dy < -0.75 || dy > 0.75 {
+			t.Fatalf("dark=%v 搜索框文字纵向偏移 %.2f DIP（应居中 ±0.75 内）: box=%+v text=%+v", dark, dy, box, text)
+		}
+	}
+}
+
+// 2026-12-04 像素回归：已读双勾渲染为重叠的一团绿色（第二个勾负左 Margin -13，
+// 中心距 = 勾宽一半），而不是两个分开的勾（修复前实测两段间隙 11 DIP、跨度 19 DIP）。
+// 断言时间行右侧绿色像素连成 1 段且总跨度 <= 10 DIP。
+func TestReadTicksOverlap(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		st := State{Screen: ScreenMain, Theme: ThemeLight, Connection: ConnectionOnline,
+			Chats: []ChatRow{{ID: 1, Title: "Synthetic", Initial: "S"}}, SelectedChatID: 1,
+			Messages: []MessageRow{{ID: 1, ChatID: 1, Text: "我的消息", TimeLabel: "13:01", Outgoing: true, Status: MessageRead}}}
+		app := New(st, Callbacks{})
+		tester := ui.NewTesterWith(app.view, 900, 700, ui.TesterOptions{Dark: dark})
+		tester.SetScale(2)
+		tester.Frame()
+		tester.Advance(400 * time.Millisecond)
+		tester.Frame()
+		img := tester.Image()
+		tm, ok := tester.Find("13:01")
+		if !ok {
+			t.Fatalf("dark=%v 找不到时间文本: %v", dark, tester.Texts())
+		}
+		zone := ui.Rect{X: tm.X + tm.W, Y: tm.Y - 6, W: 40, H: tm.H + 12}
+		green := func(r, g, b uint8) bool {
+			return g > 150 && int(g)-int(r) > 60 && int(g)-int(b) > 30
+		}
+		gb, n := scanPixels(img, zone, 2, green)
+		if n == 0 {
+			t.Fatalf("dark=%v 时间行右侧找不到绿色勾像素", dark)
+		}
+		// 按 x 列分段，间隙 > 3px（1.5 DIP）断开
+		x0, x1 := int(zone.X*2), int((zone.X+zone.W)*2)
+		y0, y1 := int(zone.Y*2), int((zone.Y+zone.H)*2)
+		colHit := map[int]bool{}
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				c := img.RGBAAt(x, y)
+				if green(c.R, c.G, c.B) {
+					colHit[x] = true
+				}
+			}
+		}
+		segs, start, last := 0, -1, -1
+		for x := x0; x <= x1; x++ {
+			hit := colHit[x]
+			if hit && start < 0 {
+				start = x
+			}
+			if !hit && start >= 0 && (last < 0 || x-last > 3) {
+				segs++
+				start = -1
+			}
+			if hit {
+				last = x
+			}
+		}
+		if start >= 0 {
+			segs++
+		}
+		if segs != 1 || gb.W > 10 {
+			t.Fatalf("dark=%v 双勾应重叠成 1 段且跨度<=10 DIP，实际段数=%d 跨度=%.2f bbox=%+v", dark, segs, gb.W, gb)
+		}
 	}
 }
 

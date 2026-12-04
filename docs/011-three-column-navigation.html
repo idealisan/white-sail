@@ -206,6 +206,7 @@
   <thead><tr><th style="width:34%">事项</th><th>修订</th></tr></thead>
   <tbody>
     <tr><td>第二列搜索框形状</td><td>由圆角矩形改为<strong>胶囊（pill）</strong>：<code>Height(36).Radius(18)</code>，圆角 = 高的一半，左右两侧呈半圆（用户要求，2026-12-04）。</td></tr>
+    <tr><td>搜索框文字纵向居中</td><td><code>Padding(5,10,7,10)</code>（默认上下 6/6）：像素实测默认 padding 下 placeholder 墨水中心偏下 1 DIP（line box 居中但 baseline 偏下，<code>layoutInput</code> 按 line.Height 居中），上减 1 下加 1 抵消后 dy=0.00；消息输入框同样处理。回归测试 <code>TestSearchInputTextCentered</code>（浅/深色 |dy|≤0.75 DIP）。</td></tr>
   </tbody>
 </table>
 

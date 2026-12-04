@@ -166,7 +166,10 @@ func (a *App) chatPane(c *ui.Context, width float32) {
 		ui.Row(c).Padding(10, 10, 6, 10).Children(func() {
 			// 搜索框为胶囊形（pill）：高 36、圆角 18 = 高的一半，左右两侧呈半圆
 			// （2026-12-04 用户要求，不再是圆角矩形）。
-			search := ui.TextInput(c, &a.d.search).Placeholder("搜索会话...").Grow(1).Height(36).Radius(18).Label("搜索会话")
+			// Padding 上下 5/7（默认 6/6）：像素实测默认 padding 下文字墨水中心偏下 1 DIP
+			// （line box 居中但 baseline 偏下），上减 1、下加 1 正好抵消（2026-12-04 修订）。
+			search := ui.TextInput(c, &a.d.search).Placeholder("搜索会话...").Grow(1).Height(36).Radius(18).
+				Padding(5, 10, 7, 10).Label("搜索会话")
 			if search.Changed() {
 				logAction("chat_search", "query_len", len(a.d.search))
 				a.handler.OnSearch(a.d.search)
@@ -629,7 +632,10 @@ func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
 			ui.Row(c).Justify(ui.End).Gap(4).Padding(4, 0, 0, 0).Children(func() {
 				ui.Text(c, msg.TimeLabel).FontSize(11).TextColor(t.TextMuted)
 				// 状态勾只显示在自己发出的消息上，对方消息不显示（2026-12-04 用户要求）。
-				// 已读双勾画成两个单独的「✓」并向左负 margin 半个勾宽，视觉上重叠 1/2；
+				// 已读双勾 = 两个 Text，第二个负左 Margin -13 DIP：像素实测 11px 「✓」的
+				// box 宽（advance）≈11 DIP、勾墨水宽≈4 DIP、行 Gap=4，故 -13 后两勾中心距
+				// = 11+4-13 = 2 DIP = 勾宽的一半，即相互重叠 1/2。注意 Margin 是 CSS 顺序
+				// (top,right,bottom,left)，负值要写在第四个参数（此前写成第一个曾只向上偏移）。
 				// 勾用浅绿色，深色主题换亮绿（2026-12-04 用户要求）。
 				if msg.Outgoing {
 					tick := ui.Hex("#22c55e") // 浅绿（浅色主题）
@@ -639,7 +645,7 @@ func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
 					switch msg.Status {
 					case MessageRead:
 						ui.Text(c, "✓").FontSize(11).TextColor(tick)
-						ui.Text(c, "✓").FontSize(11).TextColor(tick).Margin(-3, 0, 0, 0)
+						ui.Text(c, "✓").FontSize(11).TextColor(tick).Margin(0, 0, 0, -13)
 					case MessageSent:
 						ui.Text(c, "✓").FontSize(11).TextColor(tick)
 					case MessageSending:
@@ -737,11 +743,15 @@ func (a *App) composer(c *ui.Context) {
 	ui.Row(c).Height(64).AlignItems(ui.Center).Gap(10).Padding(10, 16).Background(t.Background).
 		BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
 		// 输入框与发送键等高 40 DIP、垂直对齐（2026-12-04 修订：之前高度不一致）。
-		in := ui.TextInput(c, &a.d.message).Placeholder("输入消息...").Grow(1).Height(40).Label("消息")
+		// 输入框同样 Padding 上下 5/7，文字纵向居中（同搜索框，2026-12-04 修订）。
+		in := ui.TextInput(c, &a.d.message).Placeholder("输入消息...").Grow(1).Height(40).
+			Padding(5, 10, 7, 10).Label("消息")
 		// 发送键为圆角矩形，箭头用 SVG 绘制（方案 A：线性圆头，线宽 2），
 		// 不再使用字符；无障碍名称仍为「发送」。
-		// 箭头在按钮内横向+纵向居中（2026-12-04 用户反馈箭头偏移）。
-		send := ui.PrimaryButton(c, "").Width(44).Height(40).Radius(t.Radius).
+		// Padding 左右 12（默认 14）：按钮内容区宽 44-24=20，恰好放下 20px 箭头；
+		// 默认 14 时内容区只剩 16，箭头溢出，justify center 在溢出时退化为 start，
+		// 箭头整体右偏 2 DIP（2026-12-04 像素实测 dx=+2.00），改窄 padding 后居中。
+		send := ui.PrimaryButton(c, "").Width(44).Height(40).Radius(t.Radius).Padding(6, 12).
 			AlignItems(ui.Center).Justify(ui.Center).
 			Label("发送").Tooltip("发送").Disabled(strings.TrimSpace(a.d.message) == "")
 		send.Children(func() {

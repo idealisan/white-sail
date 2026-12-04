@@ -108,7 +108,7 @@
     <tr><td>尖端与头像的缝隙</td><td>原「间隔 8 DIP + 尖端伸出 7 DIP」只剩 1 DIP 缝隙，看着太紧；改为<strong>间隔 10 DIP + 伸出 6 DIP</strong>，缝隙 4 DIP。<code>bubbleShape</code> 的 <code>tip</code> 常量 7→6，消息行 <code>Gap(8)</code>→<code>Gap(10)</code>。</td></tr>
     <tr><td>矮气泡尖角</td><td>复核后确认<strong>无需修订</strong>：单行短消息气泡高约 55 DIP，尖角底边（中心 ±5）不会触发「收敛到下角圆角」保护，尖角完整；截图放大验证（TMP/uigen/gui）无压扁现象。</td></tr>
     <tr><td>incoming 路径塌陷事故（017）</td><td><strong>已修复</strong>：原实现只镜像了尖角侧竖边（edge/sign），远侧竖边坐标未镜像，incoming 闭合路径塌陷成「左缘一条带+尖角」，Fill/Stroke 只画出尖角三角、气泡主体透明（像素实测见 docs/017）。修复后 edge 与 far 同时镜像，路径为完整一圈；回归测试 <code>TestBubblePathFilledAndStroked</code> 逐像素断言填充中心/尖角内 = 底色、尖角外 = 背景、尖角侧竖边有描边（浅色+深色）。</td></tr>
-    <tr><td>状态勾（时间行右侧）</td><td>2026-12-04 修订：<strong>对方消息不显示状态勾</strong>（只显示时间）；只有自己的消息显示。已发送单勾「✓」、已读双勾画成<strong>两个单独的 Text、第二个负 Margin(-3) 与第一个重叠约 1/2</strong>；勾的颜色<strong>浅绿色 #22c55e</strong>（浅色主题）、<strong>#4ade80</strong>（深色主题）；发送中「…」保持 TextMuted、失败「!」为 Danger。回归测试 <code>TestStatusTicksOnlyOnOutgoing</code>。</td></tr>
+    <tr><td>状态勾（时间行右侧）</td><td>2026-12-04 修订：<strong>对方消息不显示状态勾</strong>（只显示时间）；只有自己的消息显示。已发送单勾「✓」、已读双勾 = 两个 Text，第二个 <code>Margin(0,0,0,-13)</code>（CSS 顺序 top,right,bottom,left，负值在第四位），像素实测 11px「✓」box 宽≈11 DIP、勾墨水宽≈4 DIP、行 Gap 4，中心距 = 11+4-13 = 2 DIP = 勾宽一半，即重叠 1/2（首轮误把负值写在第一位只造成了纵向偏移，实测两勾间隙 11 DIP 完全未重叠，已修正）；勾的颜色<strong>浅绿色 #22c55e</strong>（浅色主题）、<strong>#4ade80</strong>（深色主题）；发送中「…」保持 TextMuted、失败「!」为 Danger。回归测试 <code>TestStatusTicksOnlyOnOutgoing</code>（文本计数）与 <code>TestReadTicksOverlap</code>（逐像素断言绿色连成 1 段、跨度≤10 DIP）。</td></tr>
   </tbody>
 </table>
 
