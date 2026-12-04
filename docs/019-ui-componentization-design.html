@@ -43,7 +43,64 @@
   <li>列表项沿用现有 <code>Key</code> 机制（<code>chatList.Key</code>），组件化不影响虚拟列表。</li>
 </ul>
 
-<h2>3. 组件清单与 props 设计</h2>
+<h2>3. 窗口树与组件清单</h2>
+
+<h3>3.1 窗口树（root = 窗口；互斥页面各自成 root，分别绘制）</h3>
+<p class="sub">约定：<code>▣</code> = 本方案要抽出的组件（纯渲染函数，props + 回调，不依赖 <code>*App</code>）；其余为普通 mygo 元素。
+同一时刻只能存在一个 root 窗口：登录前的凭据页 / 登录页与登录后的主窗口互斥，代理面板是覆盖全窗的独立 root。
+树中标注了当前代码位置（括号内函数名），便于迁移时对照。</p>
+<pre>root 窗口 A — 登录前 · 凭据页（ScreenCredentials → credentials，screens.go）
+└─ Column（居中卡片）
+   ├─ 标题 + 说明文字
+   ├─ TextInput ×2（API ID / API Hash）
+   └─ Button「保存并继续」
+
+root 窗口 B — 登录前 · 登录页（ScreenLogin → login，screens.go；内部 LoginStep 三步互斥）
+└─ Column（居中卡片）
+   ├─ 步骤1 手机号：TextInput + Button「发送验证码」
+   ├─ 步骤2 验证码：TextInput + Button「登录」+ 返回
+   └─ 步骤3 密码：PasswordInput + Button「登录"
+
+root 窗口 C — 主窗口（ScreenMain / ScreenContacts / ScreenSettings 共用骨架 → main，mainwindow.go）
+└─ Row（列数随宽度自适应，013）
+   ├─ ▣ NavBar                              第一列，固定 72 DIP（navBar）
+   │  ├─ ▣ NavAvatar                       顶部当前用户头像（navAvatar）
+   │  └─ ▣ NavItem ×3                      会话 / 联系人 / 设置
+   ├─ ▣ SidePane                           第二列（sidePane：按 Screen 互斥切换三种面板）
+   │  ├─ ▣ ChatListPanel                   会话列表（chatPane）
+   │  │  ├─ ▣ SearchBar                    搜索胶囊（011 第8节）
+   │  │  ├─ SegmentedFilter               全部 / 未读 / 群组
+   │  │  └─ List → ▣ ChatListItem ×N       （chatRow）
+   │  │     = ▣ Avatar + 标题/摘要 + ▣ TimeLabel + 未读徽标 + 免打扰图标
+   │  ├─ ▣ ContactsPanel                   联系人列表（contactsPane）
+   │  │  └─ List → ▣ ContactListItem ×N    （contactRow）= ▣ Avatar + 名称 + 类型
+   │  └─ ▣ SettingsMenu                    设置菜单（settingsPane）= 菜单项 ×N
+   ├─ ▣ ContentColumn                      第三列（contentColumn / 窄屏为覆盖页 contentStackPage）
+   │  ├─ ▣ Conversation                    会话页（conversation）
+   │  │  ├─ ▣ ConversationHeader           标题 + 连接状态 + 菜单按钮；窄屏覆盖页加返回箭头
+   │  │  ├─ ▣ MessageList                  （messages）= List → ▣ MessageBubble ×N
+   │  │  │  └─ ▣ MessageBubble             （messageBubble，016 第二轮布局）
+   │  │  │     ├─ ▣ Avatar
+   │  │  │     ├─ 气泡（bubbleShape 一体路径 + 正文文本）
+   │  │  │     ├─ ▣ TimeLabel             时间外置：气泡外、下对齐（对方在气泡右 / 自己在气泡左）
+   │  │  │     └─ ▣ StatusTicks           仅 outgoing，气泡内部右下角（双勾重叠 1/2）
+   │  │  └─ ▣ Composer                     （composer）= TextInput + 发送 Button
+   │  ├─ ▣ ContactInfoPanel                联系人详情（contactDetail，contacts.go）
+   │  └─ ▣ SettingsContent                 设置内容页（settingsContent，settings.go）= 各 Section
+   └─ ▣ ChatInfoPanel                      第四列会话信息：宽屏 chatInfoColumn 并排参与布局；
+      │                                    窄屏 chatInfoStackPage 作 Absolute 覆盖页（树形不变，仅容器方式不同）
+      └─ 面板本体（chatInfoBody）= ▣ Avatar + 昵称 + 类型 + 设置行（settingRow）列表 + 说明文字
+         （覆盖页形态在面板本体上方多一个返回箭头）
+
+root 窗口 D — 代理面板（State.ProxyPanel=true 时独占全窗覆盖 → proxyPanel，proxy.go）
+└─ Column
+   ├─ 头部：返回箭头 + 标题
+   └─ ▣ ProxySection（列表与编辑表单互斥）
+      ├─ ▣ ProxyListItem ×N                （proxyRow：名称 + 类型 + 状态 + 编辑入口）
+      └─ ▣ ProxyEditForm                   （proxyEditForm：表单 + 测试结果 + 底部按钮行 删除/保存）</pre>
+<p class="sub">窄屏（modeNarrow / modeListDetail / modeDetail）下第三、第四列以 Absolute 覆盖页渲染，组件树不变，只是容器由「并排」变为「覆盖」（AC-38/39/40）。</p>
+
+<h3>3.2 组件 props 速查</h3>
 <table>
   <thead><tr><th style="width:16%">组件</th><th style="width:30%">props（数据 + 回调）</th><th style="width:22%">当前代码</th><th>复用场景</th></tr></thead>
   <tbody>
