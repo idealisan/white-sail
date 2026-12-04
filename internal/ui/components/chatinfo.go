@@ -9,6 +9,8 @@ import (
 // ChatInfoPanelProps 是会话信息面板主体的输入：只需要选中的会话行。
 type ChatInfoPanelProps struct {
 	Chat *view.ChatRow
+	// AvatarSource 是上层注入的本地头像加载器。
+	AvatarSource func(path string) ui.ImageSource
 }
 
 // ChatInfoPanel 渲染第四列的主体内容（宽屏列与窄屏覆盖页共用，019 §5-4）：
@@ -23,9 +25,12 @@ func ChatInfoPanel(c *ui.Context, p ChatInfoPanelProps) {
 	if chat.IsGroup {
 		kind = "群组"
 	}
-	ui.Box(c).Size(72, 72).Radius(36).Background(avatarColor(chat.AvatarColor)).
-		AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-		ui.Text(c, chat.Initial).FontSize(28).FontWeight(600).TextColor(white)
+	Avatar(c, AvatarProps{
+		Initial: chat.Initial,
+		Color:   avatarColor(chat.AvatarColor),
+		Size:    72,
+		Source:  loadAvatar(p.AvatarSource, chat.AvatarPath),
+		Label:   "头像：" + chat.Title,
 	})
 	ui.Text(c, chat.Title).FontSize(18).FontWeight(600).TextColor(t.Text).
 		MaxLines(2).Ellipsis("...")

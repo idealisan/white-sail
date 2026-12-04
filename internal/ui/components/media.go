@@ -23,14 +23,20 @@ type MediaProps struct {
 	Kind  view.MessageKind
 	Media *view.MessageMedia // 为 nil 时按空元数据兜底渲染
 	// Caption 是媒体消息的说明文字（MessageRow.Text），渲染在媒体块下方，
-	// 走现有文本样式（13 DIP、可选中、主题正文色）；空则不渲染。
+	// 走现有文本样式（13 DIP、可选中）；空则不渲染。
 	Caption string
+	// CaptionColor 是说明文字颜色；零值（A=0）时回退主题正文色。
+	// 自己消息的气泡用主题强调色底，需传 AccentText 保证可读。
+	CaptionColor ui.Color
 }
 
 // isMediaKind 判断 Kind 是否为富媒体类型（零值 / KindText 走现有纯文本气泡）。
 func isMediaKind(k view.MessageKind) bool {
 	switch k {
-	case view.KindPhoto, view.KindAudio, view.KindVideo, view.KindFile, view.KindLink, view.KindOther:
+	case view.KindPhoto, view.KindAudio, view.KindVoice, view.KindVideo, view.KindVideoNote,
+		view.KindFile, view.KindLink, view.KindSticker, view.KindGIF, view.KindLocation,
+		view.KindContact, view.KindPoll, view.KindDice, view.KindGame, view.KindStory,
+		view.KindOther:
 		return true
 	}
 	return false
@@ -48,19 +54,23 @@ func MediaBlock(c *ui.Context, p MediaProps) {
 		switch p.Kind {
 		case view.KindPhoto:
 			mediaPhotoPlaceholder(c, m)
-		case view.KindVideo:
+		case view.KindVideo, view.KindVideoNote:
 			mediaVideoPlaceholder(c, m)
-		case view.KindAudio:
+		case view.KindAudio, view.KindVoice:
 			mediaAudioBar(c, m)
 		case view.KindFile:
 			mediaFileRow(c, m)
 		case view.KindLink:
 			mediaLinkCard(c, m)
 		default:
-			ui.Text(c, "[不支持的消息类型]").FontSize(13).TextColor(t.TextMuted)
+			mediaGenericBlock(c, mediaKindLabel(p.Kind), mediaThumbHint(m))
 		}
 		if p.Caption != "" {
-			ui.Text(c, p.Caption).FontSize(13).Selectable().TextColor(t.Text)
+			captionColor := p.CaptionColor
+			if captionColor.A == 0 {
+				captionColor = t.Text
+			}
+			ui.Text(c, p.Caption).FontSize(13).Selectable().TextColor(captionColor)
 		}
 	})
 }
@@ -90,6 +100,44 @@ func mediaThumbHint(m *view.MessageMedia) string {
 		return fmt.Sprintf("%d×%d", m.Width, m.Height)
 	}
 	return ""
+}
+
+// mediaKindLabel 返回无专用卡片的媒体类型文案。
+func mediaKindLabel(k view.MessageKind) string {
+	switch k {
+	case view.KindSticker:
+		return "贴纸"
+	case view.KindGIF:
+		return "动图"
+	case view.KindLocation:
+		return "位置"
+	case view.KindContact:
+		return "联系人"
+	case view.KindPoll:
+		return "投票"
+	case view.KindDice:
+		return "骰子"
+	case view.KindGame:
+		return "游戏"
+	case view.KindStory:
+		return "故事"
+	default:
+		return "附件"
+	}
+}
+
+// mediaGenericBlock 是其他媒体（贴纸/位置/投票等）的通用占位块。
+func mediaGenericBlock(c *ui.Context, label, hint string) {
+	ui.Box(c).Width(mediaCardWidth).Height(120).Radius(8).
+		Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center).
+		Children(func() {
+			ui.Column(c).AlignItems(ui.Center).Gap(4).Children(func() {
+				ui.Text(c, label).FontSize(15).FontWeight(600).TextColor(mediaPlaceholderFG(c))
+				if hint != "" {
+					ui.Text(c, hint).FontSize(11).TextColor(mediaPlaceholderFG(c))
+				}
+			})
+		})
 }
 
 // mediaCoverHeight 按媒体宽高比计算占位块高度：宽固定 mediaCardWidth，

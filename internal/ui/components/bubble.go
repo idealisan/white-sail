@@ -16,14 +16,13 @@ func Bubble(c *ui.Context, p BubbleProps) {
 	t := c.Theme()
 	bubbleBackground := t.Surface
 	bubbleBorder := t.Border
+	textColor := t.Text
 	if p.Outgoing {
-		if t.Dark {
-			bubbleBackground = ui.RGB(43, 82, 120)
-			bubbleBorder = ui.RGB(58, 104, 148)
-		} else {
-			bubbleBackground = ui.RGBA(220, 240, 255, 1)
-			bubbleBorder = ui.RGB(185, 217, 245)
-		}
+		// 自己消息使用主题强调色，浅色 / 深色下都与系统主题保持一致，
+		// 不再硬编码浅蓝底色（AC: 气泡使用 Accent / AccentText）。
+		bubbleBackground = t.Accent
+		bubbleBorder = t.AccentHover
+		textColor = t.AccentText
 	}
 
 	padR := bubblePadR(p.Outgoing)
@@ -42,7 +41,7 @@ func Bubble(c *ui.Context, p BubbleProps) {
 		if p.Content != nil {
 			p.Content(c)
 		} else {
-			ui.Text(c, p.Text).FontSize(13).Selectable().TextColor(t.Text)
+			ui.Text(c, p.Text).FontSize(13).Selectable().TextColor(textColor)
 		}
 		StatusTicks(c, StatusTicksProps{Outgoing: p.Outgoing, Status: p.Status, Dark: t.Dark})
 	})

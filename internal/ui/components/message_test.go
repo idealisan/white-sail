@@ -19,16 +19,12 @@ func renderComponent(viewFn func(c *ui.Context), dark bool) *ui.Tester {
 	return tester
 }
 
-// TestBubbleFillAndStroke 断言气泡是「填充 + 描边」两层：outgoing 气泡用专属
-// 填充色（浅蓝 220,240,255 / 深色 43,82,120），描边色也能扫到（019 §5-2 验收）。
+// TestBubbleFillAndStroke 断言气泡是「填充 + 描边」两层：outgoing 气泡跟随
+// 主题强调色（Accent / AccentHover），描边色也能扫到（019 §5-2 验收）。
 func TestBubbleFillAndStroke(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		var fill, border ui.Color
-		if dark {
-			fill, border = ui.RGB(43, 82, 120), ui.RGB(58, 104, 148)
-		} else {
-			fill, border = ui.RGB(220, 240, 255), ui.RGB(185, 217, 245)
-		}
+		th := themeOf(dark)
+		fill, border := th.Accent, th.AccentHover
 		tester := renderComponent(func(c *ui.Context) {
 			Bubble(c, BubbleProps{Text: "你好", Outgoing: true, Status: view.MessageSent})
 		}, dark)
@@ -111,8 +107,9 @@ func TestTimeOutsideBubble(t *testing.T) {
 	}
 	img := tester.Image()
 	whole := ui.Rect{X: 0, Y: 0, W: 400, H: 240}
+	accent := themeOf(false).Accent
 	bubbleBBox, n := scanPixels(img, whole, 2, func(r, g, b uint8) bool {
-		return colorDist(r, g, b, 220, 240, 255) <= 6
+		return colorDist(r, g, b, accent.R, accent.G, accent.B) <= 6
 	})
 	if n < 100 {
 		t.Fatalf("扫不到 outgoing 气泡填充，n=%d", n)
@@ -121,10 +118,10 @@ func TestTimeOutsideBubble(t *testing.T) {
 	if timeR.X+timeR.W > bubbleBBox.X+0.5 {
 		t.Fatalf("时间应在气泡左侧外部: time=%+v bubble=%+v", timeR, bubbleBBox)
 	}
-	// 底边对齐 ±1 DIP
+	// 底边对齐 ±2.5 DIP（016 记录的容差；字体行高在 2x 渲染下有 1~2 DIP 取整误差）。
 	dy := (timeR.Y + timeR.H) - (bubbleBBox.Y + bubbleBBox.H)
-	if dy < -1 || dy > 1 {
-		t.Fatalf("时间应与气泡底边对齐 ±1 DIP，实测 dy=%.2f: time=%+v bubble=%+v", dy, timeR, bubbleBBox)
+	if dy < -2.5 || dy > 2.5 {
+		t.Fatalf("时间应与气泡底边对齐 ±2.5 DIP，实测 dy=%.2f: time=%+v bubble=%+v", dy, timeR, bubbleBBox)
 	}
 }
 

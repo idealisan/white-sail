@@ -67,8 +67,10 @@ func (a *App) sidePane(c *ui.Context, width float32) {
 // 导航回调里的日志、窄屏栈复位与事件回抛由 App 在回调中接线。
 func (a *App) navBar(c *ui.Context) {
 	components.NavBar(c, components.NavBarProps{
-		AvatarColor: a.state.Account.AvatarColor,
-		Initial:     accountInitial(a.state.Account),
+		AvatarColor:  a.state.Account.AvatarColor,
+		Initial:      accountInitial(a.state.Account),
+		AvatarPath:   a.state.Account.AvatarPath,
+		AvatarSource: a.avatarSource,
 		OnAvatarClick: func() {
 			logAction("nav_avatar", "screen", ScreenSettings, "section", SettingsAccount)
 			a.handler.OnNavigate(ScreenSettings)
@@ -86,8 +88,10 @@ func (a *App) navBar(c *ui.Context) {
 // navAvatar 薄包装器：委托给 components.NavAvatar（019 §5-4）。
 func (a *App) navAvatar(c *ui.Context) {
 	components.NavAvatar(c, components.NavAvatarProps{
-		AvatarColor: a.state.Account.AvatarColor,
-		Initial:     accountInitial(a.state.Account),
+		AvatarColor:  a.state.Account.AvatarColor,
+		Initial:      accountInitial(a.state.Account),
+		AvatarPath:   a.state.Account.AvatarPath,
+		AvatarSource: a.avatarSource,
 		OnClick: func() {
 			logAction("nav_avatar", "screen", ScreenSettings, "section", SettingsAccount)
 			a.handler.OnNavigate(ScreenSettings)
@@ -96,9 +100,13 @@ func (a *App) navAvatar(c *ui.Context) {
 	})
 }
 
-// accountInitial 取账户头像的首字：优先用户名首字符，其次脱敏手机号末位，最后「我」。
+// accountInitial 取账户头像的首字：优先显示名首字符，其次用户名首字符，
+// 再其次脱敏手机号末位，最后「我」。
 func accountInitial(ac Account) string {
-	if s := strings.TrimSpace(ac.Username); s != "" {
+	for _, s := range []string{ac.DisplayName, ac.Username} {
+		if s = strings.TrimSpace(s); s == "" {
+			continue
+		}
 		for _, r := range s {
 			return string(r)
 		}
@@ -138,6 +146,7 @@ func (a *App) chatPane(c *ui.Context, width float32) {
 			logAction("chat_filter", "filter", int(filter))
 			a.handler.OnFilter(filter)
 		},
+		AvatarSource: a.avatarSource,
 		OnSelectChat: func(id int64) {
 			logAction("chat_select", "chat_id", id)
 			a.handler.OnSelectChat(id)
@@ -153,8 +162,9 @@ func (a *App) chatPane(c *ui.Context, width float32) {
 // components.ChatListItem（019 §5-3）。保留未导出方法名，ui_test.go 可直接调用。
 func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 	components.ChatListItem(c, components.ChatListItemProps{
-		Chat:     chat,
-		Selected: chat.ID == a.state.SelectedChatID,
+		Chat:         chat,
+		Selected:     chat.ID == a.state.SelectedChatID,
+		AvatarSource: a.avatarSource,
 		OnSelect: func() {
 			logAction("chat_select", "chat_id", chat.ID)
 			a.handler.OnSelectChat(chat.ID)
@@ -268,7 +278,7 @@ func (a *App) chatInfoStackPage(c *ui.Context, pageW float32) {
 // chatInfoBody 薄包装器：第四列主体内容（宽屏列与窄屏覆盖页共用）委托给
 // components.ChatInfoPanel（019 §5-4）。
 func (a *App) chatInfoBody(c *ui.Context, chat *ChatRow) {
-	components.ChatInfoPanel(c, components.ChatInfoPanelProps{Chat: chat})
+	components.ChatInfoPanel(c, components.ChatInfoPanelProps{Chat: chat, AvatarSource: a.avatarSource})
 }
 
 // contentStackPage 是窄屏下第三列的覆盖页：从右侧滑入，头部带返回箭头，
@@ -372,10 +382,11 @@ func (a *App) messages(c *ui.Context) {
 	a.messageList.FollowEnd = true
 	a.messageList.KeepOffset = true
 	components.MessageList(c, components.MessageListProps{
-		List:     &a.messageList,
-		Scroll:   &a.messageScroll,
-		Msgs:     a.state.Messages,
-		FindChat: a.findChat,
+		List:         &a.messageList,
+		Scroll:       &a.messageScroll,
+		Msgs:         a.state.Messages,
+		FindChat:     a.findChat,
+		AvatarSource: a.avatarSource,
 	})
 	if a.state.HasMoreMessages {
 		if a.messageScroll.Y <= messageLoadEarlierDIPs {
@@ -393,17 +404,30 @@ func (a *App) messages(c *ui.Context) {
 	} else {
 		a.loadEarlierArmed = false
 	}
+	// 接近列表底部时加载更晚消息；初始 MaxY 为 0 时布局尚未完成，跳过。
+	if a.state.HasMoreNewer && a.messageScroll.MaxY > 0 &&
+		a.messageScroll.Y >= a.messageScroll.MaxY-messageLoadEarlierDIPs {
+		if !a.loadNewerArmed {
+			a.loadNewerArmed = true
+			chatID := a.state.SelectedChatID
+			scrollY := a.messageScroll.Y
+			logAction("messages_load_newer", "chat_id", chatID, "scroll_y", scrollY)
+			go a.handler.OnLoadNewer(chatID)
+		}
+	} else {
+		a.loadNewerArmed = false
+	}
 }
 
 // messageBubble 薄包装器：整条消息（头像 + 气泡 + 外置时间 + 勾）委托给
 // components.MessageItem（019 §5-2）。保留未导出标识符，ui_test.go 与探针可直接调用。
 func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
-	components.MessageItem(c, components.MessageItemProps{Msg: msg, FindChat: a.findChat})
+	components.MessageItem(c, components.MessageItemProps{Msg: msg, FindChat: a.findChat, AvatarSource: a.avatarSource})
 }
 
 // messageAvatar 薄包装器：委托给 components.MessageAvatar（019 §5-2）。
 func (a *App) messageAvatar(c *ui.Context, msg MessageRow) {
-	components.MessageAvatar(c, components.MessageItemProps{Msg: msg, FindChat: a.findChat})
+	components.MessageAvatar(c, components.MessageItemProps{Msg: msg, FindChat: a.findChat, AvatarSource: a.avatarSource})
 }
 
 // bubbleShape 薄包装器：委托给 components.BubbleShape（019 §5-2）。

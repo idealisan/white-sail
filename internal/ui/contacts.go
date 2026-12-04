@@ -10,11 +10,12 @@ import (
 // 薄包装器：委托给 components.ContactListPanel（docs/019 §5 第4步）。
 func (a *App) contactsPane(c *ui.Context, width float32) {
 	components.ContactListPanel(c, components.ContactListPanelProps{
-		Width:      width,
-		Contacts:   a.state.Contacts,
-		SelectedID: a.state.SelectedContactID,
-		List:       &a.contactList,
-		OnSelect:   a.onSelectContact,
+		Width:        width,
+		Contacts:     a.state.Contacts,
+		SelectedID:   a.state.SelectedContactID,
+		List:         &a.contactList,
+		AvatarSource: a.avatarSource,
+		OnSelect:     a.onSelectContact,
 	})
 }
 
@@ -32,9 +33,10 @@ func (a *App) onSelectContact(id int64) {
 // contactRow 薄包装器：委托给 components.ContactListItem（docs/019 §5 第4步）。
 func (a *App) contactRow(c *ui.Context, contact ContactRow) {
 	components.ContactListItem(c, components.ContactListItemProps{
-		Contact:  contact,
-		Selected: contact.ID == a.state.SelectedContactID,
-		OnSelect: a.onSelectContact,
+		Contact:      contact,
+		Selected:     contact.ID == a.state.SelectedContactID,
+		AvatarSource: a.avatarSource,
+		OnSelect:     a.onSelectContact,
 	})
 }
 
@@ -44,8 +46,9 @@ func (a *App) contactRow(c *ui.Context, contact ContactRow) {
 // 宽屏第三列与窄屏覆盖页共用该组件。
 func (a *App) contactDetail(c *ui.Context, stacked bool) {
 	components.ContactInfoPanel(c, components.ContactInfoPanelProps{
-		Contact: a.findContact(a.state.SelectedContactID),
-		Stacked: stacked,
+		Contact:      a.findContact(a.state.SelectedContactID),
+		Stacked:      stacked,
+		AvatarSource: a.avatarSource,
 		OnClose: func() {
 			logAction("stack_back", "source", "button", "kind", "content")
 			a.requestStackClose("content")

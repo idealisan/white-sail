@@ -25,6 +25,7 @@ type drafts struct {
 	search         string
 	filter         int // ui.Segmented 需要 *int，回调时再转 ChatFilter
 	message        string
+	showPhone      bool // 设置页手机号是否临时显示完整值
 
 	// 代理输入草稿：密码只在这里，绝不写入 State 或日志。
 	proxyEnabled                               bool
@@ -57,8 +58,13 @@ type App struct {
 
 	// messageScroll 跟踪消息列表滚动位置，用于到顶自动加载更早消息。
 	messageScroll ui.ScrollState
-	// loadEarlierArmed 防止同一滚动位置每帧重复触发加载。
+	// loadEarlierArmed / loadNewerArmed 防止同一滚动位置每帧重复触发加载。
 	loadEarlierArmed bool
+	loadNewerArmed   bool
+
+	// 头像解码缓存：键为本地文件路径，失败后不再每帧重试。
+	avatarSources map[string]ui.ImageSource
+	avatarFailed  map[string]bool
 }
 
 // New 创建 UI 控制器。handler 通常为上层 app 的实现，也可传 Callbacks。
@@ -66,7 +72,9 @@ func New(state State, handler EventHandler) *App {
 	if handler == nil {
 		handler = Callbacks{}
 	}
-	a := &App{state: state, handler: handler}
+	a := &App{state: state, handler: handler,
+		avatarSources: make(map[string]ui.ImageSource),
+		avatarFailed:  make(map[string]bool)}
 	a.syncProxyDraft(state)
 	slog.Info("ui app created", "screen", state.Screen, "theme", state.Theme)
 	return a

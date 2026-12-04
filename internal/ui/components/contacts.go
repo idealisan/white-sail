@@ -13,46 +13,45 @@ import (
 type ContactListItemProps struct {
 	Contact  view.ContactRow
 	Selected bool
+	// AvatarSource 是上层注入的本地头像加载器；nil 时回退首字母占位。
+	AvatarSource func(path string) ui.ImageSource
 	// OnSelect 点击行时触发；只切换详情、不自动打开会话（AC-31），由调用方接线。
 	OnSelect func(id int64)
 }
 
-// ContactListItem 渲染联系人列表的一行：头像 + 名称 + 类型。
+// ContactListItem 渲染联系人列表的一行：整栏矩形 + 底部分隔线，头像 + 名称 + 类型。
 // 只展示会话元数据，不读取消息内容。
 func ContactListItem(c *ui.Context, p ContactListItemProps) {
 	t := c.Theme()
 	contact := p.Contact
 	selected := p.Selected
-	row := ui.Box(c).Height(60).Padding(9, 12).Radius(0).Cursor(ui.CursorPointer).
-		Label(contact.Title)
+	row := ui.Box(c).Height(64).Padding(10, 14).Radius(0).Cursor(ui.CursorPointer).
+		Label(contact.Title).BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
+	primary := t.Text
+	secondary := t.TextMuted
 	if selected {
 		row.Background(t.Accent)
+		primary, secondary = t.AccentText, t.AccentText.Alpha(0.82)
 	} else if row.Hovered() {
 		row.Background(t.SurfaceHover)
 	}
 	row.Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(12).Children(func() {
-			ui.Box(c).Size(34, 34).Radius(17).Background(avatarColor(contact.AvatarColor)).
-				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, contact.Initial).FontSize(13).TextColor(white)
+			Avatar(c, AvatarProps{
+				Initial: contact.Initial,
+				Color:   avatarColor(contact.AvatarColor),
+				Size:    38,
+				Source:  loadAvatar(p.AvatarSource, contact.AvatarPath),
+				Label:   "头像：" + contact.Title,
 			})
 			ui.Column(c).Gap(2).Children(func() {
-				textColor := t.Text
-				if selected {
-					textColor = t.AccentText
-				}
-				ui.Text(c, contact.Title).FontSize(14).TextColor(textColor).
+				ui.Text(c, contact.Title).FontSize(14).TextColor(primary).
 					MaxLines(1).Ellipsis("...")
 				kind := "私聊"
 				if contact.IsGroup {
 					kind = "群组"
 				}
-				// 选中行底色是 Accent，次要文字也要换成 AccentText。
-				kindColor := t.TextMuted
-				if selected {
-					kindColor = t.AccentText
-				}
-				ui.Text(c, kind).FontSize(11).TextColor(kindColor)
+				ui.Text(c, kind).FontSize(11).TextColor(secondary)
 			})
 		})
 	})
@@ -68,8 +67,9 @@ type ContactListPanelProps struct {
 	Contacts   []view.ContactRow
 	SelectedID int64
 	// List 是虚拟列表状态，由调用方持有并跨帧复用（019 §8：组件自身不留跨帧可变状态）。
-	List     *ui.ListState
-	OnSelect func(id int64)
+	List         *ui.ListState
+	AvatarSource func(path string) ui.ImageSource
+	OnSelect     func(id int64)
 }
 
 // ContactListPanel 渲染第二列的联系人列表：标题区 + 虚拟列表。
@@ -95,9 +95,10 @@ func ContactListPanel(c *ui.Context, p ContactListPanelProps) {
 				return
 			}
 			ContactListItem(c, ContactListItemProps{
-				Contact:  p.Contacts[i],
-				Selected: p.Contacts[i].ID == p.SelectedID,
-				OnSelect: p.OnSelect,
+				Contact:      p.Contacts[i],
+				Selected:     p.Contacts[i].ID == p.SelectedID,
+				AvatarSource: p.AvatarSource,
+				OnSelect:     p.OnSelect,
 			})
 		}).Grow(1).Padding(0).Gap(0)
 	})
@@ -108,6 +109,8 @@ func ContactListPanel(c *ui.Context, p ContactListPanelProps) {
 type ContactInfoPanelProps struct {
 	Contact *view.ContactRow // nil 表示尚未选中联系人
 	Stacked bool             // true = 窄屏覆盖页，顶部显示返回箭头（AC-39）
+	// AvatarSource 是上层注入的本地头像加载器。
+	AvatarSource func(path string) ui.ImageSource
 	// OnClose 窄屏覆盖页返回箭头。
 	OnClose func()
 	// OnSendMessage 「发消息」按钮：进入对应会话。
@@ -135,9 +138,12 @@ func ContactInfoPanel(c *ui.Context, p ContactInfoPanelProps) {
 			}
 
 			ui.Row(c).AlignItems(ui.Center).Gap(14).Margin(6, 0, 0, 0).Children(func() {
-				ui.Box(c).Size(64, 64).Radius(32).Background(avatarColor(contact.AvatarColor)).
-					AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Text(c, contact.Initial).FontSize(24).FontWeight(600).TextColor(white)
+				Avatar(c, AvatarProps{
+					Initial: contact.Initial,
+					Color:   avatarColor(contact.AvatarColor),
+					Size:    64,
+					Source:  loadAvatar(p.AvatarSource, contact.AvatarPath),
+					Label:   "头像：" + contact.Title,
 				})
 				ui.Column(c).Gap(4).Children(func() {
 					ui.Text(c, contact.Title).FontSize(19).FontWeight(600).TextColor(t.Text).

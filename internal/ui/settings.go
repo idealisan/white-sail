@@ -55,7 +55,13 @@ func (a *App) settingsContent(c *ui.Context, stacked bool) {
 		Stacked:    stacked,
 		BackButton: func(c *ui.Context) { a.stackBackButton(c, "返回设置", "content") },
 
-		AccountPhone: s.Account.Phone, AccountUsername: s.Account.Username,
+		AccountPhone: s.Account.Phone, AccountPhoneFull: s.Account.PhoneFull,
+		AccountUsername: s.Account.Username, AccountDisplayName: s.Account.DisplayName,
+		ShowPhone: a.d.showPhone,
+		OnTogglePhone: func() {
+			a.d.showPhone = !a.d.showPhone
+			logAction("settings_phone_visibility", "visible", a.d.showPhone)
+		},
 		OnLogout: func() {
 			logAction("settings_logout")
 			a.handler.OnLogout()
@@ -86,7 +92,13 @@ func settingsTitle(section SettingsSection) string {
 
 func (a *App) settingsAccount(c *ui.Context) {
 	components.AccountSection(c, components.AccountSectionProps{
-		Phone: a.state.Account.Phone, Username: a.state.Account.Username,
+		Phone: a.state.Account.Phone, PhoneFull: a.state.Account.PhoneFull,
+		Username: a.state.Account.Username, DisplayName: a.state.Account.DisplayName,
+		ShowPhone: a.d.showPhone,
+		OnTogglePhone: func() {
+			a.d.showPhone = !a.d.showPhone
+			logAction("settings_phone_visibility", "visible", a.d.showPhone)
+		},
 		OnLogout: func() {
 			logAction("settings_logout")
 			a.handler.OnLogout()

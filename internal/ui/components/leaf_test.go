@@ -307,10 +307,8 @@ func TestBubbleFilledAndStroked(t *testing.T) {
 	run := func(t *testing.T, dark, outgoing bool) {
 		th := themeOf(dark)
 		surface := th.Surface
-		outgoingBG := ui.RGBA(220, 240, 255, 1)
-		if dark {
-			outgoingBG = ui.RGB(43, 82, 120)
-		}
+		// 自己消息的气泡跟随主题强调色（AC: 气泡使用 Accent / AccentText）。
+		outgoingBG := th.Accent
 		wantFill := surface
 		if outgoing {
 			wantFill = outgoingBG
@@ -334,17 +332,29 @@ func TestBubbleFilledAndStroked(t *testing.T) {
 		b := ui.Rect{X: mt.X - 14, Y: mt.Y - 9, W: mt.W + 14 + padR, H: mt.H + 18}
 		// 填充中心采样取左内边距处（避开正文字墨水与尖角）
 		eqColor(t, "填充中心", at(img, b.X+7, b.Y+b.H/2), wantFill)
+		// 描边只有 1 DIP，2x 渲染下恰好在边缘像素上，单点采样会落到填充或背景；
+		// 在边缘 ±1 DIP 内找与填充、背景都明显不同的颜色，才说明描边存在。
+		edgeStroke := func(x, y float32) bool {
+			for _, dx := range []float32{-1, -0.5, 0, 0.5, 1} {
+				c := at(img, x+dx, y)
+				if colorDist(c.R, c.G, c.B, wantFill.R, wantFill.G, wantFill.B) > 12 &&
+					colorDist(c.R, c.G, c.B, th.Background.R, th.Background.G, th.Background.B) > 12 {
+					return true
+				}
+			}
+			return false
+		}
 		if outgoing {
 			eqColor(t, "尖角内", at(img, b.X+b.W+3, b.Y+17), wantFill)
 			eqColor(t, "尖角外", at(img, b.X+b.W+8, b.Y+17), th.Background)
-			if c := at(img, b.X+b.W, b.Y+17+12); c == th.Background {
-				t.Errorf("outgoing 尖角侧竖边应有描边，但取到背景色")
+			if !edgeStroke(b.X+b.W, b.Y+17+12) {
+				t.Errorf("outgoing 尖角侧竖边应有描边，但边缘附近只有填充或背景色")
 			}
 		} else {
 			eqColor(t, "尖角内", at(img, b.X-3, b.Y+17), wantFill)
 			eqColor(t, "尖角外", at(img, b.X-8, b.Y+17), th.Background)
-			if c := at(img, b.X, b.Y+17+12); c == th.Background {
-				t.Errorf("incoming 尖角侧竖边应有描边，但取到背景色")
+			if !edgeStroke(b.X, b.Y+17+12) {
+				t.Errorf("incoming 尖角侧竖边应有描边，但边缘附近只有填充或背景色")
 			}
 		}
 		n := countText(tester.Texts(), "✓")

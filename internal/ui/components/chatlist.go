@@ -10,45 +10,49 @@ import (
 type ChatListItemProps struct {
 	Chat     view.ChatRow
 	Selected bool
+	// AvatarSource 是上层注入的本地头像加载器；nil 时回退首字母占位。
+	AvatarSource func(path string) ui.ImageSource
 	// OnSelect 在行被点击时触发；日志、事件回抛与窄屏入栈逻辑由调用方在回调里接线。
 	OnSelect func()
 }
 
-// ChatListItem 渲染一行会话：左侧头像；中间标题（末尾跟免打扰图标）与摘要；
+// ChatListItem 渲染一行会话：整栏宽度的矩形，用底部分隔线切分，不再使用圆角
+// 或左右留白；左侧头像（真实图片优先）；中间标题（末尾跟免打扰图标）与摘要；
 // 右侧上下两行分别是未读数量和时间。
 func ChatListItem(c *ui.Context, p ChatListItemProps) {
 	t := c.Theme()
 	chat := p.Chat
 	selected := p.Selected
-	row := ui.Box(c).Height(60).Padding(9, 12).Cursor(ui.CursorPointer).Label(chat.Title)
+	row := ui.Box(c).Height(64).Padding(10, 14).Cursor(ui.CursorPointer).Label(chat.Title).
+		BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
+	primary := t.Text
+	secondary := t.TextMuted
 	if selected {
 		row.Background(t.Accent)
+		primary, secondary = t.AccentText, t.AccentText.Alpha(0.82)
 	} else if row.Hovered() {
 		row.Background(t.SurfaceHover)
 	}
 	row.Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-			avatarColor := avatarColor(chat.AvatarColor)
-			avatar := ui.Box(c).Size(38, 38).Radius(19).Background(avatarColor).
-				AlignItems(ui.Center).Justify(ui.Center)
-			avatar.Children(func() {
-				ui.Text(c, chat.Initial).FontSize(15).FontWeight(600).TextColor(white)
+			Avatar(c, AvatarProps{
+				Initial: chat.Initial,
+				Color:   avatarColor(chat.AvatarColor),
+				Size:    40,
+				Source:  loadAvatar(p.AvatarSource, chat.AvatarPath),
+				Label:   "头像：" + chat.Title,
 			})
 
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(5).Children(func() {
-					titleColor := t.Text
-					if selected {
-						titleColor = t.AccentText
-					}
-					ui.Text(c, chat.Title).FontSize(14).FontWeight(600).TextColor(titleColor).
+					ui.Text(c, chat.Title).FontSize(14).FontWeight(600).TextColor(primary).
 						MaxLines(1).Ellipsis("...").Shrink(1).MinWidth(0)
 					MutedIcon(c, chat.Muted, selected)
 					if chat.IsGroup {
 						badgeBackground, badgeText := t.SurfaceHover, t.TextMuted
 						if selected {
 							// 选中行底色是 Accent，次要标记也跟着换成 AccentText。
-							badgeBackground = t.AccentText.Alpha(0.18)
+							badgeBackground = t.AccentText.Alpha(0.16)
 							badgeText = t.AccentText
 						}
 						ui.Box(c).Padding(1, 5).Radius(4).Background(badgeBackground).Shrink(0).Children(func() {
@@ -56,12 +60,7 @@ func ChatListItem(c *ui.Context, p ChatListItemProps) {
 						})
 					}
 				})
-				// 选中行底色是 Accent，摘要不能再用 TextMuted，否则对比度不足。
-				summaryColor := t.TextMuted
-				if selected {
-					summaryColor = t.AccentText
-				}
-				ui.Text(c, chat.LastMessage).FontSize(12).TextColor(summaryColor).
+				ui.Text(c, chat.LastMessage).FontSize(12).TextColor(secondary).
 					MaxLines(1).Ellipsis("...")
 			})
 
@@ -73,6 +72,10 @@ func ChatListItem(c *ui.Context, p ChatListItemProps) {
 						badgeBackground = t.TextMuted
 						badgeText = t.Background
 					}
+					if selected {
+						badgeBackground = t.AccentText
+						badgeText = t.Accent
+					}
 					// 胶囊形徽标：宽度随数量文字自适应，长数量不贴边。
 					ui.Box(c).MinWidth(18).Height(17).Padding(1, 6).Radius(9).
 						Shrink(0).Background(badgeBackground).Label("未读数量").
@@ -83,11 +86,7 @@ func ChatListItem(c *ui.Context, p ChatListItemProps) {
 					// 保留未读徽标的高度，让时间始终贴在右下角。
 					ui.Box(c).Height(17)
 				}
-				timeColor := t.TextMuted
-				if selected {
-					timeColor = t.AccentText
-				}
-				ui.Text(c, chat.TimeLabel).FontSize(11).TextColor(timeColor)
+				ui.Text(c, chat.TimeLabel).FontSize(11).TextColor(secondary)
 			})
 		})
 	})
@@ -162,6 +161,8 @@ type ChatListPanelProps struct {
 	OnSearch func(query string)
 	Filter   *int
 	OnFilter func(filter view.ChatFilter)
+	// AvatarSource 是上层注入的本地头像加载器。
+	AvatarSource func(path string) ui.ImageSource
 	// OnSelectChat 在某一行被点击时触发（携带会话 ID）。
 	OnSelectChat func(id int64)
 }
@@ -199,15 +200,16 @@ func ChatListPanel(c *ui.Context, p ChatListPanelProps) {
 			}
 			chat := p.Chats[i]
 			ChatListItem(c, ChatListItemProps{
-				Chat:     chat,
-				Selected: chat.ID == p.SelectedID,
+				Chat:         chat,
+				Selected:     chat.ID == p.SelectedID,
+				AvatarSource: p.AvatarSource,
 				OnSelect: func() {
 					if p.OnSelectChat != nil {
 						p.OnSelectChat(chat.ID)
 					}
 				},
 			})
-		}).Grow(1)
+		}).Grow(1).Padding(0).Gap(0)
 	})
 }
 
