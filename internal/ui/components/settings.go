@@ -164,9 +164,14 @@ type SettingsContentProps struct {
 	NotificationsEnabled   bool
 	OnNotificationsChanged func(enabled bool)
 
+	// 外观分节
+	Theme          view.ThemeMode
+	OnThemeChanged func(theme view.ThemeMode)
+
 	// 凭据分节
 	APIID, APIHash    string
-	OnEditCredentials func(field string) // field 为 api_id / api_hash
+	OnEditCredentials func(field string)        // field 为 api_id / api_hash
+	OnSaveCredential  func(field, value string) // 就地保存单个凭据字段（弹层用）
 
 	// 代理分节：渲染器由上层注入，与登录前代理面板共用同一实现（015 AC-44）
 	ProxySection func(c *ui.Context)
@@ -179,38 +184,44 @@ type SettingsContentProps struct {
 func SettingsContent(c *ui.Context, p SettingsContentProps) {
 	t := c.Theme()
 	ui.Scroll(c).Grow(1).Scrollbars(true).Children(func() {
-		ui.Column(c).Fill().Padding(28, 32).Gap(14).Children(func() {
-			if p.Stacked && p.BackButton != nil {
-				ui.Row(c).AlignItems(ui.Center).Children(func() {
-					p.BackButton(c)
-				})
-			}
-			ui.Text(c, SettingsTitle(p.Section)).FontSize(24).FontWeight(600).TextColor(t.Text)
+		// ContentColumn：宽窗口下内容限宽居中，窄屏 stacked 占满（docs/031）。
+		ContentColumn(c, ContentColumnProps{Stacked: p.Stacked, Label: "content-column", Build: func(c *ui.Context) {
+			ui.Column(c).Fill().Padding(28, 32).Gap(14).Children(func() {
+				if p.Stacked && p.BackButton != nil {
+					ui.Row(c).AlignItems(ui.Center).Children(func() {
+						p.BackButton(c)
+					})
+				}
+				ui.Text(c, SettingsTitle(p.Section)).FontSize(24).FontWeight(600).TextColor(t.Text)
 
-			switch p.Section {
-			case view.SettingsAppearance:
-				AppearanceSection(c)
-			case view.SettingsNotifications:
-				NotificationsSection(c, NotificationsSectionProps{
-					Enabled: p.NotificationsEnabled, OnChanged: p.OnNotificationsChanged,
-				})
-			case view.SettingsCredentials:
-				CredentialsSection(c, CredentialsSectionProps{
-					APIID: p.APIID, APIHash: p.APIHash, OnEdit: p.OnEditCredentials,
-				})
-			case view.SettingsProxy:
-				SettingsProxySection(c, p.ProxySection)
-			case view.SettingsAbout:
-				AboutSection(c, AboutSectionProps{Version: p.Version})
-			default:
-				AccountSection(c, AccountSectionProps{
-					Phone: p.AccountPhone, PhoneFull: p.AccountPhoneFull,
-					Username: p.AccountUsername, DisplayName: p.AccountDisplayName,
-					ShowPhone: p.ShowPhone, OnTogglePhone: p.OnTogglePhone,
-					OnLogout: p.OnLogout,
-				})
-			}
-		})
+				switch p.Section {
+				case view.SettingsAppearance:
+					AppearanceSection(c, AppearanceSectionProps{
+						Theme: p.Theme, OnChanged: p.OnThemeChanged,
+					})
+				case view.SettingsNotifications:
+					NotificationsSection(c, NotificationsSectionProps{
+						Enabled: p.NotificationsEnabled, OnChanged: p.OnNotificationsChanged,
+					})
+				case view.SettingsCredentials:
+					CredentialsSection(c, CredentialsSectionProps{
+						APIID: p.APIID, APIHash: p.APIHash, OnEdit: p.OnEditCredentials,
+						OnSave: p.OnSaveCredential,
+					})
+				case view.SettingsProxy:
+					SettingsProxySection(c, p.ProxySection)
+				case view.SettingsAbout:
+					AboutSection(c, AboutSectionProps{Version: p.Version})
+				default:
+					AccountSection(c, AccountSectionProps{
+						Phone: p.AccountPhone, PhoneFull: p.AccountPhoneFull,
+						Username: p.AccountUsername, DisplayName: p.AccountDisplayName,
+						ShowPhone: p.ShowPhone, OnTogglePhone: p.OnTogglePhone,
+						OnLogout: p.OnLogout,
+					})
+				}
+			})
+		}})
 	})
 }
 
@@ -225,6 +236,7 @@ type AccountSectionProps struct {
 
 // AccountSection 渲染「账号」分节：系统设置式信息卡 + 手机号眼睛开关。
 func AccountSection(c *ui.Context, p AccountSectionProps) {
+	t := c.Theme()
 	phone := p.Phone
 	if p.ShowPhone && p.PhoneFull != "" {
 		phone = p.PhoneFull
@@ -241,72 +253,93 @@ func AccountSection(c *ui.Context, p AccountSectionProps) {
 	}
 
 	settingsCard(c, func() {
-		settingsValueRow(c, "手机号", phone, func() {
-			phoneEyeToggle(c, p.ShowPhone, p.OnTogglePhone)
+		SettingItem(c, SettingItemProps{
+			Title: "手机号", Subtitle: "登录所用号码",
+			Control: func(c *ui.Context) {
+				ui.Text(c, phone).FontSize(14).TextColor(c.Theme().TextMuted)
+				phoneEyeToggle(c, p.ShowPhone, p.OnTogglePhone)
+			},
 		})
 		settingsCardDivider(c, 142)
-		settingsValueRow(c, "用户名", username, nil)
+		SettingItem(c, SettingItemProps{
+			Title: "用户名", Subtitle: "他人可见的标识", Trailing: username,
+		})
 	})
 
-	t := c.Theme()
-	ui.Text(c, "手机号默认隐藏，点击眼睛按钮可在本机临时显示完整号码。").
-		FontSize(12).TextColor(t.TextMuted)
-	if ui.Button(c, "退出登录").Margin(6, 0, 0, 0).Clicked() && p.OnLogout != nil {
+	HintSetting(c, "手机号默认隐藏，点击眼睛按钮可在本机临时显示完整号码。")
+
+	// iOS 风格危险操作：独立的 Surface 卡片行，居中红色文字，整行可点。
+	logout := ui.Row(c).Fill().Height(52).Margin(10, 0, 0, 0).Radius(10).
+		Background(t.Surface).AlignItems(ui.Center).Justify(ui.Center).
+		Cursor(ui.CursorPointer).Label("退出登录")
+	if logout.Hovered() {
+		logout.Background(t.SurfaceHover)
+	}
+	logout.Children(func() {
+		ui.Text(c, "退出登录").FontSize(15).TextColor(t.Danger)
+	})
+	if logout.Clicked() && p.OnLogout != nil {
 		p.OnLogout()
 	}
 }
 
-// phoneEyeToggle 是手机号右侧的眼睛按钮：默认闭眼，点击切换显示/隐藏。
-//
-// 关键：mygo 只有在元素有子节点时才会执行 Draw 回调；纯 Draw 的 Box 不会
-// 绘制任何东西，看起来就像按钮不存在。这里放一个透明占位子节点，
-// 同时给按钮一个低对比度底和明确边框，确保在系统设置卡片里肉眼可见。
+// eyeOpenSVG / eyeClosedSVG 是 iOS 风格的眼睛图标（Feather 线框，等比 currentColor）。
+// 闭眼在睁眼基础上加一条斜线，语义清晰、与系统设置图标风格一致。
+var eyeOpenSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5 5.5 12 5.5 22.5 12 22.5 12 19 18.5 12 18.5 1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3"/></svg>`))
+var eyeClosedSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12S5 5.5 12 5.5c2.2 0 4.1.7 5.7 1.8M22.5 12S19 18.5 12 18.5c-2.2 0-4.1-.7-5.7-1.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg>`))
+
+// phoneEyeToggle 是手机号右侧的眼睛按钮：无边框、透明底，就是一个图标，
+// 点击切换显示/隐藏完整手机号。默认闭眼（隐藏）。
 func phoneEyeToggle(c *ui.Context, visible bool, onToggle func()) {
 	t := c.Theme()
-	button := ui.Box(c).Size(30, 26).Radius(6).Cursor(ui.CursorPointer).
-		Label("显示或隐藏完整手机号").AlignItems(ui.Center).Justify(ui.Center).
-		BorderWidth(1).BorderColor(t.Border)
+	button := ui.Box(c).Size(28, 28).Radius(6).Cursor(ui.CursorPointer).
+		Label("显示或隐藏完整手机号").AlignItems(ui.Center).Justify(ui.Center)
 	if button.Hovered() {
 		button.Background(t.SurfaceHover)
-	} else {
-		button.Background(t.Background)
 	}
-	button.Draw(func(p *ui.Painter, r ui.Rect) {
-		cx, cy := r.X+r.W/2, r.Y+r.H/2
-		ink := t.Text
-		var eye ui.Path
-		eye.MoveTo(cx-9, cy).
-			QuadTo(cx, cy-6.5, cx+9, cy).
-			QuadTo(cx, cy+6.5, cx-9, cy)
-		p.StrokePath(&eye, 1.6, ink)
-		var pupil ui.Path
-		pupil.MoveTo(cx, cy-3.2).
-			QuadTo(cx+3.2, cy, cx, cy+3.2).
-			QuadTo(cx-3.2, cy, cx, cy-3.2)
-		p.FillPath(&pupil, ink)
-		if !visible {
-			var slash ui.Path
-			slash.MoveTo(cx-9, cy+7).LineTo(cx+9, cy-7)
-			p.StrokePath(&slash, 1.6, ink)
-		}
-	})
-	// 透明占位子节点：让 mygo 执行上面的 Draw 回调。
 	button.Children(func() {
-		ui.Box(c).Size(1, 1).Background(ui.RGBA(0, 0, 0, 0))
+		icon := eyeClosedSVG
+		if visible {
+			icon = eyeOpenSVG
+		}
+		ui.Icon(c, icon).Size(18, 18).TextColor(t.TextMuted)
 	})
 	if button.Clicked() && onToggle != nil {
 		onToggle()
 	}
 }
 
-// AppearanceSection 渲染「外观」分节（现 settingsAppearance，纯展示）。
-func AppearanceSection(c *ui.Context) {
-	t := c.Theme()
+// AppearanceSectionProps 是「外观」分节的 props。
+type AppearanceSectionProps struct {
+	Theme     view.ThemeMode
+	OnChanged func(theme view.ThemeMode)
+}
+
+// AppearanceSection 渲染「外观」分节。
+// 用 ChoiceSetting（多选一：Segmented）接真实主题状态，切换经 OnChanged 上抛写 SQLite。
+func AppearanceSection(c *ui.Context, p AppearanceSectionProps) {
+	sel := 0 // 0 浅色 / 1 深色
+	if p.Theme == view.ThemeDark {
+		sel = 1
+	}
 	settingsCard(c, func() {
-		settingsValueRow(c, "主题", "跟随系统", nil)
+		ChoiceSetting(c, ChoiceSettingProps{
+			Title:    "主题模式",
+			Subtitle: "选择界面外观",
+			Options:  []string{"浅色", "深色"},
+			Selected: &sel,
+			OnChanged: func(i int) {
+				if p.OnChanged != nil {
+					if i == 1 {
+						p.OnChanged(view.ThemeDark)
+					} else {
+						p.OnChanged(view.ThemeLight)
+					}
+				}
+			},
+		})
 	})
-	ui.Text(c, "浅色 / 深色外观由系统设置决定，界面配色会自动适配。").
-		FontSize(12).TextColor(t.TextMuted)
+	HintSetting(c, "浅色 / 深色外观可随时切换，配色会自动适配。")
 }
 
 // NotificationsSectionProps 是「通知」分节的 props。
@@ -316,16 +349,19 @@ type NotificationsSectionProps struct {
 }
 
 // NotificationsSection 渲染「通知」分节（现 settingsNotifications）。
-// 复选框的值在组件内复制一份（与原实现一致），变化时通过 OnChanged 上抛。
+// 用统一的 SwitchSetting 条目：标题 + 说明 + Switch；值经 props 持有并上抛。
 func NotificationsSection(c *ui.Context, p NotificationsSectionProps) {
-	notify := p.Enabled
+	enabled := p.Enabled
 	settingsCard(c, func() {
-		ui.Row(c).MinHeight(48).Padding(10, 16).AlignItems(ui.Center).Children(func() {
-			ui.Checkbox(c, &notify, "允许新消息系统通知").OnChange(func() {
+		SwitchSetting(c, SwitchSettingProps{
+			Title:    "系统通知",
+			Subtitle: "接收新消息的桌面提醒",
+			Value:    &enabled,
+			OnChanged: func(on bool) {
 				if p.OnChanged != nil {
-					p.OnChanged(notify)
+					p.OnChanged(on)
 				}
-			})
+			},
 		})
 	})
 }
@@ -333,20 +369,38 @@ func NotificationsSection(c *ui.Context, p NotificationsSectionProps) {
 // CredentialsSectionProps 是「Telegram API 凭据」分节的 props。
 type CredentialsSectionProps struct {
 	APIID, APIHash string
-	OnEdit         func(field string) // field 为 api_id / api_hash
+	OnEdit         func(field string)        // field 为 api_id / api_hash
+	OnSave         func(field, value string) // 就地保存单个凭据字段
 }
 
-// CredentialsSection 渲染「凭据」分节（现 settingsCredentials）。
+// CredentialsSection 渲染「凭据」分节。
+// iOS 风格：右侧「›」箭头，整行可点，点击弹出 Modal 编辑层（不用「修改」按钮）。
 func CredentialsSection(c *ui.Context, p CredentialsSectionProps) {
-	editButton := func(field string) {
-		if ui.Button(c, "修改").Clicked() && p.OnEdit != nil {
-			p.OnEdit(field)
-		}
-	}
 	settingsCard(c, func() {
-		settingsValueRow(c, "api_id", p.APIID, func() { editButton("api_id") })
+		DetailSetting(c, DetailSettingProps{
+			Title: "api_id", Subtitle: "Telegram 应用标识",
+			Value: p.APIID, ValueLabel: "value-api_id", Placeholder: "输入 api_id",
+			OnSave: func(v string) {
+				if p.OnSave != nil {
+					p.OnSave("api_id", v)
+				} else if p.OnEdit != nil {
+					p.OnEdit("api_id")
+				}
+			},
+		})
 		settingsCardDivider(c, 142)
-		settingsValueRow(c, "api_hash", p.APIHash, func() { editButton("api_hash") })
+		DetailSetting(c, DetailSettingProps{
+			Title: "api_hash", Subtitle: "Telegram 应用密钥",
+			Value: p.APIHash, ValueLabel: "value-api_hash", ValueMaxRunes: 20,
+			Placeholder: "输入 api_hash",
+			OnSave: func(v string) {
+				if p.OnSave != nil {
+					p.OnSave("api_hash", v)
+				} else if p.OnEdit != nil {
+					p.OnEdit("api_hash")
+				}
+			},
+		})
 	})
 }
 
@@ -371,19 +425,20 @@ func AboutSection(c *ui.Context, p AboutSectionProps) {
 		version = "v0.1.0"
 	}
 	settingsCard(c, func() {
-		settingsValueRow(c, "版本", "White Sail "+version, nil)
+		SettingItem(c, SettingItemProps{Title: "版本", Subtitle: "应用版本", Trailing: "White Sail " + version})
 		settingsCardDivider(c, 142)
-		settingsValueRow(c, "数据", "仅保存在本机 SQLite", nil)
+		SettingItem(c, SettingItemProps{Title: "数据", Subtitle: "存储位置", Trailing: "仅保存在本机 SQLite"})
 		settingsCardDivider(c, 142)
-		settingsValueRow(c, "界面", "mygo 原生 UI", nil)
+		SettingItem(c, SettingItemProps{Title: "界面", Subtitle: "UI 框架", Trailing: "mygo 原生 UI"})
 	})
 }
 
 // settingsCard 是 iOS 设置页式分组卡片：一行行信息，底部用细分隔线切分。
+// 宽度 Fill 跟随 ContentColumn（不再固定 620），宽窗口下有上限、窄屏占满。
 func settingsCard(c *ui.Context, rows func()) {
 	t := c.Theme()
-	ui.Column(c).Width(620).Background(t.Surface).Radius(10).Border(1, t.Border).
-		Children(rows)
+	ui.Column(c).Fill().Background(t.Surface).Radius(10).Border(1, t.Border).
+		Label("settings-card").Children(rows)
 }
 
 func settingsCardDivider(c *ui.Context, inset float32) {

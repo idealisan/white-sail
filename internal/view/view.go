@@ -318,6 +318,9 @@ type EventHandler interface {
 	OnThemeChanged(theme ThemeMode)
 	OnNotificationsChanged(enabled bool)
 	OnEditCredentials()
+	// OnSaveCredential 就地保存单个凭据字段（field 为 api_id / api_hash），
+	// 供设置页的编辑弹层使用（docs/032）。
+	OnSaveCredential(field, value string)
 	OnLogout()
 	OnNavigate(screen Screen)
 	OnProxyOpen()
@@ -357,6 +360,7 @@ type Callbacks struct {
 	OnThemeChangedFn         func(theme ThemeMode)
 	OnNotificationsChangedFn func(enabled bool)
 	OnEditCredentialsFn      func()
+	OnSaveCredentialFn       func(field, value string)
 	OnLogoutFn               func()
 	OnNavigateFn             func(screen Screen)
 	OnProxyOpenFn            func()
@@ -464,6 +468,12 @@ func (c Callbacks) OnNotificationsChanged(enabled bool) {
 func (c Callbacks) OnEditCredentials() {
 	if c.OnEditCredentialsFn != nil {
 		c.OnEditCredentialsFn()
+	}
+}
+
+func (c Callbacks) OnSaveCredential(field, value string) {
+	if c.OnSaveCredentialFn != nil {
+		c.OnSaveCredentialFn(field, value)
 	}
 }
 func (c Callbacks) OnLogout() {

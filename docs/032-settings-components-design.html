@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>032 - 设置页控件盘点与组件化设计</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa;
+          --warn:#9a6700; --warn-bg:#fff8c5; --ok:#1a7f37; --ok-bg:#dafbe1; --bad:#cf222e; --bad-bg:#ffebe9; --blue:#0969da; --blue-bg:#ddf4ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 1rem 5rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+         font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:1080px; margin:0 auto; }
+  h1 { font-size:1.85rem; border-bottom:2px solid var(--border); padding-bottom:.5rem; }
+  h2 { font-size:1.3rem; margin-top:2.3rem; border-bottom:1px solid var(--border); padding-bottom:.3rem; }
+  h3 { font-size:1.08rem; margin-top:1.5rem; }
+  code { font-family:Consolas,monospace; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.05em .35em; font-size:.86em; }
+  pre { background:var(--code-bg); border:1px solid var(--border); border-radius:6px; padding:.9rem 1rem; overflow:auto; font-size:.84rem; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.87rem; }
+  th,td { border:1px solid var(--border); padding:.45rem .6rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .bad { border-left:4px solid var(--bad); background:var(--bad-bg); padding:.7rem 1rem; margin:1rem 0; }
+  .ok { border-left:4px solid var(--ok); background:var(--ok-bg); padding:.7rem 1rem; margin:1rem 0; }
+  .ctl { display:inline-block; border:1px solid #888; border-radius:5px; padding:3px 8px; background:#fff; font-family:monospace; font-size:12px; margin:2px; }
+  .sw { display:inline-block; width:34px; height:20px; border-radius:10px; background:#1a7f37; position:relative; vertical-align:middle; }
+  .sw::after { content:""; position:absolute; width:16px; height:16px; border-radius:50%; background:#fff; right:2px; top:2px; }
+  .seg { display:inline-flex; border:1px solid #888; border-radius:5px; overflow:hidden; }
+  .seg span { padding:3px 10px; border-right:1px solid #888; }
+  .seg span:last-child { border-right:0; }
+  .seg span.sel { background:#0969da; color:#fff; }
+  .chk { display:inline-block; width:14px; height:14px; border:1px solid #555; border-radius:3px; vertical-align:middle; text-align:center; line-height:12px; }
+  .inp { display:inline-block; border:1px solid #888; border-radius:4px; padding:3px 8px; min-width:120px; color:#656d76; }
+  .demo { border:1px solid var(--border); border-radius:8px; padding:12px; background:#fafafa; margin:1rem 0; }
+  .demo-row { display:flex; align-items:center; gap:14px; padding:8px 10px; border-bottom:1px solid #eee; font-size:13px; }
+  .demo-row:last-child { border-bottom:0; }
+  .demo-label { width:120px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>032 - 设置页控件盘点与组件化设计</h1>
+<p>配套 <code>031</code>（第三栏宽度约束）。本文聚焦：mygo 现成控件够不够、要补哪些自定义组件。</p>
+
+<h2>1. mygo UI 库现成控件盘点</h2>
+<p>逐一核对 mygo v0.9.0 的 <code>ui/api_gen.go</code>，以下控件都<strong>真实存在</strong>：</p>
+<table>
+  <tr><th>控件</th><th>API</th><th>能力</th><th>设置页可用？</th></tr>
+  <tr><td>开关</td><td><code>ui.Switch(c, &amp;on)</code></td><td>无障碍角色 Switch，点击/空格切换，<code>Changed</code> 回调</td><td class="ok">✓ 直接用（通知开关）</td></tr>
+  <tr><td>切换按钮</td><td><code>ui.Toggle(c, &amp;on, label)</code></td><td>按下态按钮，可带图标</td><td class="ok">✓ 工具栏场景</td></tr>
+  <tr><td>复选框</td><td><code>ui.Checkbox(c, &amp;checked, label)</code></td><td>勾选框 + 标签，<code>OnChange</code></td><td class="ok">✓ 多选多</td></tr>
+  <tr><td>下拉单选</td><td><code>ui.Select(c, &amp;selected, options)</code></td><td>下拉选择一项</td><td class="ok">✓ 多选一（但样式需统一）</td></tr>
+  <tr><td>分段控件</td><td><code>ui.Segmented(c, &amp;selected, labels...)</code></td><td>iOS 风格分段选择</td><td class="ok">✓ 多选一（推荐）</td></tr>
+  <tr><td>文本输入</td><td><code>ui.TextInput(c, &amp;value)</code></td><td>单行输入</td><td class="ok">✓ 直接用</td></tr>
+  <tr><td>多行文本</td><td><code>ui.TextArea(c, &amp;value)</code></td><td>多行输入</td><td class="ok">✓ 直接用</td></tr>
+  <tr><td>数字输入</td><td><code>ui.NumberInput(c, &amp;v, lo, hi, step)</code></td><td>带上下限/步长的数字</td><td class="ok">✓ 数值设置</td></tr>
+  <tr><td>滑杆</td><td><code>ui.Slider(c, &amp;v, lo, hi)</code></td><td>连续值调节</td><td class="ok">✓ 音量/大小</td></tr>
+  <tr><td>按钮</td><td><code>ui.Button(c, label)</code></td><td><code>Clicked()</code></td><td class="ok">✓ 已在用</td></tr>
+  <tr><td>文本</td><td><code>ui.Text(c, s)</code></td><td>字号/字重/颜色/省略</td><td class="ok">✓ 提示文本</td></tr>
+</table>
+
+<div class="ok">
+<strong>结论：底层原子控件 mygo 全部具备</strong>，不需要自己造 checkbox / switch / 输入框。
+缺的是把「标签 + 控件」组合成统一设置条的<strong>复合组件层</strong>。
+</div>
+
+<h2>2. 现有控件视觉示意</h2>
+<div class="demo">
+  <div class="demo-row"><span class="demo-label">系统通知</span><span class="sw"></span> <span class="ctl">ui.Switch</span></div>
+  <div class="demo-row"><span class="demo-label">主题模式</span><span class="seg"><span class="sel">浅色</span><span>深色</span><span>跟随系统</span></span> <span class="ctl">ui.Segmented</span></div>
+  <div class="demo-row"><span class="demo-label">开机自启</span><span class="chk">✓</span> <span class="ctl">ui.Checkbox</span></div>
+  <div class="demo-row"><span class="demo-label">API ID</span><span class="inp">输入…</span> <span class="ctl">ui.TextInput</span></div>
+  <div class="demo-row"><span class="demo-label">消息字体</span><span class="inp">13 ▾</span> <span class="ctl">ui.Select</span></div>
+</div>
+
+<h2>3. 设置页当前实现与缺口</h2>
+<h3>3.1 现状</h3>
+<pre><code>settingsCard(c)          // 固定 Width(620)，做卡片容器
+settingsCardDivider()    // 分割线
+settingsValueRow()       // 标签(110宽) + 值(Grow) + 可选 trailing
+SettingRow()             // 标签(90宽) + 值 + 可选「修改」按钮
+NotificationsSection → ui.Checkbox(c, &amp;notify, "允许新消息系统通知")  // 直接裸用控件
+</code></pre>
+
+<div class="bad">
+<strong>三个问题：</strong><br>
+① 没有统一的「设置条目」抽象——每个 Section 自己拼 Row，标签宽度有的 90 有的 110，不齐；<br>
+② 控件裸用（如通知直接放 Checkbox），没有「一行=标签+说明+控件」的统一结构；<br>
+③ 没有说明文字（subtitle）的位置，以后「标题 + 灰色说明 + 开关」这种常见条目无处安放。
+</div>
+
+<h3>3.2 未来会用到的条目类型（用户诉求）</h3>
+<table>
+  <tr><th>条目类型</th><th>底层控件</th><th>是否需要自定义</th></tr>
+  <tr><td>Switch 开关</td><td><code>ui.Switch</code></td><td class="ok">底层够用，包一层 SettingRow</td></tr>
+  <tr><td>多选一</td><td><code>ui.Segmented</code> / <code>ui.Select</code></td><td class="ok">底层够用，包一层</td></tr>
+  <tr><td>多选多</td><td><code>ui.Checkbox</code> × N</td><td class="ok">底层够用，包一层</td></tr>
+  <tr><td>文本输入框</td><td><code>ui.TextInput</code></td><td class="ok">底层够用，包一层</td></tr>
+  <tr><td>提示文本</td><td><code>ui.Text</code></td><td class="ok">底层够用，包一层</td></tr>
+</table>
+
+<h2>4. 自定义组件设计（建议新增）</h2>
+<p>只需新增<strong>一层薄封装</strong>——统一的「设置条目」组件，内部使用 mygo 原子控件，不重复造轮子。</p>
+
+<h3>4.1 SettingItem —— 通用设置条目骨架</h3>
+<pre><code>type SettingItemProps struct {
+  Title       string          // 主标题（必填）
+  Subtitle    string          // 灰色说明文字（可选）
+  Control     func(c *ui.Context)  // 右侧控件（Switch/Segmented/…）
+  OnClick     func()          // 整行可点（可选，如跳转子页）
+  Trailing    string          // 右侧文字（如「修改 >」）
+}
+
+// SettingItem 统一设置条：左侧标题+说明，右侧控件。
+// 所有设置条目共用它，保证标签宽度、行高、对齐一致。
+func SettingItem(c *ui.Context, p SettingItemProps) { … }
+</code></pre>
+
+<h3>4.2 便捷条目（基于 SettingItem 的薄封装）</h3>
+<pre><code>// SwitchSetting 开关条目：标题 + 说明 + Switch
+func SwitchSetting(c *ui.Context, p SwitchSettingProps) {
+  // p.Title, p.Subtitle, p.Value *bool, p.OnChanged
+  SettingItem(c, SettingItemProps{..., Control: func(c *ui.Context){
+    ui.Switch(c, p.Value).OnChange(p.OnChanged)
+  }})
+}
+
+// ChoiceSetting 多选一条目：标题 + Segmented / Select
+func ChoiceSetting(c *ui.Context, p ChoiceSettingProps) { … }
+// MultiChoiceSetting 多选多条目：Checkbox 组
+func MultiChoiceSetting(c *ui.Context, p MultiChoiceSettingProps) { … }
+// InputSetting 文本输入条目：标题 + TextInput
+func InputSetting(c *ui.Context, p InputSettingProps) { … }
+// HintSetting 纯提示文本条目
+func HintSetting(c *ui.Context, p HintSettingProps) { … }
+</code></pre>
+
+<h3>4.3 改造后的条目视觉</h3>
+<div class="demo">
+  <div class="demo-row"><span><b>系统通知</b><br><span style="color:#656d76;font-size:11px;">接收新消息的桌面提醒</span></span><span style="margin-left:auto;"><span class="sw"></span></span></div>
+  <div class="demo-row"><span><b>主题模式</b><br><span style="color:#656d76;font-size:11px;">跟随系统或手动选择</span></span><span style="margin-left:auto;"><span class="seg"><span class="sel">浅色</span><span>深色</span></span></span></div>
+  <div class="demo-row"><span><b>API ID</b><br><span style="color:#656d76;font-size:11px;">从 Telegram 官网获取</span></span><span style="margin-left:auto;"><span class="inp">输入…</span></span></div>
+  <div class="demo-row" style="color:#656d76;"><span>提示：修改凭据后需要重新启动应用。</span></div>
+</div>
+
+<h2>5. 实施建议</h2>
+<ol>
+  <li>新增 <code>components/setting_item.go</code>：SettingItem 骨架 + 5 个便捷条目。</li>
+  <li>把现有 Section（Notifications / Credentials / Appearance / About）改用新条目组件，统一标签宽度与行高。</li>
+  <li>配合 <code>031</code> 的 ContentColumn：settingsCard 去掉固定 620，改 <code>Fill()</code>。</li>
+  <li>补组件契约测试（各条目的控件渲染、点击回调）。</li>
+</ol>
+
+<h2>6. 待确认</h2>
+<ol>
+  <li>是否按本文新增 SettingItem + 5 个便捷条目？（还是先只做 SettingItem 骨架）</li>
+  <li>多选一用 Segmented 还是 Select？（建议：选项少用 Segmented，多用 Select）</li>
+  <li>与 031 的宽度改造合并成一个 PR，还是拆两个？</li>
+</ol>
+
+</div>
+</body>
+</html>
