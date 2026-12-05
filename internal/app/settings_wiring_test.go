@@ -24,8 +24,9 @@ func TestOnSaveCredentialPersists(t *testing.T) {
 	if got.APIHash != "newhash0123456789" {
 		t.Fatalf("api_hash 未写入: %q", got.APIHash)
 	}
-	if s := a.State(); s.APIHash == "" || s.APIHash == "newhash0123456789" {
-		t.Fatalf("state.APIHash 应脱敏回显: %q", s.APIHash)
+	// api_hash 不敏感，保存后状态应完整回显，供编辑弹层使用。
+	if s := a.State(); s.APIHash != "newhash0123456789" {
+		t.Fatalf("state.APIHash 应完整回显: %q", s.APIHash)
 	}
 }
 

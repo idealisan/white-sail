@@ -56,7 +56,7 @@ func (a *App) OnSubmitCredentials(apiID, apiHash string) {
 		s.Connection = view.ConnectionOffline
 		s.Error = ""
 		s.APIID = strconv.FormatInt(id, 10)
-		s.APIHash = maskSecret(hash)
+		s.APIHash = hash
 		s.CodeSentTo = ""
 		s.Account.Phone = ""
 	})

@@ -161,7 +161,7 @@ func initialState(settings domain.Settings, version string, hasSession bool) vie
 		NotificationsEnabled: settings.NotificationsEnabled,
 		Version:              version,
 		APIID:                strconv.FormatInt(settings.APIID, 10),
-		APIHash:              maskSecret(settings.APIHash),
+		APIHash:              settings.APIHash,
 		ProxyEnabled:         settings.ProxyEnabled,
 		Proxies:              proxyRows(settings),
 		SettingValues:        settings.Extras,

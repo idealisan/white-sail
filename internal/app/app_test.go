@@ -508,12 +508,13 @@ func TestInitialScreenFromSettings(t *testing.T) {
 	if s.Theme != view.ThemeDark || s.NotificationsEnabled {
 		t.Fatalf("主题/通知映射错误: theme=%s notifications=%v", s.Theme, s.NotificationsEnabled)
 	}
-	if s.APIID != "42" || s.APIHash != "0123…cdef" {
-		t.Fatalf("凭据回显必须脱敏: api_id=%q api_hash=%q", s.APIID, s.APIHash)
+	// api_hash 不敏感，编辑需要完整回显；显示层的中间省略只用于避免 UI 溢出。
+	if s.APIID != "42" || s.APIHash != "0123456789abcdef" {
+		t.Fatalf("凭据回显应为完整值: api_id=%q api_hash=%q", s.APIID, s.APIHash)
 	}
 }
 
-func TestSubmitCredentialsPersistsAndMasksHash(t *testing.T) {
+func TestSubmitCredentialsPersistsHash(t *testing.T) {
 	st := newFakeStore()
 	a := newTestApp(t, st, &fakeClient{})
 	a.OnSubmitCredentials("123", "abcdef1234567890")
@@ -526,11 +527,9 @@ func TestSubmitCredentialsPersistsAndMasksHash(t *testing.T) {
 		t.Fatalf("凭据未正确落库: %+v", got)
 	}
 	s := a.State()
-	if s.Screen != view.ScreenLogin || s.APIHash != "abcd…7890" {
+	// api_hash 完整回显，供设置页编辑弹层使用。
+	if s.Screen != view.ScreenLogin || s.APIHash != "abcdef1234567890" {
 		t.Fatalf("提交后状态错误: screen=%s api_hash=%q", s.Screen, s.APIHash)
-	}
-	if strings.Contains(fmt.Sprint(s), "abcdef1234567890") {
-		t.Fatal("明文 api_hash 泄漏到 view.State")
 	}
 }
 

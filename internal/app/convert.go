@@ -13,18 +13,6 @@ import (
 	"github.com/idealisan/white-sail/internal/view"
 )
 
-// maskSecret 只保留前 4 后 4 位，用于 UI 回显 api_hash；短值全部遮蔽。
-func maskSecret(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
-	if len(s) <= 8 {
-		return strings.Repeat("*", len(s))
-	}
-	return s[:4] + "…" + s[len(s)-4:]
-}
-
 // selectedProxy 返回启用状态下被选中的代理条目（委托 domain）。
 func selectedProxy(s domain.Settings) (domain.ProxyEntry, bool) {
 	return domain.SelectedProxy(s)

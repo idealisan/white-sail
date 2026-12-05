@@ -50,7 +50,7 @@ func (a *App) OnEditCredentials() {
 	a.setState(func(s *view.State) {
 		s.Screen = view.ScreenCredentials
 		s.APIID = strconv.FormatInt(id, 10)
-		s.APIHash = maskSecret(hash)
+		s.APIHash = hash
 		s.Error = ""
 	})
 }
@@ -159,7 +159,7 @@ func (a *App) OnSaveCredential(field, value string) {
 	a.mu.Unlock()
 	a.setState(func(s *view.State) {
 		s.APIID = strconv.FormatInt(newID, 10)
-		s.APIHash = maskSecret(newHash)
+		s.APIHash = newHash
 		s.Error = ""
 	})
 	slog.Info("app credential saved", "action", "app.save_credential", "field", field)
