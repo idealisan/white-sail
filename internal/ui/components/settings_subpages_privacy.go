@@ -6,6 +6,8 @@
 package components
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 )
 
@@ -241,60 +243,188 @@ func privacyPasskeysPage(c *ui.Context, p SettingGroupProps) {
 
 // privacyCloudPasswordPage 用卡片区块呈现设置/输入/管理/提示/邮箱各步骤。
 // 所有密码与邮箱输入只存局部状态，不写入设置存储。
+// cloudWizardState 是云密码向导的跨帧状态（只存在本次会话，不写 SQLite）。
+type cloudWizardState struct {
+	Step  int // 0 设置密码 / 1 提示语 / 2 邮箱 / 3 完成
+	Pass  string
+	Pass2 string
+	Hint  string
+	Email string
+	Error string
+}
+
+// privacyCloudPasswordPage 按原版向导呈现两步验证：设置密码 → 提示语 → 邮箱 → 完成。
+// 密码等敏感值只保存在会话内，不写入本地设置。
 func privacyCloudPasswordPage(c *ui.Context, p SettingGroupProps) {
-	settingsCard(c, func() {
-		privacyPageEntry(c, p, keyPrivacy2FA, "cloud-start",
-			"设置云密码", "为账号开启两步验证", "设置")
-		settingsCardDivider(c, 150)
-		privacyPageEntry(c, p, keyPrivacy2FA, "cloud-manage",
-			"管理云密码", "修改、设置提示或关闭两步验证", "管理")
+	t := c.Theme()
+	anchor := ui.Column(c).Fill()
+	st := ui.Local(anchor, "cloud-wizard", func() cloudWizardState { return cloudWizardState{} })
+	anchor.Children(func() {
+		test := func() {
+			switch st.Step {
+			case 0:
+				if strings.TrimSpace(st.Pass) == "" {
+					st.Error = "请输入密码"
+					return
+				}
+				if st.Pass != st.Pass2 {
+					st.Error = "两次输入的密码不一致"
+					return
+				}
+				st.Error = ""
+				st.Step = 1
+			case 1:
+				st.Error = ""
+				st.Step = 2
+			case 2:
+				st.Error = ""
+				st.Step = 3
+			}
+		}
+		switch st.Step {
+		case 0:
+			settingsSectionHeader(c, "设置两步验证密码")
+			settingsCard(c, func() {
+				cloudPasswordField(c, "cloud-input", "新密码", "输入新密码", &st.Pass)
+				settingsCardDivider(c, 150)
+				cloudPasswordField(c, "cloud-password-new", "确认密码", "再次输入新密码", &st.Pass2)
+			})
+			cloudPageError(c, st.Error)
+			ui.Row(c).Fill().Justify(ui.End).Children(func() {
+				if ui.Button(c, "继续").Label("cloud-next").Clicked() {
+					test()
+				}
+			})
+		case 1:
+			settingsSectionHeader(c, "添加密码提示")
+			settingsCard(c, func() {
+				SettingItem(c, SettingItemProps{
+					Title: "提示语", Subtitle: "帮助回忆密码（可留空）", Label: "privacy-cloud-hint",
+					Control: func(c *ui.Context) {
+						ui.TextInput(c, &st.Hint).Placeholder("输入提示语").Width(200).Label("privacy-input-cloud-hint")
+					},
+				})
+			})
+			HintSetting(c, "提示语会公开显示，不要写密码本身。")
+			ui.Row(c).Fill().Justify(ui.End).Gap(10).Children(func() {
+				if ui.Button(c, "跳过").Label("cloud-skip").Clicked() {
+					st.Hint = ""
+					st.Step = 2
+				}
+				if ui.Button(c, "继续").Label("cloud-next").Clicked() {
+					test()
+				}
+			})
+		case 2:
+			settingsSectionHeader(c, "添加恢复邮箱")
+			settingsCard(c, func() {
+				SettingItem(c, SettingItemProps{
+					Title: "邮箱", Subtitle: "忘记密码时通过邮箱找回", Label: "privacy-cloud-email",
+					Control: func(c *ui.Context) {
+						ui.TextInput(c, &st.Email).Placeholder("输入邮箱").Width(200).Label("privacy-input-cloud-email")
+					},
+				})
+			})
+			ui.Row(c).Fill().Justify(ui.End).Gap(10).Children(func() {
+				if ui.Button(c, "跳过").Label("cloud-skip").Clicked() {
+					st.Email = ""
+					st.Step = 3
+				}
+				if ui.Button(c, "保存并完成").Label("cloud-save").Clicked() {
+					test()
+				}
+			})
+		case 3:
+			settingsCard(c, func() {
+				SettingItem(c, SettingItemProps{
+					Title: "两步验证已设置", Subtitle: "密码仅保存在本次会话，未写入本地存储",
+					Label: "privacy-cloud-done", Trailing: "完成",
+				})
+			})
+			if ui.Button(c, "重新设置").Label("cloud-restart").Clicked() {
+				*st = cloudWizardState{}
+			}
+		}
+		_ = t
 	})
-	settingsCard(c, func() {
-		privacySecretInput(c, "cloud-input", "输入云密码",
-			"验证或修改当前的云密码", "输入云密码", true)
-		settingsCardDivider(c, 150)
-		privacySecretInput(c, "cloud-password-new", "新云密码",
-			"设置新的两步验证密码", "输入新密码", true)
-		settingsCardDivider(c, 150)
-		privacySecretInput(c, "cloud-hint", "密码提示",
-			"帮助回忆云密码的提示语", "输入提示语", false)
+}
+
+// cloudPasswordField 渲染一个隐藏密码输入行。
+func cloudPasswordField(c *ui.Context, name, title, placeholder string, value *string) {
+	SettingItem(c, SettingItemProps{
+		Title: title, Label: "privacy-" + name,
+		Control: func(c *ui.Context) {
+			ui.TextInput(c, value).Placeholder(placeholder).Password().Width(200).Label("privacy-input-" + name)
+		},
 	})
-	settingsCard(c, func() {
-		privacySecretInput(c, "cloud-email", "邮箱",
-			"用于接收验证码的邮箱", "输入邮箱", false)
-		settingsCardDivider(c, 150)
-		privacyPageEntry(c, p, keyPrivacyLoginEmail, "cloud-email-confirm",
-			"邮箱确认", "输入邮箱收到的验证码", "确认")
-		settingsCardDivider(c, 150)
-		privacyPageEntry(c, p, keyPrivacyLoginEmail, "cloud-login-email",
-			"登录邮箱", "仅用于登录验证的邮箱", "设置")
-	})
-	HintSetting(c, "密码、提示语与邮箱仅保存在本次会话，不会被写入本地设置。")
+}
+
+// cloudPageError 显示向导错误提示。
+func cloudPageError(c *ui.Context, msg string) {
+	if msg == "" {
+		return
+	}
+	ui.Text(c, msg).FontSize(12).TextColor(c.Theme().Danger).Label("cloud-error")
 }
 
 // ---------- ②-g 本地密码锁 ----------
 
 // privacyLocalPasscodePage 本地密码流程：创建/校验/管理，密码只存局部状态。
+// localPasscodeState 是本地密码页的跨帧状态（密码仅存在会话内）。
+type localPasscodeState struct {
+	Pass  string
+	Pass2 string
+	Set   bool
+	Error string
+}
+
+// privacyLocalPasscodePage 按原版呈现本地密码：创建（两次输入 + 保存）→ 管理（修改/关闭/锁定超时）。
 func privacyLocalPasscodePage(c *ui.Context, p SettingGroupProps) {
-	settingsCard(c, func() {
-		privacySecretInput(c, "local-create", "创建本地密码",
-			"设置打开应用时使用的密码", "输入密码", true)
-		settingsCardDivider(c, 150)
-		privacySecretInput(c, "local-check", "校验本地密码",
-			"输入当前密码以继续", "输入当前密码", true)
+	anchor := ui.Column(c).Fill()
+	st := ui.Local(anchor, "local-passcode", func() localPasscodeState { return localPasscodeState{} })
+	anchor.Children(func() {
+		settingsCard(c, func() {
+			if !st.Set {
+				cloudPasswordField(c, "local-create", "创建本地密码", "输入密码", &st.Pass)
+				settingsCardDivider(c, 150)
+				cloudPasswordField(c, "local-check", "确认密码", "再次输入密码", &st.Pass2)
+			} else {
+				SettingItem(c, SettingItemProps{
+					Title: "本地密码锁", Subtitle: "已启用", Label: "privacy-local-enabled",
+					Trailing: "已开启",
+				})
+			}
+		})
+		cloudPageError(c, st.Error)
+		ui.Row(c).Fill().Justify(ui.End).Gap(10).Children(func() {
+			if !st.Set {
+				if ui.Button(c, "保存密码").Label("local-save").Clicked() {
+					if strings.TrimSpace(st.Pass) == "" {
+						st.Error = "请输入密码"
+					} else if st.Pass != st.Pass2 {
+						st.Error = "两次输入的密码不一致"
+					} else {
+						st.Error = ""
+						st.Set = true
+					}
+				}
+			} else {
+				if ui.Button(c, "关闭密码锁").Label("local-disable").Clicked() {
+					*st = localPasscodeState{}
+				}
+			}
+		})
 	})
-	settingsCard(c, func() {
-		privacyPageEntry(c, p, keyPrivacyPasscode, "local-manage",
-			"管理本地密码", "修改或关闭本地密码锁", "管理")
-	})
-	settingsCard(c, func() {
-		privacyPageSelectItem(c, p, keyPrivacyLockTime, "local-lock-time",
-			"锁定超时", "离开应用后多久自动锁定", "5m", []privacyOption{
-				{value: "immediate", label: "立即"},
-				{value: "1m", label: "1 分钟"},
-				{value: "5m", label: "5 分钟"},
-				{value: "1h", label: "1 小时"},
-			})
-	})
+	if st.Set {
+		settingsCard(c, func() {
+			privacyPageSelectItem(c, p, keyPrivacyLockTime, "local-lock-time",
+				"锁定超时", "离开应用后多久自动锁定", "5m", []privacyOption{
+					{value: "immediate", label: "立即"},
+					{value: "1m", label: "1 分钟"},
+					{value: "5m", label: "5 分钟"},
+					{value: "1h", label: "1 小时"},
+				})
+		})
+	}
 	HintSetting(c, "本地密码不会上传到服务器，也不写入本地设置存储。")
 }

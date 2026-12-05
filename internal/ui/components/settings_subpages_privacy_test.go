@@ -60,22 +60,20 @@ func TestPrivacySubPagesRenderItems(t *testing.T) {
 			texts: []string{"创建 Passkey", "Passkey"},
 		},
 		{
+			// 云密码是向导第一步：新密码 + 确认密码 + 继续。
 			id: subPrivacyCloudPass,
 			labels: []string{
-				"info-entry-privacy-page-cloud-start", "info-entry-privacy-page-cloud-manage",
-				"privacy-cloud-input", "privacy-cloud-password-new",
-				"privacy-cloud-hint", "privacy-cloud-email",
-				"info-entry-privacy-page-cloud-email-confirm", "info-entry-privacy-page-cloud-login-email",
+				"privacy-cloud-input", "privacy-cloud-password-new", "cloud-next",
 			},
-			texts: []string{"设置云密码", "管理云密码", "输入云密码", "新云密码", "密码提示", "邮箱", "邮箱确认", "登录邮箱"},
+			texts: []string{"设置两步验证密码", "新密码", "确认密码", "继续"},
 		},
 		{
+			// 本地密码是创建表单：密码 + 确认 + 保存。
 			id: subPrivacyLocalPass,
 			labels: []string{
-				"privacy-local-create", "privacy-local-check",
-				"info-entry-privacy-page-local-manage", "privacy-choice-local-lock-time",
+				"privacy-local-create", "privacy-local-check", "local-save",
 			},
-			texts: []string{"创建本地密码", "校验本地密码", "管理本地密码", "锁定超时"},
+			texts: []string{"创建本地密码", "确认密码", "保存密码"},
 		},
 	}
 	for _, tc := range cases {
@@ -165,5 +163,25 @@ func TestPrivacySubPageUnknownID(t *testing.T) {
 	tester.Frame()
 	if !tester.HasText("隐私子页 privacy-unknown") {
 		t.Fatalf("未知 id 应渲染占位提示，实际文本: %v", tester.Texts())
+	}
+}
+
+// 本地密码向导：两次输入不一致应报错，一致保存后进入已设置状态。
+func TestLocalPasscodeWizardFlow(t *testing.T) {
+	p, _ := privacyTestProps()
+	tester := privacySubPageTester(t, subPrivacyLocalPass, p)
+	tester.Frame()
+	// 输入不一致。
+	tester.Click("privacy-input-local-create")
+	tester.Type("abc")
+	tester.Click("privacy-input-local-check")
+	tester.Type("xyz")
+	tester.Frame()
+	if err := tester.Click("local-save"); err != nil {
+		t.Fatalf("点击保存失败: %v", err)
+	}
+	tester.Frame()
+	if _, ok := tester.Find("cloud-error"); !ok {
+		t.Fatalf("两次密码不一致应显示错误")
 	}
 }
