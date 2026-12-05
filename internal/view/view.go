@@ -53,8 +53,9 @@ const (
 type ThemeMode string
 
 const (
-	ThemeLight ThemeMode = "light"
-	ThemeDark  ThemeMode = "dark"
+	ThemeLight  ThemeMode = "light"
+	ThemeDark   ThemeMode = "dark"
+	ThemeSystem ThemeMode = "system" // 跟随系统外观
 )
 
 // ConnectionState 是连接状态指示。
@@ -290,7 +291,9 @@ type State struct {
 	ChatInfoPanel bool
 
 	// 设置页
-	SettingsSection      SettingsSection
+	SettingsSection SettingsSection
+	// SettingsSubPage 是当前打开的设置子页面 id；空表示分组主页。
+	SettingsSubPage      string
 	NotificationsEnabled bool
 	Version              string
 	// SettingValues 是 docs/033 各设置扩展项的当前值（key → 原始字符串）。
@@ -318,6 +321,9 @@ type EventHandler interface {
 	OnSelectChat(id int64)
 	OnSelectContact(id int64)
 	OnSettingsSection(section SettingsSection)
+	// OnOpenSettingsSubPage 打开设置子页面（id 为叶子节点标识）；OnCloseSettingsSubPage 返回分组主页。
+	OnOpenSettingsSubPage(id string)
+	OnCloseSettingsSubPage()
 	OnOpenChatInfo()
 	OnCloseChatInfo()
 	OnSendText(chatID int64, text string)
@@ -362,6 +368,8 @@ type Callbacks struct {
 	OnSelectChatFn           func(id int64)
 	OnSelectContactFn        func(id int64)
 	OnSettingsSectionFn      func(section SettingsSection)
+	OnOpenSettingsSubPageFn  func(id string)
+	OnCloseSettingsSubPageFn func()
 	OnOpenChatInfoFn         func()
 	OnCloseChatInfoFn        func()
 	OnSendTextFn             func(chatID int64, text string)
@@ -431,6 +439,18 @@ func (c Callbacks) OnSelectContact(id int64) {
 func (c Callbacks) OnSettingsSection(section SettingsSection) {
 	if c.OnSettingsSectionFn != nil {
 		c.OnSettingsSectionFn(section)
+	}
+}
+
+func (c Callbacks) OnOpenSettingsSubPage(id string) {
+	if c.OnOpenSettingsSubPageFn != nil {
+		c.OnOpenSettingsSubPageFn(id)
+	}
+}
+
+func (c Callbacks) OnCloseSettingsSubPage() {
+	if c.OnCloseSettingsSubPageFn != nil {
+		c.OnCloseSettingsSubPageFn()
 	}
 }
 func (c Callbacks) OnOpenChatInfo() {

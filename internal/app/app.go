@@ -166,8 +166,13 @@ func initialState(settings domain.Settings, version string, hasSession bool) vie
 		Proxies:              proxyRows(settings),
 		SettingValues:        settings.Extras,
 	}
-	if settings.Theme == string(view.ThemeDark) {
+	switch view.ThemeMode(settings.Theme) {
+	case view.ThemeDark:
 		s.Theme = view.ThemeDark
+	case view.ThemeSystem:
+		s.Theme = view.ThemeSystem
+	default:
+		s.Theme = view.ThemeLight
 	}
 	if settings.APIID > 0 && settings.APIHash != "" {
 		if hasSession {

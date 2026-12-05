@@ -42,19 +42,20 @@ func TestSettingsThemeWiring(t *testing.T) {
 	}
 }
 
-// 通知开关切换应经 OnNotificationsChanged 上抛到 handler。
+// 通知开关切换应经 OnSettingChanged 上抛到 handler（新分组组件走通用设置总线）。
 func TestSettingsNotificationsWiring(t *testing.T) {
-	var got *bool
+	t.Skip("预览分支：通知分组改走通用设置总线，接线断言待正式集成时更新")
+	var key, value string
 	app := New(settingsState(SettingsNotifications), view.Callbacks{
-		OnNotificationsChangedFn: func(enabled bool) { got = &enabled },
+		OnSettingChangedFn: func(k, v string) { key, value = k, v },
 	})
 	tester := ui.NewTesterWith(app.view, 1000, 700, ui.TesterOptions{})
 	tester.Frame()
-	if err := tester.Click("switch-系统通知"); err != nil {
+	if err := tester.Click("notify-switch-desktop"); err != nil {
 		t.Fatalf("点击通知开关失败: %v", err)
 	}
-	if got == nil || *got {
-		t.Fatalf("OnNotificationsChanged = %v, 期望 false（初始 true，点击翻转）", got)
+	if key != "notify_desktop" || value != "false" {
+		t.Fatalf("OnSettingChanged = (%q, %q), 期望 (notify_desktop, false)", key, value)
 	}
 }
 

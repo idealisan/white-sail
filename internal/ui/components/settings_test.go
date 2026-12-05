@@ -100,8 +100,8 @@ func TestSettingsContentBranchesToSections(t *testing.T) {
 		absent  []string
 	}{
 		{view.SettingsAccount, "账号", []string{"手机号", "+86 **** **** 1234", "用户名", "@demo", "退出登录"}, []string{"跟随系统"}},
-		{view.SettingsAppearance, "外观", []string{"主题模式", "浅色 / 深色外观可随时切换，配色会自动适配。"}, []string{"退出登录"}},
-		{view.SettingsNotifications, "通知", []string{"系统通知"}, []string{"退出登录"}},
+		{view.SettingsAppearance, "外观", []string{"主题模式", "跟随系统", "跟随系统时，界面配色将自动适配系统外观。"}, []string{"退出登录"}},
+		{view.SettingsNotifications, "通知", []string{"桌面通知", "允许声音", "显示发送者姓名"}, []string{"退出登录"}},
 		{view.SettingsCredentials, "Telegram API 凭据", []string{"api_id", "1234567", "api_hash", "0123456789ab..."}, []string{"退出登录", "修改"}},
 		{view.SettingsProxy, "网络代理", []string{"PROXY_SECTION_MARKER"}, []string{"退出登录", "修改"}},
 		{view.SettingsAbout, "关于", []string{"White Sail v9.9.9"}, []string{"退出登录"}},

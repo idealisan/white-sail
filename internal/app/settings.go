@@ -55,6 +55,24 @@ func (a *App) OnEditCredentials() {
 	})
 }
 
+// OnOpenSettingsSubPage 打开设置子页面（docs/033 叶子节点）。
+func (a *App) OnOpenSettingsSubPage(id string) {
+	a.setState(func(s *view.State) {
+		s.SettingsSubPage = id
+		s.Error = ""
+	})
+	slog.Info("app open settings subpage", "action", "app.settings_subpage_open", "id", id)
+}
+
+// OnCloseSettingsSubPage 返回设置分组主页。
+func (a *App) OnCloseSettingsSubPage() {
+	a.setState(func(s *view.State) {
+		s.SettingsSubPage = ""
+		s.Error = ""
+	})
+	slog.Info("app close settings subpage", "action", "app.settings_subpage_close")
+}
+
 // OnSettingChanged 通用设置回写：把扩展设置项的 key/value 写入本地 SQLite，
 // 并同步到 state.SettingValues 供 UI 立即刷新（docs/034）。
 // 只记录 key 与值长度，绝不记录值本身（值可能含隐私）。

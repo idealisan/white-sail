@@ -6,8 +6,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// newGroupProps 构造内存中的 SettingGroupProps，记录所有 Set 调用供断言。
-func newGroupProps(values map[string]string) (SettingGroupProps, *[]struct{ key, value string }) {
+// newGroupPropsB 构造内存中的 SettingGroupProps，记录所有 Set 调用供断言。
+func newGroupPropsB(values map[string]string) (SettingGroupProps, *[]struct{ key, value string }) {
 	if values == nil {
 		values = map[string]string{}
 	}
@@ -40,7 +40,7 @@ func hasWrite(writes []struct{ key, value string }, key, value string) bool {
 
 // 聊天分组渲染完整的条目集合，每个控件都有可定位的无障碍 Label。
 func TestChatGroupSectionRendersLabels(t *testing.T) {
-	p, _ := newGroupProps(nil)
+	p, _ := newGroupPropsB(nil)
 	tester := newTester(func(c *ui.Context) { ChatGroupSection(c, p) }, 900, 3000)
 	tester.Frame()
 	labels := []string{
@@ -97,7 +97,7 @@ func TestChatGroupSwitchClickSets(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.label, func(t *testing.T) {
-			p, writes := newGroupProps(nil)
+			p, writes := newGroupPropsB(nil)
 			tester := newTester(func(c *ui.Context) { ChatGroupSection(c, p) }, 900, 3000)
 			tester.Frame()
 			if err := tester.Click(tc.label); err != nil {
@@ -122,7 +122,7 @@ func TestChatGroupChoiceClickSets(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.segment, func(t *testing.T) {
-			p, writes := newGroupProps(nil)
+			p, writes := newGroupPropsB(nil)
 			tester := newTester(func(c *ui.Context) { ChatGroupSection(c, p) }, 900, 3000)
 			tester.Frame()
 			if err := tester.Click(tc.segment); err != nil {
@@ -137,7 +137,7 @@ func TestChatGroupChoiceClickSets(t *testing.T) {
 
 // 预置的布尔值决定初始显示；再次点击写回相反值。
 func TestChatGroupBoolReadsInitialValue(t *testing.T) {
-	p, writes := newGroupProps(map[string]string{"chat_large_emoji": "false"})
+	p, writes := newGroupPropsB(map[string]string{"chat_large_emoji": "false"})
 	tester := newTester(func(c *ui.Context) { ChatGroupSection(c, p) }, 900, 3000)
 	tester.Frame()
 	if err := tester.Click("chat-switch-large-emoji"); err != nil {

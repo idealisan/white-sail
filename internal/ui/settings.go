@@ -39,7 +39,8 @@ func (a *App) settingsMenuItem(c *ui.Context, label string, item, active Setting
 func (a *App) currentSettingsSection() SettingsSection {
 	switch a.state.SettingsSection {
 	case SettingsAppearance, SettingsNotifications, SettingsCredentials,
-		SettingsProxy, SettingsAbout:
+		SettingsProxy, SettingsAbout, SettingsPrivacy, SettingsChat,
+		SettingsFolders, SettingsAdvanced, SettingsDevices, SettingsPower:
 		return a.state.SettingsSection
 	default:
 		return SettingsAccount
@@ -54,6 +55,15 @@ func (a *App) settingsContent(c *ui.Context, stacked bool) {
 		Section:    a.currentSettingsSection(),
 		Stacked:    stacked,
 		BackButton: func(c *ui.Context) { a.stackBackButton(c, "返回设置", "content") },
+		SubPage:    a.state.SettingsSubPage,
+		CloseSubPage: func() {
+			logAction("settings_subpage_close")
+			a.handler.OnCloseSettingsSubPage()
+		},
+		OpenSubPage: func(id string) {
+			logAction("settings_subpage_open", "id", id)
+			a.handler.OnOpenSettingsSubPage(id)
+		},
 
 		AccountPhone: s.Account.Phone, AccountPhoneFull: s.Account.PhoneFull,
 		AccountUsername: s.Account.Username, AccountDisplayName: s.Account.DisplayName,

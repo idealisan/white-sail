@@ -41,8 +41,9 @@ const (
 	LoginCode      = view.LoginCode
 	LoginTwoFactor = view.LoginTwoFactor
 
-	ThemeLight = view.ThemeLight
-	ThemeDark  = view.ThemeDark
+	ThemeLight  = view.ThemeLight
+	ThemeDark   = view.ThemeDark
+	ThemeSystem = view.ThemeSystem
 
 	ConnectionConnecting = view.ConnectionConnecting
 	ConnectionOnline     = view.ConnectionOnline
@@ -58,6 +59,12 @@ const (
 	SettingsCredentials   = view.SettingsCredentials
 	SettingsProxy         = view.SettingsProxy
 	SettingsAbout         = view.SettingsAbout
+	SettingsPrivacy       = view.SettingsPrivacy
+	SettingsChat          = view.SettingsChat
+	SettingsFolders       = view.SettingsFolders
+	SettingsAdvanced      = view.SettingsAdvanced
+	SettingsDevices       = view.SettingsDevices
+	SettingsPower         = view.SettingsPower
 
 	MessageSending = view.MessageSending
 	MessageSent    = view.MessageSent

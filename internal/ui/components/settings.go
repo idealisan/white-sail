@@ -180,6 +180,9 @@ type SettingsContentProps struct {
 	SettingValues map[string]string
 	GetSetting    func(key, defaultValue string) string
 	SetSetting    func(key, value string)
+	OpenSubPage   func(id string) // 打开 docs/033 叶子子页面
+	SubPage       string          // 当前子页面 id，空为分组主页
+	CloseSubPage  func()          // 返回分组主页
 
 	// 账号分节
 	AccountPhone, AccountPhoneFull      string
@@ -220,6 +223,15 @@ func SettingsContent(c *ui.Context, p SettingsContentProps) {
 						p.BackButton(c)
 					})
 				}
+				// 子页面模式：显示返回箭头 + 叶子子页面，不渲染分组主页。
+				if p.SubPage != "" {
+					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+						subPageBackButton(c, p.CloseSubPage)
+						ui.Text(c, subPageTitle(p.SubPage)).FontSize(20).FontWeight(600).TextColor(t.Text)
+					})
+					SettingsSubPage(c, p.SubPage, settingGroupProps(p))
+					return
+				}
 				ui.Text(c, SettingsTitle(p.Section)).FontSize(24).FontWeight(600).TextColor(t.Text)
 
 				switch p.Section {
@@ -228,9 +240,7 @@ func SettingsContent(c *ui.Context, p SettingsContentProps) {
 						Theme: p.Theme, OnChanged: p.OnThemeChanged,
 					})
 				case view.SettingsNotifications:
-					NotificationsSection(c, NotificationsSectionProps{
-						Enabled: p.NotificationsEnabled, OnChanged: p.OnNotificationsChanged,
-					})
+					NotificationsGroupSection(c, settingGroupProps(p))
 				case view.SettingsCredentials:
 					CredentialsSection(c, CredentialsSectionProps{
 						APIID: p.APIID, APIHash: p.APIHash, OnEdit: p.OnEditCredentials,
@@ -358,28 +368,35 @@ type AppearanceSectionProps struct {
 // AppearanceSection 渲染「外观」分节。
 // 用 ChoiceSetting（多选一：Segmented）接真实主题状态，切换经 OnChanged 上抛写 SQLite。
 func AppearanceSection(c *ui.Context, p AppearanceSectionProps) {
-	sel := 0 // 0 浅色 / 1 深色
-	if p.Theme == view.ThemeDark {
+	sel := 0 // 0 浅色 / 1 深色 / 2 跟随系统
+	switch p.Theme {
+	case view.ThemeDark:
 		sel = 1
+	case view.ThemeSystem:
+		sel = 2
 	}
 	settingsCard(c, func() {
 		ChoiceSetting(c, ChoiceSettingProps{
 			Title:    "主题模式",
 			Subtitle: "选择界面外观",
-			Options:  []string{"浅色", "深色"},
+			Options:  []string{"浅色", "深色", "跟随系统"},
 			Selected: &sel,
 			OnChanged: func(i int) {
-				if p.OnChanged != nil {
-					if i == 1 {
-						p.OnChanged(view.ThemeDark)
-					} else {
-						p.OnChanged(view.ThemeLight)
-					}
+				if p.OnChanged == nil {
+					return
+				}
+				switch i {
+				case 1:
+					p.OnChanged(view.ThemeDark)
+				case 2:
+					p.OnChanged(view.ThemeSystem)
+				default:
+					p.OnChanged(view.ThemeLight)
 				}
 			},
 		})
 	})
-	HintSetting(c, "浅色 / 深色外观可随时切换，配色会自动适配。")
+	HintSetting(c, "跟随系统时，界面配色将自动适配系统外观。")
 }
 
 // NotificationsSectionProps 是「通知」分节的 props。

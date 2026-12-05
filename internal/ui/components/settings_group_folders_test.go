@@ -8,7 +8,7 @@ import (
 
 // 文件夹分组渲染完整的条目集合，每个控件都有可定位的无障碍 Label。
 func TestFoldersGroupSectionRendersLabels(t *testing.T) {
-	p, _ := newGroupProps(nil)
+	p, _ := newGroupPropsB(nil)
 	tester := newTester(func(c *ui.Context) { FoldersGroupSection(c, p) }, 900, 3000)
 	tester.Frame()
 	labels := []string{
@@ -49,7 +49,7 @@ func TestFoldersGroupSwitchClickSets(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.label, func(t *testing.T) {
-			p, writes := newGroupProps(nil)
+			p, writes := newGroupPropsB(nil)
 			tester := newTester(func(c *ui.Context) { FoldersGroupSection(c, p) }, 900, 3000)
 			tester.Frame()
 			if err := tester.Click(tc.label); err != nil {
@@ -74,7 +74,7 @@ func TestFoldersGroupChoiceClickSets(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.segment, func(t *testing.T) {
-			p, writes := newGroupProps(nil)
+			p, writes := newGroupPropsB(nil)
 			tester := newTester(func(c *ui.Context) { FoldersGroupSection(c, p) }, 900, 3000)
 			tester.Frame()
 			if err := tester.Click(tc.segment); err != nil {

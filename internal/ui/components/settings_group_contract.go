@@ -18,6 +18,8 @@ type SettingGroupProps struct {
 	Set func(key, value string) func()
 	// Values 是当前全部扩展设置的快照（只读，用于一次渲染多处取值）。
 	Values map[string]string
+	// OpenSubPage 打开叶子子页面（docs/033），由团队组件的入口条目调用。
+	OpenSubPage func(id string)
 }
 
 // settingGroupProps 把 SettingsContentProps 的转换适配为分组组件契约。
@@ -37,10 +39,15 @@ func settingGroupProps(p SettingsContentProps) SettingGroupProps {
 	if set == nil {
 		set = func(string, string) {}
 	}
+	openSub := p.OpenSubPage
+	if openSub == nil {
+		openSub = func(string) {}
+	}
 	return SettingGroupProps{
-		Get:    get,
-		Set:    func(k, v string) func() { set(k, v); return nil },
-		Values: p.SettingValues,
+		Get:         get,
+		Set:         func(k, v string) func() { set(k, v); return nil },
+		Values:      p.SettingValues,
+		OpenSubPage: openSub,
 	}
 }
 

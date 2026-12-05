@@ -47,6 +47,12 @@ func TestSettingsFullWindow(t *testing.T) {
 		{"account", SettingsAccount},
 		{"appearance", SettingsAppearance},
 		{"notifications", SettingsNotifications},
+		{"privacy", SettingsPrivacy},
+		{"chat", SettingsChat},
+		{"folders", SettingsFolders},
+		{"advanced", SettingsAdvanced},
+		{"devices", SettingsDevices},
+		{"power", SettingsPower},
 		{"credentials", SettingsCredentials},
 		{"proxy", SettingsProxy},
 		{"about", SettingsAbout},
@@ -61,6 +67,11 @@ func TestSettingsFullWindow(t *testing.T) {
 	}
 
 	for _, tier := range tiers {
+		// 按窗口宽度分目录，便于系统性查看。
+		tierDir := filepath.Join(out, tier.name)
+		if err := os.MkdirAll(tierDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
 		for _, s := range sections {
 			st := base
 			st.SettingsSection = s.section
@@ -70,7 +81,7 @@ func TestSettingsFullWindow(t *testing.T) {
 			tester.Frame()
 			tester.Advance(400 * time.Millisecond)
 			tester.Frame()
-			path := filepath.Join(out, "settings-"+s.name+"-"+tier.name+".png")
+			path := filepath.Join(tierDir, "settings-"+s.name+".png")
 			f, err := os.Create(path)
 			if err != nil {
 				t.Fatal(err)
@@ -97,7 +108,7 @@ func TestSettingsFullWindow(t *testing.T) {
 		tester.Frame()
 		tester.Advance(200 * time.Millisecond)
 		tester.Frame()
-		path := filepath.Join(out, "settings-credentials-modal.png")
+		path := filepath.Join(out, "medium-desktop", "settings-credentials-modal.png")
 		if f, err := os.Create(path); err == nil {
 			png.Encode(f, tester.Image())
 			f.Close()
