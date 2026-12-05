@@ -79,6 +79,8 @@ func (a *App) ensureSenders(c telegram.Client, msgs []*tg.Message) {
 	if len(ids) == 0 {
 		return
 	}
+	// 先从缓存库补齐内存里没有的发送者（docs/026 §3 / §6：群聊发送者解析基于
+	// 缓存的 tg.User），这样离线或冷启动时也能显示昵称，只有缓存也缺失的才走网络。
 	a.mu.RLock()
 	missing := make([]int64, 0, len(ids))
 	for _, id := range ids {
@@ -87,9 +89,11 @@ func (a *App) ensureSenders(c telegram.Client, msgs []*tg.Message) {
 		}
 	}
 	a.mu.RUnlock()
-	if len(missing) == 0 {
+	network := a.fillSendersFromCache(missing)
+	if len(network) == 0 {
 		return
 	}
+	missing = network
 	users, err := c.Users(a.ctx, missing)
 	if err != nil {
 		slog.Debug("ensure senders failed", "action", "app.senders", "count", len(missing), "err", err)
@@ -122,6 +126,34 @@ func (a *App) ensureSenders(c telegram.Client, msgs []*tg.Message) {
 			a.refreshMessagesFor(id)
 		}(u.ID)
 	}
+}
+
+// fillSendersFromCache 从缓存库读取发送者资料填入内存，返回缓存里也没有的 ID。
+func (a *App) fillSendersFromCache(ids []int64) []int64 {
+	if a.cache == nil || len(ids) == 0 {
+		return ids
+	}
+	missing := make([]int64, 0, len(ids))
+	found := make([]*tg.User, 0, len(ids))
+	for _, id := range ids {
+		u, ok, err := a.cache.FindUser(a.ctx, id)
+		if err != nil {
+			slog.Debug("读取缓存发送者失败", "action", "app.senders", "user_id", id, "err", err)
+		}
+		if ok && u != nil {
+			found = append(found, u)
+			continue
+		}
+		missing = append(missing, id)
+	}
+	if len(found) > 0 {
+		a.mu.Lock()
+		for _, u := range found {
+			a.users[u.ID] = u
+		}
+		a.mu.Unlock()
+	}
+	return missing
 }
 
 // refreshMessagesFor 在发送者头像到位后刷新当前会话的消息列表。
@@ -416,12 +448,12 @@ func (a *App) loadHistory(chatID int64) {
 	a.setState(func(s *view.State) { s.MessagesLoading = false })
 	// 从缓存补齐已知发送者（同步、只查本地），保证从缓存渲染的群聊头像/昵称为空时
 	// 能尽量恢复；网络补全由 fetch_history 路径负责，避免无谓后台 goroutine。
-	a.fillSendersFromCache(msgs)
+	a.fillSendersForMessages(msgs)
 	a.refreshMessages(chatID)
 }
 
-// fillSendersFromCache 用缓存里已有的用户资料补齐消息发送者，缺的留空（首字母占位）。
-func (a *App) fillSendersFromCache(msgs []*tg.Message) {
+// fillSendersForMessages 用缓存里已有的用户资料补齐消息发送者，缺的留空（首字母占位）。
+func (a *App) fillSendersForMessages(msgs []*tg.Message) {
 	if a.cache == nil {
 		return
 	}
