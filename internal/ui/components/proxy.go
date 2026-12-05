@@ -12,6 +12,9 @@ import (
 	"github.com/idealisan/white-sail/internal/view"
 )
 
+// plusSVG 是 iOS 设置页「添加」条目的蓝色加号图标（Feather 线框风格）。
+var plusSVG = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>`))
+
 // ProxyDraft 是指向上层视图草稿（App.drafts）代理字段的指针集合（019 §8）。
 // 密码字段只以指针形式流转，绝不复制进 props 值、State 或日志。
 type ProxyDraft struct {
@@ -122,13 +125,18 @@ func ProxySection(c *ui.Context, p ProxySectionProps) {
 // ProxyListView 列表视图：总开关行 + 代理行（真单选 + 编辑按钮）+ 空状态 + 添加按钮。
 func ProxyListView(c *ui.Context, p ProxyListViewProps) {
 	t := c.Theme()
-	ui.Row(c).AlignItems(ui.Center).Gap(12).Padding(10, 14).Radius(8).
+	// iOS 风格：标题 + 说明在左，开关在行右。
+	ui.Row(c).Fill().AlignItems(ui.Center).Gap(12).Padding(10, 14).Radius(8).
 		Background(t.Surface).Children(func() {
-		enabledSwitch := ui.Switch(c, p.Enabled).Label("启用代理")
+		ui.Column(c).Gap(3).Children(func() {
+			ui.Text(c, "启用代理").FontSize(14).TextColor(t.Text)
+			ui.Text(c, "所有 Telegram 流量将经过所选代理").FontSize(12).TextColor(t.TextMuted)
+		})
+		ui.Spacer(c).Grow(1)
+		enabledSwitch := ui.Switch(c, p.Enabled).Label("switch-启用代理")
 		if enabledSwitch.Changed() {
 			p.OnEnabled(*p.Enabled)
 		}
-		ui.Text(c, "所有 Telegram 流量将经过所选代理").FontSize(12).TextColor(t.TextMuted)
 	})
 
 	if len(p.Proxies) == 0 {
@@ -144,11 +152,20 @@ func ProxyListView(c *ui.Context, p ProxyListViewProps) {
 			OnEdit:   func() { p.OnEdit(proxyEntry.ID) },
 		})
 	}
-	ui.Row(c).Margin(4, 0, 0, 0).Children(func() {
-		if ui.PrimaryButton(c, "添加代理").Width(140).Clicked() {
-			p.OnAdd()
-		}
+	// iOS 风格：整行可点的卡片条目，左侧蓝色 + 图标 +「添加代理」，而非实心主按钮。
+	addRow := ui.Row(c).Fill().Height(52).Margin(4, 0, 0, 0).Padding(0, 14).Gap(10).
+		AlignItems(ui.Center).Radius(8).Background(t.Surface).
+		Cursor(ui.CursorPointer).Label("添加代理")
+	if addRow.Hovered() {
+		addRow.Background(t.SurfaceHover)
+	}
+	addRow.Children(func() {
+		ui.Icon(c, plusSVG).Size(18, 18).TextColor(t.Accent)
+		ui.Text(c, "添加代理").FontSize(14).TextColor(t.Accent)
 	})
+	if addRow.Clicked() {
+		p.OnAdd()
+	}
 }
 
 // ProxyListItem 代理行（015 AC-45/AC-46）：左侧圆形单选标记，中间地址+类型徽标，

@@ -190,7 +190,7 @@ func TestProxyListViewEmptyAndCallbacks(t *testing.T) {
 	if !added {
 		t.Fatal("点击添加代理未触发 OnAdd")
 	}
-	if err := tester.Click("启用代理"); err != nil {
+	if err := tester.Click("switch-启用代理"); err != nil {
 		t.Fatalf("点击总开关失败: %v", err)
 	}
 	if len(enabledCalls) != 1 || !enabledCalls[0] || !enabled {

@@ -73,10 +73,20 @@ func (a *App) settingsContent(c *ui.Context, stacked bool) {
 			a.handler.OnNotificationsChanged(enabled)
 		},
 
+		Theme: s.Theme,
+		OnThemeChanged: func(theme ThemeMode) {
+			logAction("settings_theme", "theme", theme)
+			a.handler.OnThemeChanged(theme)
+		},
+
 		APIID: s.APIID, APIHash: s.APIHash,
 		OnEditCredentials: func(field string) {
 			logAction("settings_edit_credentials", "field", field)
 			a.handler.OnEditCredentials()
+		},
+		OnSaveCredential: func(field, value string) {
+			logAction("settings_save_credential", "field", field)
+			a.handler.OnSaveCredential(field, value)
 		},
 
 		// 代理区与登录前面板共用同一套 proxySection（015 AC-44），这里只包装。
@@ -107,7 +117,13 @@ func (a *App) settingsAccount(c *ui.Context) {
 }
 
 func (a *App) settingsAppearance(c *ui.Context) {
-	components.AppearanceSection(c)
+	components.AppearanceSection(c, components.AppearanceSectionProps{
+		Theme: a.state.Theme,
+		OnChanged: func(theme ThemeMode) {
+			logAction("settings_theme", "theme", theme)
+			a.handler.OnThemeChanged(theme)
+		},
+	})
 }
 
 func (a *App) settingsNotifications(c *ui.Context) {
@@ -126,6 +142,10 @@ func (a *App) settingsCredentials(c *ui.Context) {
 		OnEdit: func(field string) {
 			logAction("settings_edit_credentials", "field", field)
 			a.handler.OnEditCredentials()
+		},
+		OnSave: func(field, value string) {
+			logAction("settings_save_credential", "field", field)
+			a.handler.OnSaveCredential(field, value)
 		},
 	})
 }

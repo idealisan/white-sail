@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/idealisan/white-sail/internal/view"
@@ -52,6 +53,63 @@ func (a *App) OnEditCredentials() {
 		s.APIHash = maskSecret(hash)
 		s.Error = ""
 	})
+}
+
+// OnSaveCredential 就地保存设置页编辑弹层提交的单个凭据字段（docs/032）。
+// api_id 必须是正整数；api_hash 非空。凭据变更后关闭旧客户端，并更新 state 回显。
+func (a *App) OnSaveCredential(field, value string) {
+	value = strings.TrimSpace(value)
+	var id int64
+	var hash string
+	switch field {
+	case "api_id":
+		parsed, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || parsed <= 0 {
+			a.setError("api_id 必须是正整数")
+			return
+		}
+		id = parsed
+	case "api_hash":
+		if value == "" {
+			a.setError("api_hash 不能为空")
+			return
+		}
+		hash = value
+	default:
+		return
+	}
+
+	a.mu.RLock()
+	settings := a.settings
+	oldID, oldHash := settings.APIID, settings.APIHash
+	a.mu.RUnlock()
+	newID, newHash := oldID, oldHash
+	if id != 0 {
+		newID = id
+	}
+	if hash != "" {
+		newHash = hash
+	}
+	if oldID == newID && oldHash == newHash {
+		return
+	}
+	if err := a.closeClient(); err != nil {
+		slog.Warn("close client after credential change", "action", "app.save_credential", "err", err)
+	}
+	settings.APIID, settings.APIHash = newID, newHash
+	if err := a.st.SaveSettings(settings); err != nil {
+		a.fail("app.save_credential", err, "保存凭据失败，请重试")
+		return
+	}
+	a.mu.Lock()
+	a.settings = settings
+	a.mu.Unlock()
+	a.setState(func(s *view.State) {
+		s.APIID = strconv.FormatInt(newID, 10)
+		s.APIHash = maskSecret(newHash)
+		s.Error = ""
+	})
+	slog.Info("app credential saved", "action", "app.save_credential", "field", field)
 }
 
 // OnLogout 关闭客户端并清理本应用的登录 session，不删除 SQLite 缓存（AC-01 / AC-10）。

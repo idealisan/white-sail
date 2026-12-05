@@ -100,9 +100,9 @@ func TestSettingsContentBranchesToSections(t *testing.T) {
 		absent  []string
 	}{
 		{view.SettingsAccount, "账号", []string{"手机号", "+86 **** **** 1234", "用户名", "@demo", "退出登录"}, []string{"跟随系统"}},
-		{view.SettingsAppearance, "外观", []string{"主题", "跟随系统", "浅色 / 深色外观由系统设置决定，界面配色会自动适配。"}, []string{"退出登录"}},
-		{view.SettingsNotifications, "通知", []string{"允许新消息系统通知"}, []string{"退出登录"}},
-		{view.SettingsCredentials, "Telegram API 凭据", []string{"api_id", "1234567", "api_hash", "0123456789ab...", "修改"}, []string{"退出登录"}},
+		{view.SettingsAppearance, "外观", []string{"主题模式", "浅色 / 深色外观可随时切换，配色会自动适配。"}, []string{"退出登录"}},
+		{view.SettingsNotifications, "通知", []string{"系统通知"}, []string{"退出登录"}},
+		{view.SettingsCredentials, "Telegram API 凭据", []string{"api_id", "1234567", "api_hash", "0123456789ab..."}, []string{"退出登录", "修改"}},
 		{view.SettingsProxy, "网络代理", []string{"PROXY_SECTION_MARKER"}, []string{"退出登录", "修改"}},
 		{view.SettingsAbout, "关于", []string{"White Sail v9.9.9"}, []string{"退出登录"}},
 	}
@@ -169,11 +169,16 @@ func TestSettingsContentSectionCallbacks(t *testing.T) {
 		})
 	}, 700, 500)
 	tester.Frame()
-	if err := tester.Click("修改"); err != nil {
-		t.Fatalf("点击修改失败: %v", err)
+	// iOS 风格：点箭头行 → 弹出编辑层 → 点保存（没有「修改」按钮）。
+	if err := tester.Click("detail-api_id"); err != nil {
+		t.Fatalf("点击 api_id 详情行失败: %v", err)
 	}
-	if edited != "api_id" && edited != "api_hash" {
-		t.Fatalf("OnEditCredentials field = %q, 期望 api_id 或 api_hash", edited)
+	tester.Frame()
+	if err := tester.Click("editor-save-api_id"); err != nil {
+		t.Fatalf("点击编辑层保存失败: %v", err)
+	}
+	if edited != "api_id" {
+		t.Fatalf("OnEditCredentials field = %q, 期望 api_id", edited)
 	}
 }
 
@@ -216,24 +221,29 @@ func TestSettingsContentStackedRendersBackButton(t *testing.T) {
 	}
 }
 
-// 通知分节的复选框变化经 OnChanged 上抛新值。
+// 通知分节的开关变化经 OnChanged 上抛新值。
 func TestNotificationsSectionChange(t *testing.T) {
-	var got *bool
+	// 模拟真实 app：state 持有开关值，OnChanged 回写 state，下一帧从 state 重建 props。
+	state := false
+	got := false
 	tester := newTester(func(c *ui.Context) {
 		NotificationsSection(c, NotificationsSectionProps{
-			Enabled:   false,
-			OnChanged: func(enabled bool) { b := enabled; got = &b },
+			Enabled: state,
+			OnChanged: func(enabled bool) {
+				state = enabled
+				got = enabled
+			},
 		})
 	}, 400, 200)
 	tester.Frame()
-	if !tester.HasText("允许新消息系统通知") {
-		t.Fatalf("缺少复选框文案，实际文本: %v", tester.Texts())
+	if !tester.HasText("系统通知") {
+		t.Fatalf("缺少开关文案，实际文本: %v", tester.Texts())
 	}
-	if err := tester.Click("允许新消息系统通知"); err != nil {
-		t.Fatalf("点击复选框失败: %v", err)
+	if err := tester.Click("switch-系统通知"); err != nil {
+		t.Fatalf("点击开关失败: %v", err)
 	}
-	if got == nil || !*got {
-		t.Fatalf("复选框应上抛新值 true，实际 %v", got)
+	if !got {
+		t.Fatalf("开关应上抛新值 true，实际 %v", got)
 	}
 }
 
