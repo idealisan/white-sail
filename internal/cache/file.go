@@ -114,9 +114,30 @@ func (s *sqliteStore) SaveFile(ctx context.Context, f FileEntry, data []byte) er
 		}
 		return logError(actionSaveFile, "写入文件索引失败", err, "file_id", f.ID, "size", actual)
 	}
+	// 写入后用低成本估算刷新 meta.total_bytes（docs/026 §7.2），供启动时快速判断
+	// 是否需要清理，避免每次启动都整目录统计。
+	if err := s.updateTotalBytes(ctx); err != nil {
+		slog.Default().Warn("更新缓存总体积失败", "action", actionSaveFile, "err", err)
+	}
 	slog.Default().Info("文件保存完成", "action", actionSaveFile, "file_id", f.ID,
 		"storage", storage, "size", actual, "duration_ms", time.Since(start).Milliseconds())
 	return nil
+}
+
+// updateTotalBytes 用「库页大小 + 文件索引声明大小之和」估算，近似 Size 的结果
+// 而不遍历目录；fs 文件缺失时按索引里的 size_bytes 计。
+func (s *sqliteStore) updateTotalBytes(ctx context.Context) error {
+	var dbBytes, fsBytes int64
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()`).Scan(&dbBytes); err != nil {
+		return err
+	}
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COALESCE(SUM(CASE WHEN storage = 'fs' THEN size_bytes
+			WHEN storage = 'db' THEN length(payload) ELSE 0 END), 0) FROM file`).Scan(&fsBytes); err != nil {
+		return err
+	}
+	return s.setMeta("total_bytes", dbBytes+fsBytes)
 }
 
 // storageFor 决定存储位置：声明大小与实际大小任一达到阈值就落盘（取更保守的），
@@ -241,7 +262,8 @@ func (s *sqliteStore) Clear(ctx context.Context) error {
 	start := time.Now()
 	s.fileMu.Lock()
 	defer s.fileMu.Unlock()
-	for _, table := range []string{"message", "file", "user", "chat"} {
+	for _, table := range []string{"message", "file", "user", "chat",
+		"user_full", "chat_full", "channel_full"} {
 		if _, err := s.db.ExecContext(ctx, `DELETE FROM `+table); err != nil {
 			return logError(actionClear, "清空缓存表失败", err, "table", table)
 		}

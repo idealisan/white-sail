@@ -396,6 +396,23 @@ func (c *Cache) Clear(context.Context) error {
 	c.Messages = map[int64][]*tg.Message{}
 	return nil
 }
+func (c *Cache) StartupMaintenance(context.Context, int64) (int64, error) { return 0, nil }
+func (c *Cache) SaveUserFull(context.Context, int64, *tg.UserFull) error  { return nil }
+func (c *Cache) FindUserFull(context.Context, int64) (*tg.UserFull, bool, error) {
+	return nil, false, nil
+}
+func (c *Cache) SaveChatFull(context.Context, int64, *tg.ChatFull) error { return nil }
+func (c *Cache) FindChatFull(context.Context, int64) (*tg.ChatFull, bool, error) {
+	return nil, false, nil
+}
+func (c *Cache) SaveChannels(context.Context, ...*tg.Channel) error { return nil }
+func (c *Cache) FindChannel(context.Context, int64) (*tg.Channel, bool, error) {
+	return nil, false, nil
+}
+func (c *Cache) SaveChannelFull(context.Context, int64, *tg.ChannelFull) error { return nil }
+func (c *Cache) FindChannelFull(context.Context, int64) (*tg.ChannelFull, bool, error) {
+	return nil, false, nil
+}
 func (c *Cache) Close() error { return nil }
 
 // 编译期断言：所有 mock 完整实现对应接口。

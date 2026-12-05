@@ -76,14 +76,9 @@ type sqliteStore struct {
 	db *sql.DB
 }
 
+// schemaStatements 只包含用户数据（docs/026 §3）：设置、会话、草稿、未发消息。
+// 消息历史、用户 / 群实体、缩略图与头像都属于可丢弃的 cache 库，不进主库。
 var schemaStatements = []string{
-	`CREATE TABLE IF NOT EXISTS users (
-		id INTEGER PRIMARY KEY,
-		first_name TEXT NOT NULL DEFAULT '',
-		last_name TEXT NOT NULL DEFAULT '',
-		username TEXT NOT NULL DEFAULT '',
-		display_name TEXT NOT NULL DEFAULT ''
-	)`,
 	`CREATE TABLE IF NOT EXISTS chats (
 		id INTEGER PRIMARY KEY,
 		type TEXT NOT NULL DEFAULT '',
@@ -100,6 +95,21 @@ var schemaStatements = []string{
 		key TEXT PRIMARY KEY,
 		value TEXT NOT NULL DEFAULT ''
 	)`,
+	// drafts：每个会话一条输入草稿（docs/026 §3「草稿」）。
+	`CREATE TABLE IF NOT EXISTS drafts (
+		chat_id     INTEGER PRIMARY KEY,
+		text        TEXT    NOT NULL DEFAULT '',
+		updated_at  INTEGER NOT NULL DEFAULT 0
+	)`,
+	// outbox：未发出的消息（发送中 / 发送失败），进程退出也不丢失（docs/026 §3）。
+	`CREATE TABLE IF NOT EXISTS outbox (
+		local_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+		chat_id     INTEGER NOT NULL,
+		text        TEXT    NOT NULL DEFAULT '',
+		status      TEXT    NOT NULL DEFAULT 'sending',
+		created_at  INTEGER NOT NULL DEFAULT 0
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_outbox_chat ON outbox(chat_id, local_id)`,
 }
 
 // logError 记录带 action / err 字段的错误日志，并返回带 store 前缀的包装错误。
@@ -138,12 +148,15 @@ func Open(dbPath string) (Store, error) {
 		}
 		return nil, logError(actionOpen, "设置 busy_timeout 失败", err, "db_path", dbPath)
 	}
-	// 旧版 messages 表只是缓存，按 docs/026 约定升级时直接删除，不迁移历史。
-	if _, err := db.Exec(`DROP TABLE IF EXISTS messages`); err != nil {
-		if closeErr := db.Close(); closeErr != nil {
-			slog.Default().Warn("关闭失败连接时出错", "action", actionOpen, "err", closeErr, "db_path", dbPath)
+	// 旧版 messages / users 表都属于缓存性质，按 docs/026 §11 升级时直接删除：
+	// 消息历史改由 cache 库保存，用户实体也改存 cache 库。
+	for _, table := range []string{"messages", "users"} {
+		if _, err := db.Exec(`DROP TABLE IF EXISTS ` + table); err != nil {
+			if closeErr := db.Close(); closeErr != nil {
+				slog.Default().Warn("关闭失败连接时出错", "action", actionOpen, "err", closeErr, "db_path", dbPath)
+			}
+			return nil, logError(actionOpen, "删除旧缓存表失败", err, "db_path", dbPath, "table", table)
 		}
-		return nil, logError(actionOpen, "删除旧消息表失败", err, "db_path", dbPath)
 	}
 	for i, stmt := range schemaStatements {
 		if _, err := db.Exec(stmt); err != nil {

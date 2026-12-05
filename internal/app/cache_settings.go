@@ -91,10 +91,17 @@ func (a *App) enforceCacheLimit() {
 		"total_bytes", after, "duration_ms", time.Since(start).Milliseconds())
 }
 
-// startCacheMaintenance 在启动时统计占用并检查是否需要淘汰（异步，不阻塞首屏）。
+// startCacheMaintenance 在启动时按上限做一次维护并刷新占用（异步，不阻塞首屏）。
+// 优先用 cache.StartupMaintenance：它先用 meta.total_bytes 判断是否需要清理，
+// 避免每次启动都完整遍历 cache/files/（docs/026 §7.2）。
 func (a *App) startCacheMaintenance() {
 	go func() {
-		a.enforceCacheLimit()
+		a.mu.RLock()
+		limit := a.settings.CacheLimit()
+		a.mu.RUnlock()
+		if _, err := a.cache.StartupMaintenance(a.ctx, limit); err != nil {
+			slog.Warn("启动缓存维护失败", "action", "app.cache_evict", "err", err)
+		}
 		a.refreshCacheSize()
 	}()
 }

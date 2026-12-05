@@ -535,6 +535,7 @@ func (a *App) OnSelectChat(id int64) {
 				"chat_id", id, "err", err)
 			if entries, dErr := c.Dialogs(a.ctx); dErr == nil {
 				_ = a.st.SaveChats(dialogEntriesToRecords(entries))
+				a.cacheDialogEntities(entries)
 				msgs, err = fetch()
 			}
 			if err != nil {

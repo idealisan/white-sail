@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -21,24 +22,32 @@ const (
 
 // 日志 action 字段，便于按操作定位缓存问题。
 const (
-	actionOpen         = "cache.Open"
-	actionClose        = "cache.Close"
-	actionLoadMessage  = "cache.LoadMessage"
-	actionSaveMessages = "cache.SaveMessages"
-	actionDeleteMsg    = "cache.DeleteMessage"
-	actionHistory      = "cache.History"
-	actionLoadBefore   = "cache.LoadBefore"
-	actionLoadAfter    = "cache.LoadAfter"
-	actionLastMessage  = "cache.LastMessage"
-	actionSaveUsers    = "cache.SaveUsers"
-	actionFindUser     = "cache.FindUser"
-	actionSaveChats    = "cache.SaveChats"
-	actionFindChat     = "cache.FindChat"
-	actionLoadFile     = "cache.LoadFile"
-	actionSaveFile     = "cache.SaveFile"
-	actionSize         = "cache.Size"
-	actionEvict        = "cache.Evict"
-	actionClear        = "cache.Clear"
+	actionOpen            = "cache.Open"
+	actionClose           = "cache.Close"
+	actionLoadMessage     = "cache.LoadMessage"
+	actionSaveMessages    = "cache.SaveMessages"
+	actionDeleteMsg       = "cache.DeleteMessage"
+	actionHistory         = "cache.History"
+	actionLoadBefore      = "cache.LoadBefore"
+	actionLoadAfter       = "cache.LoadAfter"
+	actionLastMessage     = "cache.LastMessage"
+	actionSaveUsers       = "cache.SaveUsers"
+	actionFindUser        = "cache.FindUser"
+	actionSaveChats       = "cache.SaveChats"
+	actionFindChat        = "cache.FindChat"
+	actionSaveChannel     = "cache.SaveChannels"
+	actionFindChannel     = "cache.FindChannel"
+	actionSaveUserFull    = "cache.SaveUserFull"
+	actionFindUserFull    = "cache.FindUserFull"
+	actionSaveChatFull    = "cache.SaveChatFull"
+	actionFindChatFull    = "cache.FindChatFull"
+	actionSaveChannelFull = "cache.SaveChannelFull"
+	actionFindChannelFull = "cache.FindChannelFull"
+	actionLoadFile        = "cache.LoadFile"
+	actionSaveFile        = "cache.SaveFile"
+	actionSize            = "cache.Size"
+	actionEvict           = "cache.Evict"
+	actionClear           = "cache.Clear"
 )
 
 type sqliteStore struct {
@@ -78,6 +87,18 @@ var schemaStatements = []string{
 		id          INTEGER PRIMARY KEY,
 		title       TEXT    NOT NULL DEFAULT '',
 		raw         BLOB    NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS user_full (
+		id  INTEGER PRIMARY KEY,
+		raw BLOB    NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS chat_full (
+		id  INTEGER PRIMARY KEY,
+		raw BLOB    NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS channel_full (
+		id  INTEGER PRIMARY KEY,
+		raw BLOB    NOT NULL
 	)`,
 	`CREATE TABLE IF NOT EXISTS file (
 		id            TEXT    PRIMARY KEY,
@@ -163,6 +184,35 @@ func open(dir string) (Store, error) {
 	slog.Default().Info("缓存库已打开并完成建表建索引", "action", actionOpen, "db_path", dbPath,
 		"statements", len(schemaStatements), "duration_ms", time.Since(start).Milliseconds())
 	return &sqliteStore{db: db, dir: dir}, nil
+}
+
+// StartupMaintenance 在启动时按 docs/026 §7 做一次缓存维护：
+//   - 用 meta.total_bytes 与上次记录的体积判断是否需要立即淘汰（避免整目录遍历）；
+//   - 超过上限时按 last_access 淘汰到 90%。
+//
+// 返回维护后的近似体积；出错不影响启动，由调用方记录。
+func (s *sqliteStore) StartupMaintenance(ctx context.Context, limit int64) (int64, error) {
+	if limit <= 0 {
+		return 0, nil
+	}
+	estimated, ok := s.metaInt("total_bytes")
+	if !ok {
+		// 没有记录时做一次完整统计写回 meta，下次启动就不再遍历。
+		total, err := s.Size(ctx)
+		if err != nil {
+			return 0, err
+		}
+		if err := s.setMeta("total_bytes", total); err != nil {
+			slog.Default().Warn("记录缓存体积失败", "action", actionOpen, "err", err)
+		}
+		estimated = total
+	}
+	if estimated <= limit {
+		return estimated, nil
+	}
+	slog.Default().Info("启动时缓存超限，开始淘汰", "action", actionEvict,
+		"estimated_bytes", estimated, "limit_bytes", limit)
+	return s.Evict(ctx, limit)
 }
 
 func (s *sqliteStore) Close() error {

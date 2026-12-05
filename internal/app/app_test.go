@@ -286,6 +286,32 @@ func (c *fakeCache) Clear(context.Context) error {
 	return nil
 }
 
+func (c *fakeCache) StartupMaintenance(context.Context, int64) (int64, error) { return 0, nil }
+
+func (c *fakeCache) SaveUserFull(context.Context, int64, *tg.UserFull) error { return nil }
+
+func (c *fakeCache) FindUserFull(context.Context, int64) (*tg.UserFull, bool, error) {
+	return nil, false, nil
+}
+
+func (c *fakeCache) SaveChatFull(context.Context, int64, *tg.ChatFull) error { return nil }
+
+func (c *fakeCache) FindChatFull(context.Context, int64) (*tg.ChatFull, bool, error) {
+	return nil, false, nil
+}
+
+func (c *fakeCache) SaveChannels(context.Context, ...*tg.Channel) error { return nil }
+
+func (c *fakeCache) FindChannel(context.Context, int64) (*tg.Channel, bool, error) {
+	return nil, false, nil
+}
+
+func (c *fakeCache) SaveChannelFull(context.Context, int64, *tg.ChannelFull) error { return nil }
+
+func (c *fakeCache) FindChannelFull(context.Context, int64) (*tg.ChannelFull, bool, error) {
+	return nil, false, nil
+}
+
 func (c *fakeCache) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

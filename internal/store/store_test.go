@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"os"
@@ -106,14 +107,17 @@ func TestSchemaCreatesTablesAndIndexes(t *testing.T) {
 		}
 		found[name] = true
 	}
-	for _, name := range []string{"users", "chats", "state", "idx_chats_sort_key"} {
+	for _, name := range []string{"chats", "state", "drafts", "outbox",
+		"idx_chats_sort_key", "idx_outbox_chat"} {
 		if !found[name] {
 			t.Errorf("缺少表或索引 %q", name)
 		}
 	}
-	// docs/026 AC-C4：主库不含任何消息历史。
-	if found["messages"] || found["idx_messages_chat_date"] {
-		t.Error("主库不应包含 messages 表或其索引")
+	// docs/026 AC-C4：主库不含任何消息历史；用户 / 群实体也已迁往缓存库。
+	for _, name := range []string{"messages", "idx_messages_chat_date", "users"} {
+		if found[name] {
+			t.Errorf("主库不应包含缓存表 %q", name)
+		}
 	}
 }
 
@@ -327,5 +331,59 @@ func TestCacheLimitPersist(t *testing.T) {
 	}
 	if v := (domain.Settings{CacheLimitBytes: 99 << 30}).CacheLimit(); v != domain.CacheMaxLimitBytes {
 		t.Errorf("高于上限应收敛到 5 GB: %d", v)
+	}
+}
+
+// TestLegacyCacheTablesDropped 旧库升级：messages / users 表被删除，设置不丢（docs/026 §11）。
+func TestLegacyCacheTablesDropped(t *testing.T) {
+	_, path := openTestStore(t)
+	// 用通道外的 sqlite 打开旧库结构模拟旧版本：建 messages / users 表并写值。
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("打开旧库失败: %v", err)
+	}
+	for _, stmt := range []string{
+		`CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, text TEXT)`,
+		`CREATE INDEX IF NOT EXISTS idx_messages_chat_date ON messages(id)`,
+		`CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, first_name TEXT)`,
+		`INSERT INTO messages(id, text) VALUES(1, 'legacy')`,
+		`INSERT INTO state(key, value) VALUES('theme', 'dark') ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+	} {
+		if _, err := raw.Exec(stmt); err != nil {
+			t.Fatalf("准备旧库结构失败: %v", err)
+		}
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatalf("升级打开失败: %v", err)
+	}
+	defer s2.Close()
+	found := make(map[string]bool)
+	rows, err := s2.(*sqliteStore).db.Query(`SELECT name FROM sqlite_master WHERE type IN ('table','index')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		found[name] = true
+	}
+	rows.Close()
+	for _, name := range []string{"messages", "idx_messages_chat_date", "users"} {
+		if found[name] {
+			t.Errorf("升级后旧缓存表 %q 应被删除", name)
+		}
+	}
+	got, err := s2.Settings()
+	if err != nil {
+		t.Fatalf("升级后读取设置失败: %v", err)
+	}
+	if got.Theme != "dark" {
+		t.Errorf("升级不应丢设置: theme=%q", got.Theme)
 	}
 }

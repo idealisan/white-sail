@@ -474,3 +474,99 @@ func TestOverLimitAndClear(t *testing.T) {
 		t.Errorf("Clear 后体积应下降: before=%d after=%d", size, after)
 	}
 }
+
+// TestChannelAndFullEntities 验证 channel / user_full / chat_full / channel_full
+// 往返（docs/026 §4.2 AC-C2）。
+func TestChannelAndFullEntities(t *testing.T) {
+	s, _ := openTestStore(t)
+	ctx := context.Background()
+	ch := &tg.Channel{ID: 600001, Title: "Synthetic Channel", Photo: &tg.ChatPhotoEmpty{}}
+	if err := s.SaveChannels(ctx, ch); err != nil {
+		t.Fatalf("SaveChannels: %v", err)
+	}
+	got, ok, err := s.FindChannel(ctx, 600001)
+	if err != nil || !ok || got.Title != ch.Title {
+		t.Fatalf("FindChannel: ok=%v err=%v", ok, err)
+	}
+	// 普通群不是频道：FindChannel 未命中，FindChat 命中。
+	chat := &tg.Chat{ID: 600002, Title: "Synthetic Group", Photo: &tg.ChatPhotoEmpty{}}
+	if err := s.SaveChats(ctx, chat); err != nil {
+		t.Fatalf("SaveChats: %v", err)
+	}
+	if _, ok, _ := s.FindChannel(ctx, 600002); ok {
+		t.Error("普通群不应被 FindChannel 命中")
+	}
+
+	uf := &tg.UserFull{About: "synthetic about", Settings: tg.PeerSettings{}}
+	if err := s.SaveUserFull(ctx, 700001, uf); err != nil {
+		t.Fatalf("SaveUserFull: %v", err)
+	}
+	gotUF, ok, err := s.FindUserFull(ctx, 700001)
+	if err != nil || !ok || gotUF.About != uf.About {
+		t.Fatalf("FindUserFull: ok=%v err=%v about=%q", ok, err, gotUF.About)
+	}
+	cf := &tg.ChannelFull{ID: 600001, About: "channel about", ChatPhoto: &tg.PhotoEmpty{}}
+	if err := s.SaveChannelFull(ctx, 600001, cf); err != nil {
+		t.Fatalf("SaveChannelFull: %v", err)
+	}
+	gotCF, ok, err := s.FindChannelFull(ctx, 600001)
+	if err != nil || !ok || gotCF.About != cf.About {
+		t.Fatalf("FindChannelFull: ok=%v err=%v", ok, err)
+	}
+	if _, ok, _ := s.FindUserFull(ctx, 123456789); ok {
+		t.Error("不存在的用户不应命中")
+	}
+}
+
+// TestCorruptFullEntityDropped 损坏的 *_full 数据应被删除并回退未命中。
+func TestCorruptFullEntityDropped(t *testing.T) {
+	s, _ := openTestStore(t)
+	ctx := context.Background()
+	if err := s.SaveUserFull(ctx, 700002, &tg.UserFull{About: "x", Settings: tg.PeerSettings{}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.(*sqliteStore).db.ExecContext(ctx,
+		`UPDATE user_full SET raw = x'0102030405' WHERE id = ?`, 700002); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.FindUserFull(ctx, 700002); err != nil || ok {
+		t.Fatalf("损坏数据应视为未命中: ok=%v err=%v", ok, err)
+	}
+	var count int
+	if err := s.(*sqliteStore).db.QueryRowContext(ctx,
+		`SELECT count(*) FROM user_full WHERE id = ?`, 700002).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Error("损坏的全量实体应被删除")
+	}
+}
+
+// TestStartupMaintenance 超限时启动维护淘汰到上限以下（AC-C7）。
+func TestStartupMaintenance(t *testing.T) {
+	s, _ := openTestStore(t)
+	ctx := context.Background()
+	for i := 0; i < 6; i++ {
+		entry := FileEntry{ID: fmt.Sprintf("photo:%d:y", 7000+i), Source: "photo",
+			TelegramID: int64(7000 + i), SizeKind: "y", SizeBytes: 200 * 1024}
+		if err := s.SaveFile(ctx, entry, bytes.Repeat([]byte{1}, 200*1024)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := s.Size(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 上限设得很小：启动维护必须把体积压到上限以下。
+	after, err := s.StartupMaintenance(ctx, before/3)
+	if err != nil {
+		t.Fatalf("StartupMaintenance: %v", err)
+	}
+	if after >= before {
+		t.Fatalf("启动维护后体积应下降: before=%d after=%d", before, after)
+	}
+	// 维护后 meta.total_bytes 应被记录，供下次启动直接判断。
+	if _, ok := s.(*sqliteStore).metaInt("total_bytes"); !ok {
+		t.Error("应记录 total_bytes")
+	}
+}

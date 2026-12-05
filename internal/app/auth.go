@@ -299,6 +299,9 @@ func (a *App) afterAuthorized() {
 			slog.Error("save dialogs failed", "action", "app.after_authorized", "err", err, "count", len(records))
 			return
 		}
+		// 会话实体（tg.User / tg.Chat / tg.Channel）写入缓存库，供以后从缓存
+		// 还原昵称与头像（docs/026 §3 / §4.2）。
+		a.cacheDialogEntities(chats)
 		// Dialogs 自带每条会话的最后一条消息：一并写入缓存，
 		// 这样会话列表摘要无需等用户点开会话就能显示（docs/026 缓存预热）。
 		if a.cache != nil {

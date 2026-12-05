@@ -25,11 +25,20 @@ type Store interface {
 	// LastMessage 返回 chats.last_message_id 指向的那条消息；未命中返回 nil。
 	LastMessage(ctx context.Context, chatID int64, id int) (*tg.Message, error)
 
-	// 实体（对应 gotd peers.Cache 语义）
+	// 实体（对应 gotd peers.Cache 语义）：chat 表存 chat / channel 两种会话，
+	// 另有 *_full 表存 getFullChannel / getFullUser 的结果（docs/026 §4.2）。
 	SaveUsers(ctx context.Context, users ...*tg.User) error
 	FindUser(ctx context.Context, id int64) (*tg.User, bool, error)
+	SaveUserFull(ctx context.Context, id int64, full *tg.UserFull) error
+	FindUserFull(ctx context.Context, id int64) (*tg.UserFull, bool, error)
 	SaveChats(ctx context.Context, chats ...tg.ChatClass) error
 	FindChat(ctx context.Context, id int64) (tg.ChatClass, bool, error)
+	SaveChatFull(ctx context.Context, id int64, full *tg.ChatFull) error
+	FindChatFull(ctx context.Context, id int64) (*tg.ChatFull, bool, error)
+	SaveChannels(ctx context.Context, channels ...*tg.Channel) error
+	FindChannel(ctx context.Context, id int64) (*tg.Channel, bool, error)
+	SaveChannelFull(ctx context.Context, id int64, full *tg.ChannelFull) error
+	FindChannelFull(ctx context.Context, id int64) (*tg.ChannelFull, bool, error)
 
 	// 文件缓存
 	LoadFile(ctx context.Context, id string) ([]byte, bool, error)
@@ -43,6 +52,8 @@ type Store interface {
 	// Clear 删除缓存库中的全部消息、文件与实体，并删除 files/ 下的缓存文件；
 	// 保留 cache.db 本身（设置页「清理缓存」，docs/026 §8.2、§10）。
 	Clear(ctx context.Context) error
+	// StartupMaintenance 启动时按上限做一次淘汰；返回维护后的近似体积。
+	StartupMaintenance(ctx context.Context, limit int64) (int64, error)
 
 	Close() error
 }

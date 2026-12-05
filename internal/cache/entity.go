@@ -189,3 +189,107 @@ func (s *sqliteStore) FindChat(ctx context.Context, id int64) (tg.ChatClass, boo
 		"raw_len", len(raw), "duration_ms", time.Since(start).Milliseconds())
 	return c, true, nil
 }
+
+// SaveChannels 把频道 / 超级群写进 chat 表（tg.DecodeChat 能还原 Channel）。
+// 频道与普通群共用一张表：id 全局唯一，raw 自带构造器 ID。
+func (s *sqliteStore) SaveChannels(ctx context.Context, channels ...*tg.Channel) error {
+	chats := make([]tg.ChatClass, 0, len(channels))
+	for _, ch := range channels {
+		if ch == nil {
+			continue
+		}
+		chats = append(chats, ch)
+	}
+	return s.SaveChats(ctx, chats...)
+}
+
+// FindChannel 从 chat 表读取频道 / 超级群；实体不是频道时返回未命中。
+func (s *sqliteStore) FindChannel(ctx context.Context, id int64) (*tg.Channel, bool, error) {
+	c, ok, err := s.FindChat(ctx, id)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	ch, ok := c.(*tg.Channel)
+	return ch, ok, nil
+}
+
+// saveFull 把 *_full 表写入（或覆盖）一行 TL 原始数据。
+func (s *sqliteStore) saveFull(ctx context.Context, table, action string, id int64, v bin.Encoder) error {
+	if v == nil {
+		return logError(action, "全量实体为空", sql.ErrNoRows, "id", id)
+	}
+	raw, err := encodeEntity(v)
+	if err != nil {
+		return logError(action, "编码全量实体失败", err, "id", id)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO `+table+`(id, raw) VALUES(?, ?)
+		ON CONFLICT(id) DO UPDATE SET raw = excluded.raw`, id, raw); err != nil {
+		return logError(action, "写入全量实体失败", err, "id", id)
+	}
+	slog.Default().Debug("全量实体保存完成", "action", action, "id", id, "raw_len", len(raw))
+	return nil
+}
+
+// loadFull 从 *_full 表读取一行 TL 原始数据；解码失败即删除并视为未命中。
+func (s *sqliteStore) loadFull(ctx context.Context, table, action string, id int64,
+	decode func(*bin.Buffer) error) (bool, error) {
+	var raw []byte
+	err := s.db.QueryRowContext(ctx, `SELECT raw FROM `+table+` WHERE id = ?`, id).Scan(&raw)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return false, nil
+		}
+		return false, logError(action, "读取全量实体失败", err, "id", id)
+	}
+	var b bin.Buffer
+	b.ResetTo(raw)
+	if err := decode(&b); err != nil {
+		slog.Default().Warn("全量实体解码失败，删除缓存条目", "action", action,
+			"id", id, "raw_len", len(raw), "err", err)
+		if _, delErr := s.db.ExecContext(ctx, `DELETE FROM `+table+` WHERE id = ?`, id); delErr != nil {
+			slog.Default().Warn("删除损坏全量实体失败", "action", action, "id", id, "err", delErr)
+		}
+		return false, nil
+	}
+	slog.Default().Debug("全量实体读取完成", "action", action, "id", id, "raw_len", len(raw))
+	return true, nil
+}
+
+func (s *sqliteStore) SaveUserFull(ctx context.Context, id int64, full *tg.UserFull) error {
+	return s.saveFull(ctx, "user_full", actionSaveUserFull, id, full)
+}
+
+func (s *sqliteStore) FindUserFull(ctx context.Context, id int64) (*tg.UserFull, bool, error) {
+	full := &tg.UserFull{}
+	ok, err := s.loadFull(ctx, "user_full", actionFindUserFull, id, full.Decode)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	return full, true, nil
+}
+
+func (s *sqliteStore) SaveChatFull(ctx context.Context, id int64, full *tg.ChatFull) error {
+	return s.saveFull(ctx, "chat_full", actionSaveChatFull, id, full)
+}
+
+func (s *sqliteStore) FindChatFull(ctx context.Context, id int64) (*tg.ChatFull, bool, error) {
+	full := &tg.ChatFull{}
+	ok, err := s.loadFull(ctx, "chat_full", actionFindChatFull, id, full.Decode)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	return full, true, nil
+}
+
+func (s *sqliteStore) SaveChannelFull(ctx context.Context, id int64, full *tg.ChannelFull) error {
+	return s.saveFull(ctx, "channel_full", actionSaveChannelFull, id, full)
+}
+
+func (s *sqliteStore) FindChannelFull(ctx context.Context, id int64) (*tg.ChannelFull, bool, error) {
+	full := &tg.ChannelFull{}
+	ok, err := s.loadFull(ctx, "channel_full", actionFindChannelFull, id, full.Decode)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	return full, true, nil
+}
