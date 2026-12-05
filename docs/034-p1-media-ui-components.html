@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>034 - P1 方案：媒体消息 UI 组件创建与适配</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa; --warn:#9a6700; --warn-bg:#fff8c5; --done:#1a7f37; --doing:#0969da; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 1rem 4rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:1040px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .3rem; font-size:1.9rem; }
+  h2 { margin-top:2.4rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.35rem; }
+  h3 { margin-top:1.6rem; font-size:1.1rem; }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code,pre { font-family:Consolas,"Courier New",monospace; }
+  code { font-size:.88em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.1em .35em; }
+  pre { background:var(--code-bg); border:1px solid var(--border); border-radius:6px; padding:.8rem 1rem; overflow:auto; font-size:.86rem; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .note strong { color:var(--warn); }
+  .todo { color:var(--warn); font-weight:600; }
+  .doing { color:var(--doing); font-weight:600; }
+  .done { color:var(--done); font-weight:600; }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>034 — P1 方案：媒体消息 UI 组件创建与适配</h1>
+  <div class="sub">阶段一方案设计 · 八类媒体组件 + 气泡内布局正确性 · 待用户确认</div>
+</header>
+
+<table>
+  <tr><th>文档编号</th><td>034（P1 方案；P2=035、P3=036、P4=037）</td></tr>
+  <tr><th>状态</th><td class="doing">待用户确认</td></tr>
+  <tr><th>日期</th><td>2026-12-05</td></tr>
+  <tr><th>分支</th><td><code>media-message-support</code></td></tr>
+  <tr><th>相关</th><td>018/019 组件化、023 截图测试、024 组件树、033 总需求</td></tr>
+</table>
+
+<h2>1. 范围与目标</h2>
+<ul>
+  <li><strong>做什么</strong>：八类媒体（图片、动画 GIF、语音、音频文件、视频、视频消息、文件、贴纸）
+      的 UI 组件创建与适配，以及气泡内媒体区域布局的正确处理。</li>
+  <li><strong>改动边界（硬约束）</strong>：仅限 message item 区域内部，理想情况下仅限消息气泡内部；
+      不触碰消息列表滚动、会话栏、导航栏、输入面板等外部结构。</li>
+  <li><strong>不做什么</strong>：不下载任何真实缩略图/文件（那是 P2/P4）、不做播放（P3）、
+      不引入 view/app/telegram/store 层数据变更、不接真实数据（测试全用合成数据）。</li>
+  <li><strong>纯渲染阶段</strong>：P1 只读 <code>view.MessageRow</code> 现有字段（<code>Kind</code> +
+      <code>*MessageMedia</code>），<strong>view 契约零变更</strong>。</li>
+</ul>
+
+<h2>2. 现状盘点（当前 main 的 <code>components/media.go</code>）</h2>
+<table>
+  <thead>
+    <tr><th style="width:14%">类型</th><th style="width:30%">现状</th><th>P1 缺口</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>图片 photo</td><td><code>mediaPhotoPlaceholder</code>：灰底 📷 + 尺寸提示，高度按宽高比收敛 [120,320]</td>
+        <td>组件未成独立叶子；需并入统一封面体系（供 P2 换真图）</td></tr>
+    <tr><td>动画 GIF</td><td>落入 <code>mediaGenericBlock</code> 灰块，仅显示「动图」文字</td>
+        <td><strong>缺专用封面组件</strong>；缺 GIF 角标</td></tr>
+    <tr><td>视频 video</td><td><code>mediaVideoPlaceholder</code>：封面 + ▶ + 右下时长角标</td>
+        <td>角标为独立贴片，需抽成可复用角标组件</td></tr>
+    <tr><td>视频消息 video note</td><td><strong>与普通视频共用</strong>同一占位（方形封面）</td>
+        <td><strong>缺圆形（round）专用组件</strong>，与 Telegram 行为不符</td></tr>
+    <tr><td>语音 voice</td><td><code>mediaAudioBar</code>：▶ 圆钮 + 文件名 + 时长·大小</td>
+        <td><strong>缺波形占位</strong>；voice 与 music 共用一种条</td></tr>
+    <tr><td>音频 audio（音乐）</td><td>同上共用 <code>mediaAudioBar</code></td>
+        <td><strong>缺封面小图 + 标题（Title）</strong>的音乐条样式</td></tr>
+    <tr><td>文件 file</td><td><code>mediaFileRow</code>：📄 + 文件名 + 大小</td>
+        <td>图标不分类型；长文件名无截断策略</td></tr>
+    <tr><td>贴纸 sticker</td><td>落入 <code>mediaGenericBlock</code> 灰块「贴纸」</td>
+        <td><strong>缺专用组件</strong>；Telegram 贴纸消息无气泡，现被包在媒体气泡里</td></tr>
+    <tr><td>链接 / 其他</td><td><code>mediaLinkCard</code> / <code>mediaGenericBlock</code> 已有</td>
+        <td>不在八类内，仅顺带适配，不重做</td></tr>
+  </tbody>
+</table>
+<div class="note"><strong>布局现状：</strong>媒体气泡固定宽 <code>mediaCardWidth=240</code>（总宽 ≈274 DIP），
+状态勾 <code>Absolute Right 8 Bottom 5</code>（outgoing 右 padding 34 留位），caption 在媒体块下方 13 DIP，
+时间在气泡外下对齐 —— 这四条规则 P1 全部保持不变。</div>
+
+<h2>3. 设计原则（沿用 docs/019）</h2>
+<ul>
+  <li>组件 = <code>func Xxx(c *ui.Context, p XxxProps)</code>：纯渲染函数，不依赖 <code>*App</code>，
+      主题取自 <code>c.Theme()</code>，无跨帧可变状态。</li>
+  <li>props 不可变，回调命名 <code>OnXxx</code>；渲染层不复制 view 数据结构。</li>
+  <li>数据单向：<code>view.State → App.view → MessageList → MessageItem → Bubble/MediaBlock</code>。</li>
+  <li>所有尺寸/颜色/文案可被合成数据驱动，截图像素级可回归。</li>
+</ul>
+
+<h2>4. 组件设计</h2>
+<h3>4.1 组件清单与文件组织</h3>
+<table>
+  <thead>
+    <tr><th style="width:26%">组件函数</th><th style="width:22%">文件</th><th>职责</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>MediaBlock</code>（保留，门面）</td><td rowspan="4"><code>components/media.go</code></td>
+        <td>按 Kind 分发 + caption；共享工具（formatSize/formatDuration/占位色/hint/截断）</td></tr>
+    <tr><td><code>MediaProps</code> / <code>isMediaKind</code></td>
+        <td>props 与媒体类型判定，签名不变</td></tr>
+    <tr><td><code>mediaKindLabel</code> 等工具</td>
+        <td>兜底文案与格式化函数（现有实现保留）</td></tr>
+    <tr><td>（新增）<code>mediaFileIcon</code></td>
+        <td>按扩展名返回文件类型 emoji 图标</td></tr>
+    <tr><td><code>MediaCoverCard</code>（新，内部）</td><td rowspan="3"><code>components/media_cover.go</code>（新增）</td>
+        <td>共享封面盒：宽 240、高按宽高比收敛 [120,320]、Radius 8、中央占位图标 + hint</td></tr>
+    <tr><td><code>MediaCoverBadge</code>（新，内部）</td>
+        <td>角标组件：右下时长角标、左下 GIF 角标（黑底 55%、Radius 4、10 DIP 白字）</td></tr>
+    <tr><td><code>MediaPhotoCard</code> / <code>MediaGIFCard</code> / <code>MediaVideoCard</code> / <code>MediaVideoNoteCard</code>（新）</td>
+        <td>四类封面薄封装：photo 无角标；GIF = 封面 + GIF 角标（+ 时长）；video = 封面 + ▶ + 时长角标；
+            video note = <strong>圆形封面</strong> + ▶ + 时长</td></tr>
+    <tr><td><code>MediaVoiceBar</code> / <code>MediaAudioBar</code>（新拆分）</td><td rowspan="2"><code>components/media_bars.go</code>（新增）</td>
+        <td>语音条：▶ 圆钮 + <strong>静态波形占位</strong>（固定 12 根竖条，合成且稳定）+ 时长·大小</td></tr>
+    <tr><td><code>MediaFileRow</code></td>
+        <td>音乐条：▶ 圆钮 + 40×40 封面占位方块 + 标题（Title 或 FileName）+ 时长·大小；
+            文件行：类型图标 + 文件名（超长按 rune 截断）+ 大小</td></tr>
+    <tr><td><code>MediaSticker</code>（新）</td><td><code>components/media_sticker.go</code>（新增）</td>
+        <td>贴纸块：按 Width/Height 定尺寸的占位方块，<strong>渲染在气泡外</strong>（见 §5.3）</td></tr>
+    <tr><td><code>MediaLinkCard</code> / <code>mediaGenericBlock</code>（保留）</td><td><code>components/media.go</code></td>
+        <td>链接卡片与兜底块原样保留，仅随共享工具微调</td></tr>
+  </tbody>
+</table>
+
+<h3>4.2 <code>MediaBlock</code> 分发表（改造后）</h3>
+<table>
+  <thead><tr><th>Kind</th><th>组件</th><th>备注</th></tr></thead>
+  <tbody>
+    <tr><td><code>KindPhoto</code></td><td><code>MediaPhotoCard</code></td><td>现有封面迁入</td></tr>
+    <tr><td><code>KindGIF</code></td><td><code>MediaGIFCard</code></td><td><strong>新分支</strong>，不再落 generic</td></tr>
+    <tr><td><code>KindVideo</code></td><td><code>MediaVideoCard</code></td><td>现有封面迁入</td></tr>
+    <tr><td><code>KindVideoNote</code></td><td><code>MediaVideoNoteCard</code></td><td><strong>从 video 拆出</strong>，圆形</td></tr>
+    <tr><td><code>KindVoice</code></td><td><code>MediaVoiceBar</code></td><td><strong>从 audio 拆出</strong>，波形</td></tr>
+    <tr><td><code>KindAudio</code></td><td><code>MediaAudioBar</code></td><td>音乐条样式</td></tr>
+    <tr><td><code>KindFile</code></td><td><code>MediaFileRow</code></td><td>类型图标 + 截断</td></tr>
+    <tr><td><code>KindSticker</code></td><td colspan="2"><strong>不进 MediaBlock</strong> —— MessageItem 直接渲染 <code>MediaSticker</code>（§5.3）</td></tr>
+    <tr><td>其余（link/location/poll/…）</td><td><code>MediaLinkCard</code> / <code>mediaGenericBlock</code></td><td>保持现状</td></tr>
+  </tbody>
+</table>
+
+<h3>4.3 props 变化</h3>
+<ul>
+  <li><code>MediaProps</code>、<code>BubbleProps</code>、<code>MessageItemProps</code> <strong>签名均不变</strong>；
+      不新增回调（媒体点击行为属于 P3 播放 / P4 下载，届时再按 019 预留的
+      <code>OnOpenMedia</code> 扩展，P1 不留死代码）。</li>
+  <li><code>view.MessageRow</code> / <code>view.MessageMedia</code> <strong>零变更</strong>：
+      贴纸尺寸用 <code>Width/Height</code>，音乐标题用 <code>Title</code>，时长用 <code>DurationSec</code>，
+      GIF/video note 用既有 <code>Kind</code> 区分 —— 现有字段全部够用。</li>
+</ul>
+
+<h2>5. 布局规则（P1 的「布局正确处理」核心）</h2>
+<h3>5.1 封面类（图片 / GIF / 视频）</h3>
+<table>
+  <thead><tr><th>元素</th><th>规则</th></tr></thead>
+  <tbody>
+    <tr><td>封面盒</td><td>宽 <code>mediaCardWidth=240</code>；高 = 240 × (H/W)，收敛到 [120,320]；宽高未知回退 4:3=180；Radius 8</td></tr>
+    <tr><td>时长角标</td><td>右下内缩 6/6，黑底 55%、Radius 4、10 DIP 白字；<code>DurationSec≤0</code> 不渲染</td></tr>
+    <tr><td>GIF 角标</td><td>左下内缩 6/6，同款样式，文案「GIF」；<code>KindGIF</code> 恒显示</td></tr>
+    <tr><td>▶ 播放标记</td><td>封面正中 30 DIP ▶（video/GIF/video note 有；photo 无）</td></tr>
+    <tr><td>caption</td><td>媒体块下方，Gap 6，13 DIP 可选中；incoming <code>Text</code> / outgoing <code>AccentText</code>（现状不变）</td></tr>
+  </tbody>
+</table>
+
+<h3>5.2 视频消息（video note，圆形）</h3>
+<ul>
+  <li>圆形封面：<strong>直径 160 DIP</strong>、水平居中于 240 内容区（上下留 0，靠 Column 居中），
+      占位底色沿用 <code>mediaPlaceholderBG</code>，中央 ▶。</li>
+  <li>时长显示：圆形<strong>内底部居中</strong>（黑底 55% 小条、10 DIP 白字）；
+      开发时若 mygo 的圆角 Box 不裁剪子元素导致溢出圆外，回退方案为「圆下方居中 11 DIP muted 文字」，
+      以截图为证选择其一。</li>
+  <li>video note 消息<strong>无 caption 时也走无 caption 路径</strong>（round 消息通常无 caption），
+      有 caption 时按普通媒体 caption 规则排在圆下方。</li>
+</ul>
+
+<h3>5.3 贴纸（去气泡，Telegram 行为）</h3>
+<ul>
+  <li><code>MessageItem</code> 内新增分支：<code>KindSticker</code> 时不渲染 <code>Bubble</code>，
+      直接渲染 <code>MediaSticker</code> —— <strong>改动仍在 message item 内部</strong>，
+      外层行结构（头像 34 + Gap 10 + 时间外置）完全不动。</li>
+  <li>贴纸尺寸：按 <code>Width/Height</code> 等比、长边收敛到 [96,256]，未知回退 160×160；Radius 8 占位底 +「贴纸」文案。</li>
+  <li>caption：有则渲染在贴纸下方（13 DIP muted），仍无气泡背景。</li>
+  <li>状态勾：无气泡则<strong>不渲染 StatusTicks</strong>；外置时间照旧（Telegram 贴纸消息同样时间在旁）。
+      outgoing 贴纸消息因此不显示勾，这是本方案的一个显式取舍（见 §11-Q2）。</li>
+</ul>
+
+<h3>5.4 语音与音乐条</h3>
+<table>
+  <thead><tr><th>元素</th><th>语音 <code>KindVoice</code></th><th>音乐 <code>KindAudio</code></th></tr></thead>
+  <tbody>
+    <tr><td>卡片</td><td colspan="2">宽 240、Radius 10、<code>SurfaceHover</code> 底、Padding 8/10（沿用现 audio bar）</td></tr>
+    <tr><td>播放钮</td><td colspan="2">36×36 圆形 Accent 底 + ▶（现状）</td></tr>
+    <tr><td>主体</td>
+        <td>静态波形占位：12 根竖条（固定高度序列，合成、截图稳定），muted 色，高约 24</td>
+        <td>40×40 封面占位方块（Radius 6 灰底 + 🎵）+ 右侧标题行</td></tr>
+    <tr><td>标题</td><td>（无）</td><td><code>Title</code>，空则回退 <code>FileName</code>，再回退「音频」；按 rune 截断</td></tr>
+    <tr><td>副行</td><td colspan="2">「时长 · 大小」，缺哪项省哪项（<code>mediaSubline</code> 现状）</td></tr>
+  </tbody>
+</table>
+
+<h3>5.5 文件行</h3>
+<ul>
+  <li>图标按扩展名分类：<code>mediaFileIcon(name)</code> —— pdf→📕、表格→📗、代码/文本→📘、
+      图片→🖼、音频→🎵、视频→🎬、压缩→📦，未知→📄（emoji 实现，无字体资源依赖）。</li>
+  <li>文件名超长：单行按 rune 截断（复用 <code>truncateRunes</code>，60 字），大小行照旧。</li>
+</ul>
+
+<h3>5.6 保持不变的全局布局规则</h3>
+<ul>
+  <li>媒体气泡固定内容宽 240（总宽 ≈274 DIP），窄窗口下不自适应变宽也不溢出 —— 274 &lt; 最小窗口可用宽，无需改动；
+      截图用例会覆盖窄窗口（800×600）验证。</li>
+  <li>时间在气泡外下对齐、状态勾在气泡内右下（outgoing 右 padding 34 留位）、
+      <code>BubbleShape</code> 尖角与描边逻辑一概不动。</li>
+  <li>深浅主题两套占位色（<code>mediaPlaceholderBG/FG</code>）沿用。</li>
+</ul>
+
+<h2>6. TUI 同步（最小适配）</h2>
+<ul>
+  <li><code>internal/tui/media.go</code> 只做 <strong>Kind 分类与标签修正</strong>：
+      视频消息独立标签 <code>[视频消息]</code>、GIF <code>[动图]</code>、语音 <code>[语音]</code>
+      与音乐 <code>[音频]</code> 分开、贴纸保持 <code>[贴纸]</code>；结构与折行逻辑不动。</li>
+  <li>目的：GUI/TUI 的 Kind 语义一致（022 约定），避免 TUI 把 video note 当普通视频。</li>
+  <li>TUI 不做圆形/波形等图形化表达（终端无此需求），P1 范围以 GUI 组件为准。</li>
+</ul>
+
+<h2>7. 测试与截屏计划</h2>
+<table>
+  <thead><tr><th style="width:22%">层级</th><th style="width:38%">内容</th><th>产出</th></tr></thead>
+  <tbody>
+    <tr><td>组件级测试<br><code>components/media_test.go</code> 扩展</td>
+        <td>八类组件各至少 1 个几何/像素用例：封面高度比例与收敛、时长角标 bbox、GIF 角标左下、
+            video note 圆形 bbox（直径 160、居中）、贴纸无气泡（气泡填充色 0 命中）、
+            波形竖条数、音乐条标题回退链、文件图标映射、caption 位置；深浅色各跑。</td>
+        <td><code>go test ./internal/ui/components</code> 全绿</td></tr>
+    <tr><td>消息级测试<br><code>components/message_test.go</code></td>
+        <td>贴纸分支不渲染 Bubble、外置时间仍在；八类 <code>MessageItem</code> 渲染不 panic；
+            文本气泡像素回归（改动前后 bbox 一致）。</td>
+        <td>全绿</td></tr>
+    <tr><td>mock 端到端<br><code>internal/ui/mock_flow_test.go</code></td>
+        <td>用 <code>testutil</code> 合成八类消息（补 sticker/GIF/video note/voice/audio 构造器），
+            断言 <code>view.State</code> 投影后 GUI 正确分发到各组件（HasText/Find 断言）。</td>
+        <td>全绿</td></tr>
+    <tr><td>渲染截屏<br><code>gui_shot_test.go</code></td>
+        <td>扩展 case：八类媒体 × 浅色/深色（现有 gui-23/24 拆分细化为 gui-23…gui-30 或分组覆盖），
+            含 outgoing/incoming、有/无 caption、窄窗口 800×600；文本消息旧截图<strong>像素级不变</strong>。</td>
+        <td><code>WS_SHOT_OUT=TMP/uigen/gui go test ./internal/ui -run TestRenderScreens</code>，
+            PNG 只进 <code>TMP/</code>（docs/023 规则）</td></tr>
+    <tr><td>全量回归</td><td><code>gofmt</code>、<code>go build ./...</code>、<code>go test -count=1 ./...</code></td><td>全绿</td></tr>
+  </tbody>
+</table>
+<div class="note"><strong>数据纪律：</strong>以上全部使用合成数据（testutil / shotProjectedStates），
+截图不包含任何真实会话内容；真实数据测试只由用户在验收阶段自行进行（docs/033 §3.6）。</div>
+
+<h2>8. 实施步骤（确认后执行）</h2>
+<ol>
+  <li>拆分文件与组件：<code>media_cover.go</code> / <code>media_bars.go</code> / <code>media_sticker.go</code>，
+      <code>MediaBlock</code> 分发表改造（行为对现有 photo/video/audio/file 保持兼容）。</li>
+  <li><code>MessageItem</code> 新增贴纸无气泡分支（唯一触碰 message.go 的改动）。</li>
+  <li>TUI Kind 标签同步修正。</li>
+  <li>组件级 + 消息级 + mock 端到端测试补齐，全量 <code>go test</code> 绿。</li>
+  <li>gui_shot case 扩展，生成八类深浅色截屏到 <code>TMP/uigen/gui</code>。</li>
+  <li>小步 commit + push（每个步骤至少一个提交），提交信息标注 AC（本文档 §10）。</li>
+  <li>把测试结果与截屏交用户确认 → 用户真实数据实测 → 验收 → 发 PR（P1 独立 PR）。</li>
+</ol>
+
+<h2>9. 风险</h2>
+<ul>
+  <li>mygo 圆角 Box 对子元素的裁剪行为未验证 —— video note 时长角标位置可能要按截图微调（已备回退方案 §5.2）。</li>
+  <li>emoji 字体渲染在三平台（darwin/linux/windows）可能不一致 —— 文件类型图标依赖 emoji，
+      若某平台缺字形则回退 📄；截屏在本机（darwin）产出。</li>
+  <li>贴纸去气泡属于视觉行为变化，需用户在截屏确认时重点看（§11-Q2）。</li>
+</ul>
+
+<h2>10. P1 验收标准（AC）</h2>
+<ul>
+  <li><strong>AC-P1-1</strong>：八类媒体在 GUI 中各有专用渲染分支与组件（贴纸无气泡、video note 圆形、
+      GIF 带 GIF 角标、语音带波形、音乐带标题行、文件带类型图标），不再出现「贴纸/动图落灰块」的兜底。</li>
+  <li><strong>AC-P1-2</strong>：气泡内布局正确 —— 封面比例与收敛、角标位置、caption 下置、
+      状态勾与外置时间规则不变；深浅主题、incoming/outgoing、窄窗口均不崩坏。</li>
+  <li><strong>AC-P1-3</strong>：改动仅限 message item/气泡内部；view 契约零变更；
+      文本消息截图像素级不变。</li>
+  <li><strong>AC-P1-4</strong>：全部测试基于合成/mock 数据通过，截屏产出到 <code>TMP/</code> 并经用户确认。</li>
+  <li><strong>AC-P1-5</strong>：<code>gofmt</code>、<code>go build ./...</code>、<code>go test -count=1 ./...</code> 全绿。</li>
+</ul>
+
+<h2>11. 待用户确认的问题</h2>
+<ol>
+  <li><strong>Q1 贴纸去气泡</strong>：是否按 Telegram Desktop 行为，贴纸消息不渲染气泡背景（改动点仍在
+      MessageItem 内部）？还是 P1 保守起见继续放在媒体气泡里？</li>
+  <li><strong>Q2 贴纸状态勾取舍</strong>：去气泡后 outgoing 贴纸不显示已读勾（外置时间保留），可接受吗？</li>
+  <li><strong>Q3 TUI 同步</strong>：P1 是否包含 TUI 的 Kind 标签最小同步（§6）？</li>
+  <li><strong>Q4 回调预留</strong>：P1 是否给媒体组件预留 <code>OnOpenMedia</code> 类回调 props？
+      本方案建议不预留（P3/P4 实际用到时再加），避免死代码。</li>
+</ol>
+
+<footer>White Sail · 文档 034 · P1 方案待确认；确认后按 §8 实施，需求变化同步更新 033 与本页</footer>
+</div>
+</body>
+</html>
