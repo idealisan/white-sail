@@ -400,31 +400,68 @@ func privacyCloudPasswordPage(c *ui.Context, p SettingGroupProps) {
 		HintSetting(c, "两步验证密码只用于保护账号登录，白帆不会把它保存到本地。")
 	})
 	PasswordDialog(c, dlg, PasswordDialogProps{
-		Title:       cloudDialogTitle(*mode),
-		About:       "设置一个只在登录新设备时使用的密码，与手机验证码一同保护账号。",
-		Confirm:     *mode != "disable",
-		Action:      cloudDialogAction(*mode),
-		InputLabel:  "cloud-input",
-		InputLabel2: "cloud-password-new",
+		Title:        cloudDialogTitle(*mode),
+		About:        cloudDialogAbout(*mode),
+		Confirm:      *mode == "create",
+		Action:       cloudDialogAction(*mode),
+		InputLabel:   "cloud-input",
+		InputLabel2:  "cloud-password-new",
+		Placeholder:  cloudDialogPlaceholder(*mode),
+		Label2:       cloudDialogLabel2(*mode),
+		Placeholder2: "输入新的两步验证密码",
 		OnSubmit: func(pass string) error {
-			if *mode == "disable" {
-				if p.OnSetCloudPassword == nil {
-					return errCloudUnavailable
-				}
-				p.OnSetCloudPassword("", pass, "")
-				return nil
-			}
 			if strings.TrimSpace(pass) == "" {
 				return errPasswordRequired
 			}
 			if p.OnSetCloudPassword == nil {
 				return errCloudUnavailable
 			}
-			// change 模式下第二个输入框复用为「当前密码」的提交来源；此处只提交新密码。
-			p.OnSetCloudPassword(pass, "", "")
+			// change 弹层两栏（当前密码 + 新密码），旧密码先校验再设新密码；
+			// disable 只有一栏，填的就是当前密码。
+			switch *mode {
+			case "change":
+				if strings.TrimSpace(dlg.Pass2) == "" {
+					return errNewPasswordRequired
+				}
+				p.OnSetCloudPassword(dlg.Pass2, pass, "")
+			case "disable":
+				p.OnSetCloudPassword("", pass, "")
+			default:
+				p.OnSetCloudPassword(pass, "", "")
+			}
 			return nil
 		},
 	})
+}
+
+// cloudDialogPlaceholder 返回第一个输入框的占位提示。
+func cloudDialogPlaceholder(mode string) string {
+	switch mode {
+	case "change", "disable":
+		return "输入当前密码"
+	default:
+		return "设置密码"
+	}
+}
+
+// cloudDialogLabel2 返回修改密码时第二个输入框的说明（其它用途不需要第二栏）。
+func cloudDialogLabel2(mode string) string {
+	if mode == "change" {
+		return "新密码"
+	}
+	return ""
+}
+
+// cloudDialogAbout 按用途返回弹层说明。
+func cloudDialogAbout(mode string) string {
+	switch mode {
+	case "change":
+		return "先输入当前密码验证身份，再设置一个新的两步验证密码。"
+	case "disable":
+		return "输入当前密码以关闭两步验证。关闭后新设备登录只需手机验证码。"
+	default:
+		return "设置一个只在登录新设备时使用的密码，与手机验证码一同保护账号。"
+	}
 }
 
 // cloudDialogTitle / cloudDialogAction 按弹层用途返回标题与按钮文案。
@@ -452,6 +489,9 @@ func cloudDialogAction(mode string) string {
 
 // errCloudUnavailable 表示当前环境无法连接账号。
 var errCloudUnavailable = errors.New("无法连接账号，两步验证暂不可用")
+
+// errNewPasswordRequired 表示修改时未填写新密码。
+var errNewPasswordRequired = errors.New("请输入新的两步验证密码")
 
 // ---------- ②-g 本地密码锁 ----------
 

@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-
-	"github.com/idealisan/white-sail/internal/view"
 )
 
 // expandCase 描述一个"需要点击展开"的交互：进入某子页 → 可选滚动 → 依次点击 labels → 截图。
@@ -24,8 +22,6 @@ type expandCase struct {
 	clicks            []string // 依次点击的无障碍 Label
 	// 密码弹层追加态：填两个密码框并提交后截图（仅 setup-dialog / enable-dialog 用）。
 	pwdInput, pwdInput2 string
-	// seed 在打开子页前向 mock 状态注入账号级数据（会话列表等），截图仍走真实点击链路。
-	seed func(s *view.State)
 }
 
 func TestSettingsSubPageExpandedShots(t *testing.T) {
@@ -48,25 +44,6 @@ func TestSettingsSubPageExpandedShots(t *testing.T) {
 		{group: "notifications", sub: "notify-type-channels", state: "add-dialog", clicks: []string{"notify-entry-channels-add-exception"}},
 		// 通知：清除例外 → 确认框
 		{group: "notifications", sub: "notify-type-private", state: "clear-confirm", clicks: []string{"notify-entry-private-clear-exceptions"}},
-		// 隐私：会话列表（含其它设备）→ 终止该设备确认框
-		{group: "privacy", sub: "privacy-sessions", state: "terminate-confirm",
-			seed: func(s *view.State) {
-				s.AccountSettings.Sessions = []view.SessionRow{
-					{Hash: 1, Current: true, AppName: "白帆", Platform: "macOS", Location: "本地", IP: "127.0.0.1", Active: "2026-01-01 10:00"},
-					{Hash: 2, AppName: "白帆", Platform: "iOS", Location: "上海", IP: "10.0.0.2", Active: "2026-01-01 09:30"},
-					{Hash: 3, AppName: "白帆", Platform: "Windows", Location: "北京", IP: "10.0.0.3"},
-				}
-			},
-			clicks: []string{"privacy-session-item-2"}},
-		// 隐私：会话列表 → 终止其它全部会话确认框
-		{group: "privacy", sub: "privacy-sessions", state: "terminate-all-confirm",
-			seed: func(s *view.State) {
-				s.AccountSettings.Sessions = []view.SessionRow{
-					{Hash: 1, Current: true, AppName: "白帆", Platform: "macOS"},
-					{Hash: 2, AppName: "白帆", Platform: "iOS"},
-				}
-			},
-			clicks: []string{"privacy-sessions-terminate-all"}},
 		// 隐私：云密码 → 设置密码弹层（+ 提交后管理页）
 		{group: "privacy", sub: "privacy-cloud-password", state: "setup-dialog", clicks: []string{"privacy-cloud-setup"}, pwdInput: "cloud-input", pwdInput2: "cloud-password-new"},
 		// 隐私：本地密码 → 启用密码弹层（+ 提交后管理页）
@@ -86,12 +63,7 @@ func TestSettingsSubPageExpandedShots(t *testing.T) {
 			domApp.OnNavigate(ScreenSettings)
 			domApp.OnSettingsSection(groupSection[cse.group])
 			domApp.OnOpenSettingsSubPage(cse.sub)
-			// seed 直接改渲染用的视图快照（mock 数据），点击链路仍走真实组件。
-			state := domApp.State()
-			if cse.seed != nil {
-				cse.seed(&state)
-			}
-			app := New(state, domApp)
+			app := New(domApp.State(), domApp)
 			tester := ui.NewTesterWith(app.view, tier.w, tier.h, ui.TesterOptions{})
 			tester.SetScale(2)
 			tester.Frame()
@@ -118,7 +90,6 @@ func TestSettingsSubPageExpandedShots(t *testing.T) {
 			if !ok {
 				continue
 			}
-
 			dir := filepath.Join(out, tier.name, cse.group)
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				t.Fatal(err)

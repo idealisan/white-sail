@@ -170,13 +170,15 @@ func PasswordDialogOpen(anchor ui.Element, key string) *passwordDialogState {
 
 // PasswordDialogProps 描述密码输入弹层。
 type PasswordDialogProps struct {
-	Title       string                  // 弹层标题
-	About       string                  // 说明文字（可选）
-	Confirm     bool                    // 是否要第二栏「再次输入密码」
-	Action      string                  // 主按钮文案（如「创建密码」「解锁」）
-	InputLabel  string                  // 第一个密码框的无障碍标签前缀
-	InputLabel2 string                  // 第二栏标签前缀（Confirm 为真时用）
-	OnSubmit    func(pass string) error // 提交回调；返回非 nil 表示失败，错误显示在弹层内
+	Title                     string                  // 弹层标题
+	About                     string                  // 说明文字（可选）
+	Confirm                   bool                    // 是否要第二栏「再次输入密码」
+	Action                    string                  // 主按钮文案（如「创建密码」「解锁」）
+	InputLabel                string                  // 第一个密码框的无障碍标签前缀
+	InputLabel2               string                  // 第二栏标签前缀（Label2 非空时显示第二栏）
+	Placeholder, Placeholder2 string                  // 两个输入框的占位提示（空则用默认文案）
+	Label2                    string                  // 第二个输入框上方的说明文字（可选，非空即显示第二栏）
+	OnSubmit                  func(pass string) error // 提交回调；返回非 nil 表示失败，错误显示在弹层内
 }
 
 // PasswordDialog 渲染一个居中的密码输入弹层：图标、标题、说明、密码框（可带确认）、
@@ -198,10 +200,21 @@ func PasswordDialog(c *ui.Context, st *passwordDialogState, p PasswordDialogProp
 					TextAlign(ui.Center).MaxLines(0)
 			}
 			ui.Column(c).Gap(8).Children(func() {
-				ui.TextInput(c, &st.Pass).Password().Placeholder("输入密码").
+				ph := p.Placeholder
+				if ph == "" {
+					ph = "输入密码"
+				}
+				ui.TextInput(c, &st.Pass).Password().Placeholder(ph).
 					FillWidth().MinHeight(40).Label("pwd-input-" + p.InputLabel)
-				if p.Confirm {
-					ui.TextInput(c, &st.Pass2).Password().Placeholder("再次输入密码").
+				if p.Confirm || p.Label2 != "" {
+					ph2 := p.Placeholder2
+					if ph2 == "" {
+						ph2 = "再次输入密码"
+					}
+					if p.Label2 != "" {
+						ui.Text(c, p.Label2).FontSize(12).TextColor(t.TextMuted)
+					}
+					ui.TextInput(c, &st.Pass2).Password().Placeholder(ph2).
 						FillWidth().MinHeight(40).Label("pwd-input-" + p.InputLabel2)
 				}
 			})

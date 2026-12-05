@@ -81,7 +81,7 @@ func TestPrivacySubPagesRenderItems(t *testing.T) {
 			tester.Frame()
 			for _, label := range tc.labels {
 				if _, ok := tester.Find(label); !ok {
-					t.Errorf("子页 %s 缺少 Label %q，实际标签: %v", tc.id, label, tester.Texts())
+					t.Errorf("子页 %s 缺少 Label %q，实际文本: %v", tc.id, label, tester.Texts())
 				}
 			}
 			for _, text := range tc.texts {
@@ -267,5 +267,65 @@ func TestLocalPasscodeUsesKeychainCallback(t *testing.T) {
 	}
 	if v := values[keyPrivacyPasscode]; v != "" {
 		t.Fatalf("密码不得写入设置存储，实际 %q", v)
+	}
+}
+
+// 两步验证已启用时修改密码：弹层两栏「当前密码 + 新密码」，提交时两者分别交给回调。
+func TestCloudPasswordChangeRequiresOldAndNew(t *testing.T) {
+	p, _ := privacyTestProps()
+	p.Account.CloudPassword = view.CloudPasswordView{Enabled: true, Hint: "老密码提示"}
+	type call struct {
+		newPwd, oldPwd string
+	}
+	var got call
+	p.OnSetCloudPassword = func(newPassword, oldPassword, hint string) {
+		got = call{newPwd: newPassword, oldPwd: oldPassword}
+	}
+	tester := privacySubPageTester(t, subPrivacyCloudPass, p)
+	tester.Frame()
+	if err := tester.Click("privacy-cloud-change"); err != nil {
+		t.Fatalf("点击修改密码失败: %v", err)
+	}
+	tester.Frame()
+	tester.Click("pwd-input-cloud-input")
+	tester.Type("old-pass")
+	tester.Click("pwd-input-cloud-password-new")
+	tester.Type("new-pass")
+	tester.Frame()
+	if err := tester.Click("pwd-submit"); err != nil {
+		t.Fatalf("提交修改密码失败: %v", err)
+	}
+	tester.Frame()
+	if got.newPwd != "new-pass" || got.oldPwd != "old-pass" {
+		t.Fatalf("回调收到 (new=%q, old=%q)，期望 (new-pass, old-pass)", got.newPwd, got.oldPwd)
+	}
+}
+
+// 两步验证已启用时关闭：单栏输入当前密码，newPassword 传空表示关闭。
+func TestCloudPasswordDisableSendsOldPassword(t *testing.T) {
+	p, _ := privacyTestProps()
+	p.Account.CloudPassword = view.CloudPasswordView{Enabled: true}
+	type call struct {
+		newPwd, oldPwd string
+	}
+	var got call
+	p.OnSetCloudPassword = func(newPassword, oldPassword, hint string) {
+		got = call{newPwd: newPassword, oldPwd: oldPassword}
+	}
+	tester := privacySubPageTester(t, subPrivacyCloudPass, p)
+	tester.Frame()
+	if err := tester.Click("cloud-disable"); err != nil {
+		t.Fatalf("点击关闭两步验证失败: %v", err)
+	}
+	tester.Frame()
+	tester.Click("pwd-input-cloud-input")
+	tester.Type("old-pass")
+	tester.Frame()
+	if err := tester.Click("pwd-submit"); err != nil {
+		t.Fatalf("提交关闭失败: %v", err)
+	}
+	tester.Frame()
+	if got.newPwd != "" || got.oldPwd != "old-pass" {
+		t.Fatalf("关闭回调收到 (new=%q, old=%q)，期望 (空, old-pass)", got.newPwd, got.oldPwd)
 	}
 }
