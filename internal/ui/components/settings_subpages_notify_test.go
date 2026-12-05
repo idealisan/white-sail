@@ -32,7 +32,7 @@ func TestNotifyTypeSubPagesRenderItems(t *testing.T) {
 				t.Fatalf("子页 %s 找不到条目 %q，实际标签: %v", spec.id, label, tester.Texts())
 			}
 		}
-		if !tester.HasText(spec.title + "启用通知") || !tester.HasText("添加例外") || !tester.HasText("清除所有例外") {
+		if !tester.HasText(spec.title+"启用通知") || !tester.HasText("添加例外") || !tester.HasText("清除所有例外") {
 			t.Fatalf("子页 %s 文案缺失，实际文本: %v", spec.id, tester.Texts())
 		}
 	}

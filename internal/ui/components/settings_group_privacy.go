@@ -233,4 +233,3 @@ func privacySelfDestructCard(c *ui.Context, p SettingGroupProps) {
 			})
 	})
 }
-
