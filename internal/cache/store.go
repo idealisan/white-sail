@@ -48,6 +48,7 @@ const (
 	actionSize            = "cache.Size"
 	actionEvict           = "cache.Evict"
 	actionClear           = "cache.Clear"
+	actionReclaim         = "cache.Reclaim"
 )
 
 type sqliteStore struct {
@@ -207,11 +208,28 @@ func (s *sqliteStore) StartupMaintenance(ctx context.Context, limit int64) (int6
 		}
 		estimated = total
 	}
-	if estimated <= limit {
-		return estimated, nil
+	// 记录值偏小：先用真实体积复核再决定是否淘汰（2026-12-05 复查）。
+	// 之前只信 meta 估算值，估算偏小时会把已经超限的库当正常；之后每次写入
+	// 触发的 enforceCacheLimit 再按值复查，DELETE 后 page_count 不降、体积
+	// 统计不降，于是每写一次又淘汰一批（头像 / 缩略图看起来像「缓存都没了」）。
+	actual, err := s.Size(ctx)
+	if err != nil {
+		return estimated, err
+	}
+	if actual != estimated {
+		if err := s.setMeta("total_bytes", actual); err != nil {
+			slog.Default().Warn("记录缓存体积失败", "action", actionOpen, "err", err)
+		}
+	}
+	if actual <= limit {
+		if actual != estimated {
+			slog.Default().Info("启动缓存体积已复核并更新", "action", actionSize,
+				"recorded_bytes", estimated, "actual_bytes", actual, "limit_bytes", limit)
+		}
+		return actual, nil
 	}
 	slog.Default().Info("启动时缓存超限，开始淘汰", "action", actionEvict,
-		"estimated_bytes", estimated, "limit_bytes", limit)
+		"estimated_bytes", estimated, "actual_bytes", actual, "limit_bytes", limit)
 	return s.Evict(ctx, limit)
 }
 

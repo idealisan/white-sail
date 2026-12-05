@@ -16,17 +16,22 @@ import (
 // mygo 的 MinWidth 是 border-box，padding 已包含在 268 内。
 const mediaBarMinWidth = 268
 
-// mediaVoiceMinWidth 是语音条的最小总宽：以内容为准（44 播放钮 + 10 间距 +
+// mediaVoiceMinWidth 是语音条的最小总宽：以内容为准（29 播放钮 + 10 间距 +
 // 波形 + 左右 padding），内容宽约 194，取 200 的默认宽，比 tdesktop 的平均
 // 宽度窄一些，符合「播放钮 + 概括波形」的简洁形态。
 const mediaVoiceMinWidth = 200
 
-// mediaPlayCircle 渲染条内的 44 DIP 播放圆钮（黑底 33% + 播放符）。
+// mediaVoicePlaySize 是语音条播放圆钮直径：原 44 的 2/3（约 29），
+// 2026-12-05 用户要求缩小。
+const mediaVoicePlaySize = 29
+
+// mediaPlayCircle 渲染条内的语音播放圆钮（黑底 33% + 播放符）。
 func mediaPlayCircle(c *ui.Context) {
-	ui.Box(c).Size(44, 44).Radius(22).Background(ui.RGBA(0, 0, 0, 0.33)).
+	ui.Box(c).Size(mediaVoicePlaySize, mediaVoicePlaySize).Radius(mediaVoicePlaySize / 2).
+		Shrink(0).Background(ui.RGBA(0, 0, 0, 0.33)).
 		AlignItems(ui.Center).Justify(ui.Center).Label("播放图标").Role(ui.RoleImage).
 		Children(func() {
-			ui.Text(c, "▶").FontSize(14).TextColor(white)
+			ui.Text(c, "▶").FontSize(11).TextColor(white)
 		})
 }
 

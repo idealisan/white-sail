@@ -323,6 +323,26 @@ func (s *sqliteStore) Evict(ctx context.Context, limit int64) (int64, error) {
 	return total, nil
 }
 
+// Reclaim 回收缓存库的空闲页（DELETE / 淘汰后 page_count 不降，Size 仍按
+// 文件大小统计，2026-12-05）。不在这里自动 VACUUM：库较大时会长时间锁库、
+// 拖慢界面；由调用方在空闲时机触发。
+func (s *sqliteStore) Reclaim(ctx context.Context) error {
+	start := time.Now()
+	s.fileMu.Lock()
+	defer s.fileMu.Unlock()
+	if _, err := s.db.ExecContext(ctx, `VACUUM`); err != nil {
+		return logError(actionReclaim, "收缩缓存库失败", err)
+	}
+	total, err := s.Size(ctx)
+	if err != nil {
+		return err
+	}
+	_ = s.setMeta("total_bytes", total)
+	slog.Default().Info("缓存库已收缩", "action", actionReclaim, "total", total,
+		"duration_ms", time.Since(start).Milliseconds())
+	return nil
+}
+
 // evictFiles 按 last_access 升序删除文件缓存，返回删除条数与释放的字节数。
 func (s *sqliteStore) evictFiles(ctx context.Context, need int64) (int, int64, error) {
 	if need <= 0 {

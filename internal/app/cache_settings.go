@@ -114,6 +114,18 @@ func (a *App) enforceCacheLimit() {
 	if chatID := a.selectedChatID(); chatID != 0 {
 		a.refreshMessages(chatID)
 	}
+	// 淘汰只做了 DELETE，库文件本身不缩小；不回收空闲页的话体积永远降不
+	// 到上限以下，之后每次写入都会再淘汰一批（2026-12-05）。
+	go a.reclaimCache()
+}
+
+// reclaimCache 在淘汰后空闲时机回收缓存库空闲页，让占用真正下降。
+func (a *App) reclaimCache() {
+	if err := a.cache.Reclaim(a.ctx); err != nil {
+		slog.Warn("回收缓存空闲页失败", "action", "app.cache_evict", "err", err)
+		return
+	}
+	a.refreshCacheSize()
 }
 
 // selectedChatID 返回当前选中的会话，0 表示没有打开会话。

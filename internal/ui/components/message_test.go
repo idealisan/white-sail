@@ -94,34 +94,42 @@ func TestDoubleTickOverlap(t *testing.T) {
 	}
 }
 
-// TestTimeOutsideBubble 时间在气泡外部且下对齐（016 第二轮布局，019 §5-2 验收）：
-// outgoing 消息的时间在气泡左侧、底边与气泡底边平齐（±1 DIP）。
+// TestTimeOutsideBubble 时间在气泡外部且底部对齐（016 第二轮布局，019 §5-2）：
+// outgoing 消息的时间在气泡左侧、底边与气泡底边平齐（±2.5 DIP），紧贴气泡，
+// 不单独占一行。
 func TestTimeOutsideBubble(t *testing.T) {
-	msg := view.MessageRow{ID: 1, ChatID: 1, Text: "我的消息正文", TimeLabel: "13:01", Outgoing: true, Status: view.MessageSent}
-	tester := renderComponent(func(c *ui.Context) {
-		MessageItem(c, MessageItemProps{Msg: msg})
-	}, false)
-	timeR, ok := tester.Find("13:01")
-	if !ok {
-		t.Fatalf("找不到时间文本: %v", tester.Texts())
+	check := func(t *testing.T, msg view.MessageRow) {
+		t.Helper()
+		tester := renderComponent(func(c *ui.Context) {
+			MessageItem(c, MessageItemProps{Msg: msg})
+		}, false)
+		timeR, ok := tester.Find(msg.TimeLabel)
+		if !ok {
+			t.Fatalf("找不到时间文本: %v", tester.Texts())
+		}
+		bubble, ok := tester.Find("气泡")
+		if !ok {
+			t.Fatalf("找不到气泡: %v", tester.Texts())
+		}
+		if msg.Outgoing {
+			if d := bubble.X - (timeR.X + timeR.W); d < 0 || d > 18 {
+				t.Fatalf("时间应在气泡左侧外部且紧贴（间距 %.1f）: time=%+v bubble=%+v", d, timeR, bubble)
+			}
+		} else if d := timeR.X - (bubble.X + bubble.W); d < 0 || d > 18 {
+			t.Fatalf("时间应在气泡右侧外部且紧贴（间距 %.1f）: time=%+v bubble=%+v", d, timeR, bubble)
+		}
+		// 底边对齐 ±2.5 DIP（字体行高在 2x 渲染下有 1~2 DIP 取整误差）。
+		if dy := (timeR.Y + timeR.H) - (bubble.Y + bubble.H); dy < -2.5 || dy > 2.5 {
+			t.Fatalf("时间应与气泡底边对齐 ±2.5 DIP，实测 dy=%.2f: time=%+v bubble=%+v", dy, timeR, bubble)
+		}
+		// 时间与气泡在同一行内：时间顶边不低于气泡顶边，气泡也不因时间多出高度。
+		if timeR.Y > bubble.Y+bubble.H || timeR.Y+timeR.H < bubble.Y {
+			t.Fatalf("时间应与气泡同一行: time=%+v bubble=%+v", timeR, bubble)
+		}
 	}
-	img := tester.Image()
-	whole := ui.Rect{X: 0, Y: 0, W: 400, H: 240}
-	accent := themeOf(false).Accent
-	bubbleBBox, n := scanPixels(img, whole, 2, func(r, g, b uint8) bool {
-		return colorDist(r, g, b, accent.R, accent.G, accent.B) <= 6
-	})
-	if n < 100 {
-		t.Fatalf("扫不到 outgoing 气泡填充，n=%d", n)
-	}
-	// 时间在气泡左侧（外部）
-	if timeR.X+timeR.W > bubbleBBox.X+0.5 {
-		t.Fatalf("时间应在气泡左侧外部: time=%+v bubble=%+v", timeR, bubbleBBox)
-	}
-	// 底边对齐 ±2.5 DIP（016 记录的容差；字体行高在 2x 渲染下有 1~2 DIP 取整误差）。
-	dy := (timeR.Y + timeR.H) - (bubbleBBox.Y + bubbleBBox.H)
-	if dy < -2.5 || dy > 2.5 {
-		t.Fatalf("时间应与气泡底边对齐 ±2.5 DIP，实测 dy=%.2f: time=%+v bubble=%+v", dy, timeR, bubbleBBox)
+	for _, outgoing := range []bool{true, false} {
+		check(t, view.MessageRow{ID: 1, ChatID: 1, Text: "我的消息正文", TimeLabel: "13:01",
+			Outgoing: outgoing, Status: view.MessageRead})
 	}
 }
 

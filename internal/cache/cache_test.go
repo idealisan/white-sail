@@ -542,6 +542,81 @@ func TestCorruptFullEntityDropped(t *testing.T) {
 	}
 }
 
+// TestStartupMaintenanceRepairsStaleTotal 记录体积偏小时，启动维护要用真实体积
+// 复核并在超限时淘汰（2026-12-05：只信 meta 估算会把超限库当正常，之后每次
+// 写入都淘汰一批，头像 / 缩略图像是每次都丢）。
+func TestStartupMaintenanceRepairsStaleTotal(t *testing.T) {
+	s, _ := openTestStore(t)
+	ctx := context.Background()
+	for i := 0; i < 6; i++ {
+		entry := FileEntry{ID: fmt.Sprintf("photo:%d:x", 8000+i), Source: "photo",
+			TelegramID: int64(8000 + i), SizeKind: "x", SizeBytes: 200 * 1024}
+		if err := s.SaveFile(ctx, entry, bytes.Repeat([]byte{2}, 200*1024)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 伪造一个远小于真实体积的记录值。
+	if err := s.(*sqliteStore).setMeta("total_bytes", 1); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.Size(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartupMaintenance(ctx, before/3); err != nil {
+		t.Fatalf("StartupMaintenance: %v", err)
+	}
+	// 维护后记录值应被真实体积刷新，而不是继续沿用脏值。
+	recorded, ok := s.(*sqliteStore).metaInt("total_bytes")
+	if !ok {
+		t.Fatal("缺少 total_bytes")
+	}
+	actual, err := s.Size(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recorded != actual {
+		t.Fatalf("total_bytes 应刷新为真实体积: recorded=%d actual=%d", recorded, actual)
+	}
+	if actual >= before {
+		t.Fatalf("超限时应淘汰: before=%d actual=%d", before, actual)
+	}
+}
+
+// TestReclaimShrinksDatabase DELETE 后页面不降，Reclaim（VACUUM）应让库体积回落，
+// 否则淘汰后体积永远高于上限，每次写入都会再淘汰一批。
+func TestReclaimShrinksDatabase(t *testing.T) {
+	s, _ := openTestStore(t)
+	ctx := context.Background()
+	for i := 0; i < 8; i++ {
+		entry := FileEntry{ID: fmt.Sprintf("photo:%d:z", 9000+i), Source: "photo",
+			TelegramID: int64(9000 + i), SizeKind: "z", SizeBytes: 256 * 1024}
+		if err := s.SaveFile(ctx, entry, bytes.Repeat([]byte{3}, 256*1024)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	full, err := s.Size(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Clear(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Reclaim(ctx); err != nil {
+		t.Fatalf("Reclaim: %v", err)
+	}
+	after, err := s.Size(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after >= full/2 {
+		t.Fatalf("回收后库体积应明显下降: full=%d after=%d", full, after)
+	}
+	if recorded, ok := s.(*sqliteStore).metaInt("total_bytes"); !ok || recorded != after {
+		t.Fatalf("回收后 total_bytes 应更新: recorded=%d after=%d", recorded, after)
+	}
+}
+
 // TestStartupMaintenance 超限时启动维护淘汰到上限以下（AC-C7）。
 func TestStartupMaintenance(t *testing.T) {
 	s, _ := openTestStore(t)

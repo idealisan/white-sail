@@ -263,16 +263,18 @@ func mediaShotBubble(c *ui.Context, kind view.MessageKind, caption string, outgo
 		MediaBlock(c, p)
 	case isCoverKind(kind):
 		p.CaptionColor = captionOnBubble(c, outgoing)
+		p.ShrinkToCover = true
 		Bubble(c, BubbleProps{
 			Outgoing: outgoing, Status: view.MessageRead,
 			Radius: mediaRadiusLarge, Flush: true, HideTicks: true,
+			FixedWidth: mediaCoverBubbleWidth(kind, p.Media), ShrinkToCover: true,
 			Content: func(c *ui.Context) { MediaBlock(c, p) },
 		})
 	case isBarKind(kind):
 		p.CaptionColor = captionOnBubble(c, outgoing)
 		Bubble(c, BubbleProps{
 			Outgoing: outgoing, Status: view.MessageRead,
-			Radius: mediaRadiusLarge, Flush: true, TimeLabel: p.TimeLabel,
+			Radius: mediaRadiusLarge, Flush: true, MediaTicks: true,
 			Content: func(c *ui.Context) { MediaBlock(c, p) },
 		})
 	}

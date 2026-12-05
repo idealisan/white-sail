@@ -54,6 +54,8 @@ type Store interface {
 	Clear(ctx context.Context) error
 	// StartupMaintenance 启动时按上限做一次淘汰；返回维护后的近似体积。
 	StartupMaintenance(ctx context.Context, limit int64) (int64, error)
+	// Reclaim 回收 DELETE / 淘汰后的空闲页（VACUUM），让库文件体积真正下降。
+	Reclaim(ctx context.Context) error
 
 	Close() error
 }

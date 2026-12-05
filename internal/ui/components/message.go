@@ -26,54 +26,71 @@ type MessageItemProps struct {
 	ThumbnailSource func(path string) ui.ImageSource
 }
 
-// usesMediaTime 判断媒体消息是否把时间画进媒体（胶囊 / 气泡内 Default 型），
-// 不再使用外置时间（docs/034 §5.3）。
-// 2026-12-05 修复：链接 / 位置 / 投票 / 联系人 / 其他也改为气泡内右下时间，
-// 此前外置时间落在固定宽 240 的气泡下边缘之外，会悬在气泡外（纯文本消息不受影响）。
-func usesMediaTime(k view.MessageKind) bool {
-	switch k {
-	case view.KindPhoto, view.KindGIF, view.KindVideo, view.KindVideoNote,
-		view.KindVoice, view.KindAudio, view.KindFile, view.KindSticker,
-		view.KindLink, view.KindLocation, view.KindContact, view.KindPoll,
-		view.KindDice, view.KindGame, view.KindStory, view.KindOther:
-		return true
-	}
-	return false
-}
-
 // MessageItem 渲染整条消息：一个长方形区域 = 头像 + Bubble（真气泡）+ 外置时间。
 // 命名铁律（019 §3）：MessageItem 是列表项，内部真正的气泡叫 Bubble。
-// 布局保持 016 第二轮：文本消息时间放在气泡外部、下对齐；媒体消息（034 P1）
-// 把时间收进媒体时间胶囊或气泡内右下，不再外置。
+// 时间一律在气泡外（2026-12-05 用户要求）：incoming 在气泡右下角、
+// outgoing 在气泡左下角，媒体消息同样如此；时间行右侧带上发送状态勾。
+// 媒体封面上的时间胶囊只保留给无气泡的媒体（图片 / GIF / 视频无说明文字、
+// 圆形视频消息、贴纸），气泡内的媒体不再叠胶囊。
 func MessageItem(c *ui.Context, p MessageItemProps) {
 	msg := p.Msg
-	externalTime := !usesMediaTime(msg.Kind)
 	row := ui.Row(c).AlignItems(ui.Start).Gap(10).
 		Label(fmt.Sprintf("消息条目：#%d", msg.ID)).Role(ui.RoleGroup)
 	row.Children(func() {
+		// 时间一律在气泡外（2026-12-05 用户要求）：outgoing 在气泡左下角、
+		// incoming 在气泡右下角，与消息行底边对齐。媒体消息也一样，气泡 / 卡片
+		// 内部不再出现消息时间（封面胶囊只留给无气泡的媒体）。
 		if msg.Outgoing {
 			ui.Spacer(c).Grow(1)
-			if externalTime {
-				messageTime(c, msg.TimeLabel)
-			}
 		} else {
 			MessageAvatar(c, p)
 		}
 
-		if isMediaKind(msg.Kind) {
-			messageMedia(c, msg, p.ThumbnailSource)
-		} else {
-			Bubble(c, BubbleProps{Text: msg.Text, Outgoing: msg.Outgoing, Status: msg.Status})
-		}
+		// 气泡与时间放在同一个 Row 里，才能做到「时间紧贴气泡、与气泡底边平齐」：
+		// 放在外层 Row 里时，气泡下方的状态勾在气泡内绝对定位，时间会落到勾下面。
+		ui.Row(c).AlignItems(ui.End).Gap(10).Children(func() {
+			if msg.Outgoing {
+				messageTimeBelow(c, msg)
+			}
+			if isMediaKind(msg.Kind) {
+				messageMedia(c, msg, p.ThumbnailSource)
+			} else {
+				// 纯文本消息的勾仍在气泡内右下，气泡外只放时间。
+				Bubble(c, BubbleProps{Text: msg.Text, Outgoing: msg.Outgoing, Status: msg.Status})
+			}
+			if !msg.Outgoing {
+				messageTimeBelow(c, msg)
+			}
+		})
 
 		if msg.Outgoing {
 			MessageAvatar(c, p)
 		} else {
-			if externalTime {
-				messageTime(c, msg.TimeLabel)
-			}
 			ui.Spacer(c).Grow(1)
 		}
+	})
+}
+
+// messageTimeBelow 渲染气泡外的时间（2026-12-05 用户要求统一规则）：
+// outgoing 在气泡左下角，后面跟发送状态勾；incoming 在气泡右下角，只有时间。
+// 时间紧贴气泡外侧（不在中间空白里），与气泡底边平齐。
+func messageTimeBelow(c *ui.Context, msg view.MessageRow) {
+	if msg.TimeLabel == "" {
+		return
+	}
+	// 底部留 1 DIP：中文字形的墨迹底边落在基线之上，留白后视觉上才与
+	// 气泡（媒体封面）底边平齐；时间仍与气泡同行，不额外占纵向空间。
+	box := ui.Box(c).Label("消息时间").AlignSelf(ui.End).Shrink(0).Padding(0, 0, 1, 0)
+	box.Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+			ui.Text(c, msg.TimeLabel).FontSize(11).TextColor(c.Theme().TextMuted)
+			// 媒体消息的勾画在气泡外时间后面；纯文本的勾仍在气泡内，这里不重复。
+			if msg.Outgoing && isMediaKind(msg.Kind) {
+				StatusTicks(c, StatusTicksProps{
+					Outgoing: true, Status: msg.Status, Dark: c.Theme().Dark, Inline: true,
+				})
+			}
+		})
 	})
 }
 
@@ -87,12 +104,16 @@ func messageTime(c *ui.Context, text string) {
 // messageMedia 按类型选择媒体容器（docs/034 §5.1）：
 // 封面类无 caption、圆形视频、贴纸 → 无气泡直接放消息区；
 // 封面类有 caption、条状类 → 圆角 16 的满宽贴边气泡；
-// 链接 / 位置 / 投票 / 联系人等 → 固定宽 240 的旧气泡，时间收进气泡内右下。
+// 链接 / 位置 / 投票 / 联系人等 → 固定宽 240 的旧气泡。
+// 所有有气泡的媒体都不在气泡内画时间（2026-12-05）：时间统一由
+// MessageItem 的气泡外时间行承载；只有无气泡的媒体（封面无说明文字、
+// 圆形视频消息、贴纸）保留封面右下角的时间胶囊。
 func messageMedia(c *ui.Context, msg view.MessageRow, thumbnailSource func(string) ui.ImageSource) {
 	p := MediaProps{
 		Kind: msg.Kind, Media: msg.Media, Caption: msg.Text,
-		TimeLabel: msg.TimeLabel, Outgoing: msg.Outgoing, Status: msg.Status,
+		Outgoing: msg.Outgoing, Status: msg.Status,
 		ThumbnailSource: thumbnailSource,
+		ShrinkToCover:   isCoverKind(msg.Kind) && msg.Text != "",
 	}
 	switch {
 	case msg.Kind == view.KindSticker:
@@ -105,30 +126,32 @@ func messageMedia(c *ui.Context, msg view.MessageRow, thumbnailSource func(strin
 		p.CaptionColor = c.Theme().Text
 		MediaBlock(c, p)
 	case isCoverKind(msg.Kind):
+		// 带说明文字的封面：气泡收缩到封面同宽，caption 跟着同宽
+		// （2026-12-05 用户要求，不再让封面在满宽气泡里左对齐留右空隙）。
 		p.CaptionColor = captionOnBubble(c, msg.Outgoing)
 		Bubble(c, BubbleProps{
 			Outgoing: msg.Outgoing, Status: msg.Status,
 			Radius: mediaRadiusLarge, Flush: true, HideTicks: true,
-			Content: func(c *ui.Context) { MediaBlock(c, p) },
+			FixedWidth:    mediaCoverBubbleWidth(msg.Kind, msg.Media),
+			ShrinkToCover: true,
+			Content:       func(c *ui.Context) { MediaBlock(c, p) },
 		})
 	case isBarKind(msg.Kind):
 		p.CaptionColor = captionOnBubble(c, msg.Outgoing)
 		Bubble(c, BubbleProps{
 			Outgoing: msg.Outgoing, Status: msg.Status,
-			Radius: mediaRadiusLarge, Flush: true,
-			// 条状类时间 + 勾在气泡内右下（Default 型，无底色）。
-			TimeLabel: msg.TimeLabel,
-			Content:   func(c *ui.Context) { MediaBlock(c, p) },
+			Radius: mediaRadiusLarge, Flush: true, MediaTicks: true,
+			Content: func(c *ui.Context) { MediaBlock(c, p) },
 		})
 	default:
-		// 链接 / 位置 / 投票 / 联系人等未纳入 P1 的类型：固定宽 240 气泡。
-		// 时间改到气泡内右下（此前外置时间落在气泡下边缘之外，2026-12-05 修复）。
+		// 链接 / 位置 / 投票 / 联系人等未纳入 P1 的类型：固定宽 240 的气泡外框
+		// （border-box，含左右 padding），内容撑满内容区，不允许越出气泡
+		// （2026-12-05 修复：此前卡片又写死 240，加 padding 后右侧溢出）。
 		p.CaptionColor = captionOnBubble(c, msg.Outgoing)
 		Bubble(c, BubbleProps{
 			Outgoing: msg.Outgoing, Status: msg.Status,
-			FixedWidth: mediaCardWidth,
-			TimeLabel:  msg.TimeLabel,
-			Content:    func(c *ui.Context) { MediaBlock(c, p) },
+			FixedWidth: mediaCardWidth, MediaTicks: true,
+			Content: func(c *ui.Context) { MediaBlock(c, p) },
 		})
 	}
 }

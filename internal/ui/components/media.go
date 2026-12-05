@@ -33,6 +33,9 @@ type MediaProps struct {
 	TimeLabel string
 	Outgoing  bool
 	Status    view.MessageStatus
+	// ShrinkToCover 为「带 caption 的封面消息放在已收缩到封面宽的气泡里」：
+	// 封面与说明文字撑满气泡内容区（2026-12-05）。
+	ShrinkToCover bool
 	// ThumbnailSource 是上层注入的缩略图加载器（docs/026 §6）：输入本地缓存
 	// 文件路径，返回已解码图片；nil 或返回 nil 时回退灰色占位。
 	ThumbnailSource func(path string) ui.ImageSource
@@ -78,7 +81,14 @@ func MediaBlock(c *ui.Context, p MediaProps) {
 		m = &view.MessageMedia{}
 	}
 	radius := mediaRadius(p.Caption)
-	ui.Column(c).Gap(mediaCaptionSkip).Children(func() {
+	shrinkToCover := p.ShrinkToCover
+	col := ui.Column(c).Gap(mediaCaptionSkip)
+	if shrinkToCover {
+		// 气泡宽度已收缩到封面宽：列撑满气泡内容区，封面与 caption 同宽，
+		// 否则默认按内容收缩时宽度会塌到 caption 的文字宽（2026-12-05）。
+		col.WidthPercent(100)
+	}
+	col.Children(func() {
 		switch p.Kind {
 		case view.KindPhoto:
 			mediaPhotoCard(c, p, radius)
@@ -158,7 +168,9 @@ func mediaKindLabel(k view.MessageKind) string {
 // 宽度铺满气泡内容区、高度按固定宽高比推导：气泡已是固定宽度 mediaCardWidth，
 // 占位块不能再写死 240（那样会等于气泡宽再加 padding，挤出气泡左右各一截）。
 func mediaGenericBlock(c *ui.Context, label, hint string) {
-	ui.Box(c).Height(mediaCardWidth / 2).
+	// 高度是兜底占位（无缩略图可用）；宽度撑满气泡内容区，不再写死 240
+	// 导致右边挤出气泡（2026-12-05）。
+	ui.Box(c).WidthPercent(100).Height(mediaCardWidth / 2).Shrink(0).
 		Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center).
 		Label("媒体卡片：其他").Role(ui.RoleImage).
 		Children(func() {
@@ -178,12 +190,14 @@ func mediaLinkCard(c *ui.Context, m *view.MessageMedia) {
 	if title == "" {
 		title = "链接"
 	}
-	ui.Box(c).Width(mediaCardWidth).Radius(10).Background(t.SurfaceHover).
+	// 卡片宽度交给外层气泡（FixedWidth 240 是 border-box），这里撑满内容区，
+	// 封面同样按内容区宽度显示，避免卡片 + 气泡 padding 超过气泡右缘。
+	ui.Box(c).WidthPercent(100).Radius(10).Background(t.SurfaceHover).
 		Padding(10, 12).Label("媒体卡片：链接").Role(ui.RoleGroup).
 		Children(func() {
 			ui.Column(c).Gap(4).Children(func() {
 				if m.ThumbHint != "" {
-					ui.Box(c).Size(mediaCardWidth-24, 80).Radius(6).
+					ui.Box(c).WidthPercent(100).Height(80).Shrink(0).Radius(6).
 						Background(mediaPlaceholderBG(c)).
 						AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 						ui.Text(c, m.ThumbHint).FontSize(11).TextColor(mediaPlaceholderFG(c))

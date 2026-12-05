@@ -466,6 +466,7 @@ func (c *Cache) Clear(context.Context) error {
 	return nil
 }
 func (c *Cache) StartupMaintenance(context.Context, int64) (int64, error) { return 0, nil }
+func (c *Cache) Reclaim(context.Context) error                            { return nil }
 func (c *Cache) SaveUserFull(context.Context, int64, *tg.UserFull) error  { return nil }
 func (c *Cache) FindUserFull(context.Context, int64) (*tg.UserFull, bool, error) {
 	return nil, false, nil

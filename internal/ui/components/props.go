@@ -66,9 +66,12 @@ type BubbleProps struct {
 	// Flush 为媒体气泡：左右/上下 padding 归零，媒体满宽贴边，caption 的
 	// 内边距由 MediaBlock 自理（docs/034 §5.1）。
 	Flush bool
-	// HideTicks 为 true 时不画气泡右下角的状态勾（勾由媒体时间胶囊承载）。
+	// HideTicks 为 true 时不画气泡右下角的状态勾（勾画在气泡外的时间后面）。
 	HideTicks bool
-	// TimeLabel 非空时在气泡内右下渲染「时间 + 状态勾」（Default 型，
-	// 右 9 下 3，docs/034 §5.3），调用方不再渲染外置时间。
-	TimeLabel string
+	// MediaTicks 为媒体气泡且时间画在气泡外（messageTimeBelow 含状态勾）：
+	// 气泡内不再画勾，避免与气泡外的时间行重复。
+	MediaTicks bool
+	// ShrinkToCover 为「带 caption 的封面气泡」：气泡宽度已收缩到封面宽，
+	// 内层媒体块与说明文字撑满气泡内容区（2026-12-05）。
+	ShrinkToCover bool
 }

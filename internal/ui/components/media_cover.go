@@ -130,14 +130,34 @@ func mediaCoverSize(m *view.MessageMedia, maxW, minW float32) (float32, float32)
 	return w, ratio
 }
 
+// mediaCoverBubbleWidth 返回「带 caption 的封面气泡」固定宽度：按图片自身
+// 宽高比求出的显示宽（不小于 minW），再收敛到图片 / GIF 上限。
+// 用户要求（2026-12-05）：气泡收缩到与封面同宽，下方说明文字跟着同宽，
+// 不在封面右侧留空隙。
+func mediaCoverBubbleWidth(kind view.MessageKind, m *view.MessageMedia) float32 {
+	maxW, minW := float32(mediaMaxWidth), float32(100)
+	if kind != view.KindPhoto {
+		maxW = mediaGifMaxWidth
+	}
+	w, _ := mediaCoverSize(m, maxW, minW)
+	return w
+}
+
 // mediaCoverBox 渲染共享封面盒：固定显示宽（mediaCoverSize）、宽高比自适应、
 // 圆角按参数、灰底 + 居中占位。调用方在其 Children 内追加角标 / 播放钮 /
 // 时间胶囊。
-func mediaCoverBox(c *ui.Context, m *view.MessageMedia, maxW, minW float32, radius []float32, label string) ui.Element {
+// 在带 caption 的气泡里（气泡已被收缩到封面宽）封面改为撑满可用宽度，
+// 否则气泡与封面之间会留下右侧空隙；无气泡时仍按图片自身宽度显示。
+func mediaCoverBox(c *ui.Context, p MediaProps, maxW, minW float32, radius []float32, label string) ui.Element {
+	m := p.Media
 	w, ratio := mediaCoverSize(m, maxW, minW)
-	box := ui.Box(c).Width(w).AspectRatio(ratio).MinHeight(100).MaxHeight(mediaMaxWidth).
-		MaxWidthPercent(100).Shrink(1).
-		Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center).
+	box := ui.Box(c).Width(w).AspectRatio(ratio).MinHeight(100).MaxHeight(mediaMaxWidth)
+	if p.ShrinkToCover {
+		box.WidthPercent(100).Shrink(0)
+	} else {
+		box.MaxWidthPercent(100).Shrink(1)
+	}
+	box = box.Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center).
 		Clip().Label(label).Role(ui.RoleImage)
 	if len(radius) > 0 {
 		box.Radius(radius...)
@@ -156,6 +176,8 @@ func mediaCoverHint(m *view.MessageMedia, fallback string) string {
 // mediaCaption 渲染媒体消息的说明文字：padding 11/8、13 DIP、可选中。
 // 最右处为滚动条留出 mediaCaptionPadR（气泡内 Default 型时间 / 状态勾在
 // 右下，文本在这里换行，避免右边缘越出气泡或压住时间）。
+// 气泡高度 = 媒体 + 说明文字（其中封面与说明文字之间留 mediaCaptionSkip 的
+// 间距），时间在气泡外对齐气泡底边（docs/034 §5.4.1）。
 func mediaCaption(c *ui.Context, p MediaProps) {
 	if p.Caption == "" {
 		return
@@ -165,7 +187,9 @@ func mediaCaption(c *ui.Context, p MediaProps) {
 	if col.A == 0 {
 		col = t.Text
 	}
-	ui.Box(c).Label("媒体说明文字").Padding(mediaCaptionPadY, mediaCaptionPadX, mediaCaptionPadY, mediaCaptionPadR).
+	// 媒体与说明文字之间的间距用说明文字的上边距（mediaCaptionSkip），
+	// 说明文字自己的下 padding 保持 mediaCaptionPadY，气泡右下角才不会被撑高。
+	ui.Box(c).Label("媒体说明文字").Padding(mediaCaptionPadY+mediaCaptionSkip, mediaCaptionPadX, mediaCaptionPadY, mediaCaptionPadR).
 		Children(func() {
 			ui.Text(c, p.Caption).FontSize(13).Selectable().TextColor(col)
 		})
@@ -175,7 +199,7 @@ func mediaCaption(c *ui.Context, p MediaProps) {
 // 气泡内决定（无气泡四角 16；有 caption 时上圆下方）。
 func mediaPhotoCard(c *ui.Context, p MediaProps, radius []float32) {
 	m := p.Media
-	box := mediaCoverBox(c, m, mediaMaxWidth, 100, radius, "媒体卡片：图片")
+	box := mediaCoverBox(c, p, mediaMaxWidth, 100, radius, "媒体卡片：图片")
 	box.Children(func() {
 		if !mediaThumbnail(c, p, radius) {
 			mediaPlaceholder(c, mediaCoverHint(m, "图片"))
@@ -190,7 +214,7 @@ func mediaPhotoCard(c *ui.Context, p MediaProps, radius []float32) {
 // mediaGIFCard GIF：封面 + 中央播放圆钮 + 左上「GIF（+时长）」角标 + 右下时间胶囊。
 func mediaGIFCard(c *ui.Context, p MediaProps, radius []float32) {
 	m := p.Media
-	box := mediaCoverBox(c, m, mediaGifMaxWidth, 100, radius, "媒体卡片：GIF")
+	box := mediaCoverBox(c, p, mediaGifMaxWidth, 100, radius, "媒体卡片：GIF")
 	box.Children(func() {
 		withThumb := mediaThumbnail(c, p, radius)
 		ui.Column(c).AlignItems(ui.Center).Gap(6).Children(func() {
@@ -214,7 +238,7 @@ func mediaGIFCard(c *ui.Context, p MediaProps, radius []float32) {
 // mediaVideoCard 视频：封面 + 中央播放圆钮 + 左上时长角标 + 右下时间胶囊。
 func mediaVideoCard(c *ui.Context, p MediaProps, radius []float32) {
 	m := p.Media
-	box := mediaCoverBox(c, m, mediaGifMaxWidth, 100, radius, "媒体卡片：视频")
+	box := mediaCoverBox(c, p, mediaGifMaxWidth, 100, radius, "媒体卡片：视频")
 	box.Children(func() {
 		withThumb := mediaThumbnail(c, p, radius)
 		ui.Column(c).AlignItems(ui.Center).Gap(6).Children(func() {

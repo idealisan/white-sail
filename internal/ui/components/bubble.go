@@ -13,8 +13,11 @@ import (
 // 剩余宽度（头像/时间之外的全部），像图片一样随窗口变宽，不再浪费宽度。
 // 富媒体气泡（018-B）传 FixedWidth 固定总宽度，不走自动占宽。
 // 媒体气泡（docs/034 §5）：p.Flush 时 padding 归零、媒体满宽贴边、圆角 16；
-// p.TimeLabel 非空时在气泡内右下渲染「时间 + 状态勾」（Default 型）；
-// p.HideTicks 时不在气泡右下画勾（勾由媒体时间胶囊承载）。
+// p.HideTicks 时不在气泡右下画勾（勾画在气泡外的时间后面）。
+//
+// 时间位置（2026-12-05 用户要求，全部回到气泡外）：文案由 MessageItem 用
+// messageTimeBelow 渲染——incoming 在气泡右下角、outgoing 在气泡左下角；
+// 媒体气泡内的时间胶囊 / 气泡内角落时间一律不再画。
 func Bubble(c *ui.Context, p BubbleProps) {
 	t := c.Theme()
 	bubbleBackground := t.Surface
@@ -41,9 +44,13 @@ func Bubble(c *ui.Context, p BubbleProps) {
 	if p.FixedWidth > 0 {
 		bubble.Width(p.FixedWidth)
 	} else {
-		bubble.MaxWidthPercent(100).Shrink(1)
+		// 行内气泡只按内容包裹，不参与收缩：行内还有头号 / 时间时若允许收缩，
+		// 弹性 Spacer 与气泡会按比例分掉剩余宽度，气泡变得比内容窄、
+		// 长消息也不换行（2026-12-05 时间移出气泡后暴露）。
+		bubble.MaxWidthPercent(100).Shrink(0)
 	}
-	bubble.Label("气泡").Role(ui.RoleGroup)
+	bubble.Label("气泡")
+	bubble.Role(ui.RoleGroup)
 	bubble.Draw(func(painter *ui.Painter, r ui.Rect) {
 		shape := BubbleShape(r, radius, p.Outgoing)
 		painter.FillPath(shape, bubbleBackground)
@@ -55,24 +62,14 @@ func Bubble(c *ui.Context, p BubbleProps) {
 		} else {
 			ui.Text(c, p.Text).FontSize(13).Selectable().TextColor(textColor)
 		}
-		switch {
-		case p.TimeLabel != "":
-			// Default 型（docs/034 §5.3）：气泡内右下「时间 + 状态勾」，无底色。
-			timeColor := t.TextMuted
-			if p.Outgoing {
-				timeColor = ui.RGBA(t.AccentText.R, t.AccentText.G, t.AccentText.B, 0.72)
-			}
-			ui.Row(c).Absolute().Right(9).Bottom(3).Gap(4).Label("消息时间").Children(func() {
-				ui.Text(c, p.TimeLabel).FontSize(11).TextColor(timeColor)
-				StatusTicks(c, StatusTicksProps{
-					Outgoing: p.Outgoing, Status: p.Status, Dark: t.Dark, Inline: true, Label: "状态勾",
-				})
-			})
-		case !p.HideTicks:
-			StatusTicks(c, StatusTicksProps{
-				Outgoing: p.Outgoing, Status: p.Status, Dark: t.Dark, Label: "状态勾",
-			})
+		// 纯文本消息的状态勾仍在气泡内右下；媒体消息的勾统一画在气泡外的
+		// 时间后面（MediaTicks / HideTicks），气泡内不再重复画。
+		if p.HideTicks || p.MediaTicks {
+			return
 		}
+		StatusTicks(c, StatusTicksProps{
+			Outgoing: p.Outgoing, Status: p.Status, Dark: t.Dark, Label: "状态勾",
+		})
 	})
 }
 
