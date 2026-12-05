@@ -53,6 +53,7 @@ func (a *App) OnClearCache() {
 }
 
 // refreshCacheSize 统计缓存占用并推给视图。
+// 只占用没变化时不推送，避免启动时的后台维护造成一次多余的重绘。
 func (a *App) refreshCacheSize() {
 	total, err := a.cache.Size(a.ctx)
 	if err != nil {
@@ -62,6 +63,12 @@ func (a *App) refreshCacheSize() {
 	a.mu.RLock()
 	limit := a.settings.CacheLimit()
 	a.mu.RUnlock()
+	a.mu.RLock()
+	same := a.state.CacheBytes == total && a.state.CacheLimitBytes == limit
+	a.mu.RUnlock()
+	if same {
+		return
+	}
 	a.setState(func(s *view.State) {
 		s.CacheBytes = total
 		s.CacheLimitBytes = limit

@@ -286,3 +286,24 @@ func themeName(dark bool) string {
 	}
 	return "light"
 }
+
+// waveformHeights 把真实采样归一化到 5–16 DIP，且峰值高的桶更高。
+func TestWaveformHeights(t *testing.T) {
+	samples := []byte{0, 31, 10, 20}
+	got := waveformHeights(samples, 4)
+	if len(got) != 4 {
+		t.Fatalf("桶数 = %d", len(got))
+	}
+	for i, h := range got {
+		if h < 5 || h > 16 {
+			t.Errorf("第 %d 桶高度 %.1f 超出 5–16", i, h)
+		}
+	}
+	if !(got[0] < got[1] && got[1] > got[3] && got[3] > got[0]) {
+		t.Errorf("高度未反映采样峰值: %v", got)
+	}
+	// 空输入由调用方回退合成波形，这里只保证不 panic。
+	if _, ok := any(waveformHeights([]byte{}, 0)).([]float32); !ok {
+		t.Fatal("空输入应返回切片")
+	}
+}

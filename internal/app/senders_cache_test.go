@@ -43,9 +43,10 @@ func TestSendersResolvedFromCache(t *testing.T) {
 	a.loadChats()
 	a.OnSelectChat(4001)
 
+	// 等历史拉取完成（消息行出现）后再断言：发送者补齐走的是同步的缓存查询。
 	waitFor(t, func() bool {
 		for _, row := range a.State().Messages {
-			if row.ID == 11 && row.SenderName != "" {
+			if row.ID == 11 {
 				return true
 			}
 		}

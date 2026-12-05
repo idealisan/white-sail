@@ -1020,7 +1020,8 @@ func TestRendererReceivesStateAndClose(t *testing.T) {
 	}
 	a.BindRenderer(r)
 	states, closed := r.snapshot()
-	if len(states) != 1 || states[0].Screen != view.ScreenCredentials {
+	// 启动后的缓存维护会异步推送一次占用状态，这里只断言首帧是初始状态。
+	if len(states) == 0 || states[0].Screen != view.ScreenCredentials {
 		t.Fatalf("BindRenderer 应推送初始状态: states=%+v", states)
 	}
 	if closed {

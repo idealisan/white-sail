@@ -138,6 +138,11 @@ func viewMediaFromTG(m *tg.Message) *view.MessageMedia {
 					if title := a.Title; title != "" {
 						out.Title = title
 					}
+					// 语音波形随消息缓存在 tg.Message 里（TL 二进制），
+					// 渲染层直接用，不再造合成数据（docs/026 §5）。
+					if len(a.Waveform) > 0 {
+						out.Waveform = append([]byte(nil), a.Waveform...)
+					}
 				case *tg.DocumentAttributeVideo:
 					out.DurationSec = int(a.Duration)
 					out.Width, out.Height = a.W, a.H

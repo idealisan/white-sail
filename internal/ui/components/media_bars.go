@@ -34,10 +34,11 @@ func mediaPlayCircle(c *ui.Context) {
 // 截图稳定（P1 不接真实波形数据）。
 var mediaWaveformHeights = [12]float32{5, 9, 13, 7, 11, 15, 6, 10, 14, 8, 12, 16}
 
-// mediaWaveform 渲染静态波形：12 根竖条（宽 2、间距 1），前半 accent、
-// 后半 muted，代表已播 / 未播；outgoing 气泡上用 AccentText 系颜色保证对比度。
-// grow 为 true 时占满剩余横向空间，竖条等距铺开（语音的「概括波形」）。
-func mediaWaveform(c *ui.Context, outgoing, grow bool) {
+// mediaWaveform 渲染波形：默认 12 根合成竖条（宽 2、间距 1）；voice 非空时
+// 取服务端给出的真实波形（每字节一个 0–31 采样，docs/026 缓存随消息保存），
+// 等距铺开成概括波形。前半 accent、后半 muted 代表已播 / 未播；outgoing
+// 气泡上用 AccentText 系颜色保证对比度。
+func mediaWaveform(c *ui.Context, outgoing, grow bool, voice []byte) {
 	t := c.Theme()
 	active, inactive := t.Accent, t.TextMuted
 	if outgoing {
@@ -50,15 +51,50 @@ func mediaWaveform(c *ui.Context, outgoing, grow bool) {
 	} else {
 		row.Gap(1)
 	}
+	var heights []float32
+	if len(voice) == 0 {
+		heights = mediaWaveformHeights[:]
+	} else {
+		heights = waveformHeights(voice, len(mediaWaveformHeights))
+	}
+	width := float32(2)
+	if len(heights) > len(mediaWaveformHeights) {
+		// 真实波形条数多，缩窄竖条，仍铺满一行。
+		width = 1
+	}
 	row.Children(func() {
-		for i, h := range mediaWaveformHeights {
+		for i, h := range heights {
 			col := inactive
-			if i < len(mediaWaveformHeights)/2 {
+			if i < len(heights)/2 {
 				col = active
 			}
-			ui.Box(c).Size(2, h).Radius(1).Background(col)
+			ui.Box(c).Size(width, h).Radius(width / 2).Background(col)
 		}
 	})
+}
+
+// waveformHeights 把 0–31 采样归一化成 5–16 DIP 的竖条高度，按桶取最大值，
+// 使条数与显示宽度匹配（doc 026 缓存里保留原始采样，渲染时才归一化）。
+func waveformHeights(samples []byte, bars int) []float32 {
+	out := make([]float32, bars)
+	for i := 0; i < bars; i++ {
+		lo := i * len(samples) / bars
+		hi := (i + 1) * len(samples) / bars
+		if hi <= lo {
+			hi = lo + 1
+		}
+		var peak byte
+		for _, v := range samples[lo:hi] {
+			if v > peak {
+				peak = v
+			}
+		}
+		if peak > 31 {
+			peak = 31
+		}
+		out[i] = 5 + float32(peak)/31*11
+	}
+	return out
 }
 
 // mediaBarText 渲染条内右侧两行文本：标题（单行截断）+ 副行（时长 · 大小）。
@@ -87,7 +123,7 @@ func mediaVoiceBar(c *ui.Context, p MediaProps) {
 	bar.Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 			mediaPlayCircle(c)
-			mediaWaveform(c, p.Outgoing, true)
+			mediaWaveform(c, p.Outgoing, true, p.Media.Waveform)
 		})
 	})
 }
