@@ -29,7 +29,7 @@ func powerSwitchRow(c *ui.Context, p SettingGroupProps, key, title, subtitle, sl
 // PowerGroupSection 渲染「省电模式」分组（docs/033 主页省电条目）。
 // 省电模式通过关闭动画、贴纸与特效来降低耗电，全部为本地应用级设置。
 func PowerGroupSection(c *ui.Context, p SettingGroupProps) {
-	settingsSectionHeader(c, "省电模式")
+	settingsSectionHeader(c, "省电选项")
 	settingsCard(c, func() {
 		powerSwitchRow(c, p, keyPowerAnimation, "动画",
 			"关闭界面动画以减少耗电", "animation", true)

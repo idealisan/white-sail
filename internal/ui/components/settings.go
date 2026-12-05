@@ -40,6 +40,8 @@ var SettingsMenuEntries = []SettingsMenuEntry{
 		Glyph: "高", GlyphColor: ui.RGB(120, 120, 128)},
 	{Label: "设备与通话", Section: view.SettingsDevices, Group: "高级",
 		Glyph: "设", GlyphColor: ui.RGB(10, 132, 255)},
+	{Label: "省电模式", Section: view.SettingsPower, Group: "高级",
+		Glyph: "电", GlyphColor: ui.RGB(234, 88, 12)},
 	{Label: "Telegram API 凭据", Section: view.SettingsCredentials, Group: "高级",
 		Glyph: "钥", GlyphColor: ui.RGB(120, 120, 128)},
 	{Label: "网络代理", Section: view.SettingsProxy, Group: "高级",

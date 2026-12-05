@@ -28,7 +28,8 @@ func chatSwitchRow(c *ui.Context, p SettingGroupProps, title, subtitle, key, lab
 }
 
 // chatChoiceRow 渲染聊天分组的单选条目。
-// 选项不超过四个用 Segmented，其余用 Select；存储的是选项的 value 而非显示文案。
+// 选项不超过三个用 Segmented，四个及以上用 Select——Segmented 有固有最小宽度，
+// 四段在窄桌面会溢出卡片（审计报告问题 2）；存储的是选项的 value 而非显示文案。
 func chatChoiceRow(c *ui.Context, p SettingGroupProps, title, subtitle, key, label string, options []chatOption, def string) {
 	if len(options) == 0 {
 		return
@@ -48,7 +49,7 @@ func chatChoiceRow(c *ui.Context, p SettingGroupProps, title, subtitle, key, lab
 	SettingItem(c, SettingItemProps{
 		Title: title, Subtitle: subtitle, Label: label + "-row",
 		Control: func(c *ui.Context) {
-			if len(options) <= 4 {
+			if len(options) <= 3 {
 				if ui.Segmented(c, &selected, displays...).Label(label).Changed() {
 					p.Set(key, options[clampIndex(selected, len(options))].value)
 				}

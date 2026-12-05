@@ -67,10 +67,14 @@ func advancedStoragePage(c *ui.Context, p SettingGroupProps) {
 		})
 		settingsCardDivider(c, 142)
 		t := c.Theme()
-		ui.Row(c).Fill().Height(10).Margin(16, 8, 16, 8).Radius(5).
-			Label("advanced-storage-usage-bar").Children(func() {
-			ui.Box(c).Grow(15).Height(10).Radius(5).Background(t.Accent)
-			ui.Box(c).Grow(85).Height(10).Radius(5).Background(t.Border)
+		// 左右缩进用 Padding（在元素内部），不要用 Margin——Fill 后再叠水平 Margin
+		// 会让用量条右端超出卡片边框（审计报告问题 1）。
+		ui.Row(c).Fill().Padding(0, 16, 0, 16).Children(func() {
+			ui.Row(c).Fill().Height(10).Margin(0, 8, 0, 8).Radius(5).
+				Label("advanced-storage-usage-bar").Children(func() {
+				ui.Box(c).Grow(15).Height(10).Radius(5).Background(t.Accent)
+				ui.Box(c).Grow(85).Height(10).Radius(5).Background(t.Border)
+			})
 		})
 		HintSetting(c, "已用 1.2 GB，可用 6.8 GB（统计为本机示意值）。")
 	})
