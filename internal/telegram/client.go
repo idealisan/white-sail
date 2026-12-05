@@ -49,6 +49,12 @@ type Client interface {
 	// Avatar 下载指定会话 / 用户的头像原始字节；没有头像时返回空切片。
 	// chatID 可以是私聊用户 ID、群组 ID 或频道 ID。
 	Avatar(ctx context.Context, chatID int64) ([]byte, error)
+	// PhotoID 返回该会话 / 用户当前头像的 photo ID（缓存中没有时先刷新会话信息）；
+	// 没有头像返回 0。头像缓存的 file ID 需要它（docs/026 §4.3）。
+	PhotoID(ctx context.Context, chatID int64) int64
+	// Thumbnail 按文件位置下载消息缩略图原始字节（docs/026 §6）。
+	// 位置由 thumbnail.Spec 构造，调用方不感知 Telegram 细节。
+	Thumbnail(ctx context.Context, location tg.InputFileLocationClass) ([]byte, error)
 	// Users 批量读取用户资料（昵称 / 用户名 / 头像），用于群聊成员展示。
 	Users(ctx context.Context, ids []int64) ([]*tg.User, error)
 	// Peers 分页拉取群成员或频道订阅者；query 非空时按成员搜索。

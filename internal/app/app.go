@@ -80,6 +80,7 @@ type App struct {
 	hasMore      map[int64]bool
 	hasMoreNewer map[int64]bool
 	avatars      map[int64]string   // 会话 / 用户 ID -> 本地头像文件路径
+	thumbs       *thumbController   // 消息缩略图调度（docs/026 §6）
 	users        map[int64]*tg.User // 用户缓存，用于群聊发送者名称解析
 	pending      map[int64][]pendingMsg
 	// pinnedAtRead 标记当前锁在服务端已读位置的会话：实时新消息只写缓存、
@@ -141,6 +142,9 @@ func New(deps Deps) (*App, error) {
 	sessionPath := filepath.Join(deps.DataDir, "telegram.session")
 	_, sessionErr := os.Stat(sessionPath)
 	hasSession := sessionErr == nil
+	a.thumbs = newThumbController(deps.Cache, a.ensureClient, func(chatID int64) {
+		a.refreshMessages(chatID)
+	}, a.checkCacheAfterWrite)
 	a.state = initialState(settings, version, hasSession)
 	a.startCacheMaintenance()
 	slog.Info("app initialized", "action", "app.New", "screen", a.state.Screen,

@@ -22,6 +22,8 @@ type MessageItemProps struct {
 	FindChat func(chatID int64) *view.ChatRow
 	// AvatarSource 是上层注入的本地头像加载器；nil 时回退首字母占位。
 	AvatarSource func(path string) ui.ImageSource
+	// ThumbnailSource 是上层注入的消息缩略图加载器；nil 时回退灰色占位。
+	ThumbnailSource func(path string) ui.ImageSource
 }
 
 // usesMediaTime 判断媒体消息是否把时间画进媒体（胶囊 / 气泡内 Default 型），
@@ -59,7 +61,7 @@ func MessageItem(c *ui.Context, p MessageItemProps) {
 		}
 
 		if isMediaKind(msg.Kind) {
-			messageMedia(c, msg)
+			messageMedia(c, msg, p.ThumbnailSource)
 		} else {
 			Bubble(c, BubbleProps{Text: msg.Text, Outgoing: msg.Outgoing, Status: msg.Status})
 		}
@@ -86,10 +88,11 @@ func messageTime(c *ui.Context, text string) {
 // 封面类无 caption、圆形视频、贴纸 → 无气泡直接放消息区；
 // 封面类有 caption、条状类 → 圆角 16 的满宽贴边气泡；
 // 链接 / 位置 / 投票 / 联系人等 → 固定宽 240 的旧气泡，时间收进气泡内右下。
-func messageMedia(c *ui.Context, msg view.MessageRow) {
+func messageMedia(c *ui.Context, msg view.MessageRow, thumbnailSource func(string) ui.ImageSource) {
 	p := MediaProps{
 		Kind: msg.Kind, Media: msg.Media, Caption: msg.Text,
 		TimeLabel: msg.TimeLabel, Outgoing: msg.Outgoing, Status: msg.Status,
+		ThumbnailSource: thumbnailSource,
 	}
 	switch {
 	case msg.Kind == view.KindSticker:
@@ -202,6 +205,8 @@ type MessageListProps struct {
 	FindChat func(chatID int64) *view.ChatRow
 	// AvatarSource 是上层注入的本地头像加载器。
 	AvatarSource func(path string) ui.ImageSource
+	// ThumbnailSource 是上层注入的消息缩略图加载器。
+	ThumbnailSource func(path string) ui.ImageSource
 }
 
 // MessageList 渲染消息虚拟列表：日期分隔行 + MessageItem ×N。
@@ -226,7 +231,8 @@ func MessageList(c *ui.Context, p MessageListProps) {
 				ui.Text(c, msg.DateLabel).FontSize(11).TextColor(t.TextMuted)
 			})
 		}
-		MessageItem(c, MessageItemProps{Msg: msg, FindChat: p.FindChat, AvatarSource: p.AvatarSource})
+		MessageItem(c, MessageItemProps{Msg: msg, FindChat: p.FindChat,
+			AvatarSource: p.AvatarSource, ThumbnailSource: p.ThumbnailSource})
 	}).Grow(1).Padding(10, 18).Gap(10)
 	if p.Scroll != nil {
 		list.TrackScroll(p.Scroll)

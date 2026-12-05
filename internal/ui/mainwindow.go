@@ -398,11 +398,12 @@ func (a *App) messages(c *ui.Context) {
 	// 锚定，FollowEnd 在用户离开底部时自动关闭，从而停留在原消息位置。
 	a.messageList.KeepOffset = false
 	components.MessageList(c, components.MessageListProps{
-		List:         &a.messageList,
-		Scroll:       &a.messageScroll,
-		Msgs:         a.state.Messages,
-		FindChat:     a.findChat,
-		AvatarSource: a.avatarSource,
+		List:            &a.messageList,
+		Scroll:          &a.messageScroll,
+		Msgs:            a.state.Messages,
+		FindChat:        a.findChat,
+		AvatarSource:    a.avatarSource,
+		ThumbnailSource: a.thumbnailSource,
 	})
 	if a.loadedChatID != a.state.SelectedChatID {
 		// 切换会话：复位滚动触发表记，并按服务端已读位置决定停靠点。
@@ -553,7 +554,8 @@ func (a *App) maybeLoadNewer() {
 // messageBubble 薄包装器：整条消息（头像 + 气泡 + 外置时间 + 勾）委托给
 // components.MessageItem（019 §5-2）。保留未导出标识符，ui_test.go 与探针可直接调用。
 func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
-	components.MessageItem(c, components.MessageItemProps{Msg: msg, FindChat: a.findChat, AvatarSource: a.avatarSource})
+	components.MessageItem(c, components.MessageItemProps{Msg: msg, FindChat: a.findChat,
+		AvatarSource: a.avatarSource, ThumbnailSource: a.thumbnailSource})
 }
 
 // messageAvatar 薄包装器：委托给 components.MessageAvatar（019 §5-2）。

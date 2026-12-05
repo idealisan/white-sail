@@ -162,9 +162,8 @@ const (
 	KindOther     MessageKind = "other"      // 其他媒体，用占位文案兜底
 )
 
-// MessageMedia 是富媒体消息的展示元数据（018-B）。只含渲染所需的纯文本/数值，
-// 不含任何下载路径、access hash、凭据；图片缩略图的实际下载是后续任务，
-// 当前 ThumbHint 仅作占位文案（如 "320×240"）。
+// MessageMedia 是富媒体消息的展示元数据（018-B）。只含渲染所需的纯文本/数值
+// 与本地缓存文件路径，不含 access hash 或凭据。
 type MessageMedia struct {
 	FileName    string // 文件名（音频/视频/文件）
 	MimeType    string
@@ -176,6 +175,12 @@ type MessageMedia struct {
 	Title       string // 链接预览标题
 	Description string // 链接预览描述（截断由渲染层负责）
 	ThumbHint   string // 缩略图占位文案，如 "📷 320×240"
+	// ThumbPath 是本地已缓存的缩略图绝对路径（docs/026 §6 / docs/035 P2）；
+	// 空串表示尚未下载或该媒体没有可用缩略图，渲染层回退占位。
+	ThumbPath string
+	// Waveform 是语音 / 音频消息服务端给出的波形（每字节一个 0–31 采样）；
+	// 为空时渲染层用合成波形。
+	Waveform []byte
 }
 
 // MessageRow 是消息区的一条消息。

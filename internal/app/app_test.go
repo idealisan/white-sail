@@ -329,6 +329,7 @@ type fakeClient struct {
 	self          *tg.User
 	users         func([]int64) ([]*tg.User, error)
 	avatar        func(int64) ([]byte, error)
+	thumbnail     func(ctx context.Context, loc tg.InputFileLocationClass) ([]byte, error)
 	send          func(int64, string) (*tg.Message, error)
 	callback      func(int64, *tg.Message)
 	startBlock    chan struct{}
@@ -405,6 +406,24 @@ func (f *fakeClient) Avatar(_ context.Context, chatID int64) ([]byte, error) {
 		return f.avatar(chatID)
 	}
 	return nil, nil
+}
+
+func (f *fakeClient) Thumbnail(ctx context.Context, loc tg.InputFileLocationClass) ([]byte, error) {
+	if f.thumbnail != nil {
+		return f.thumbnail(ctx, loc)
+	}
+	return nil, nil
+}
+
+func (f *fakeClient) PhotoID(_ context.Context, chatID int64) int64 {
+	if f.avatar == nil {
+		return 0
+	}
+	// 合成头像字节非空才算有头像，与真实客户端「没有头像返回空」一致。
+	if data, _ := f.avatar(chatID); len(data) > 0 {
+		return chatID
+	}
+	return 0
 }
 
 func (f *fakeClient) Users(_ context.Context, ids []int64) ([]*tg.User, error) {

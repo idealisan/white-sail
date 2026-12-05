@@ -67,14 +67,16 @@ func ChannelDialog(d *tg.Dialog, ch *tg.Channel, last *tg.Message) telegram.Dial
 type Client struct {
 	mu sync.Mutex
 
-	DialogsResult []telegram.DialogEntry
-	DialogsErr    error
-	SelfResult    *tg.User
-	AvatarResult  []byte
-	UsersResult   map[int64]*tg.User
-	AuthResult    telegram.AuthFlow // nil 时用默认 AuthFlow
-	Starts        int               // 记录 Start 调用次数
-	Options       telegram.Options  // NewClient 时记录的选项
+	DialogsResult   []telegram.DialogEntry
+	DialogsErr      error
+	SelfResult      *tg.User
+	AvatarResult    []byte
+	ThumbnailResult []byte
+	ThumbnailErr    error
+	UsersResult     map[int64]*tg.User
+	AuthResult      telegram.AuthFlow // nil 时用默认 AuthFlow
+	Starts          int               // 记录 Start 调用次数
+	Options         telegram.Options  // NewClient 时记录的选项
 
 	HistoryFn       func(chatID int64, limit int) ([]*tg.Message, error)
 	HistoryBeforeFn func(chatID int64, before int64, limit int) ([]*tg.Message, error)
@@ -114,6 +116,16 @@ func (c *Client) Self(context.Context) (*tg.User, error) {
 	return User(1, "合成", "本人", true), nil
 }
 func (c *Client) Avatar(context.Context, int64) ([]byte, error) { return c.AvatarResult, nil }
+func (c *Client) Thumbnail(context.Context, tg.InputFileLocationClass) ([]byte, error) {
+	return c.ThumbnailResult, c.ThumbnailErr
+}
+
+func (c *Client) PhotoID(context.Context, int64) int64 {
+	if len(c.AvatarResult) > 0 {
+		return 1
+	}
+	return 0
+}
 func (c *Client) Users(_ context.Context, ids []int64) ([]*tg.User, error) {
 	out := make([]*tg.User, 0, len(ids))
 	for _, id := range ids {

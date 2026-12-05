@@ -79,6 +79,8 @@ type App struct {
 	// 头像解码缓存：键为本地文件路径，失败后不再每帧重试。
 	avatarSources map[string]ui.ImageSource
 	avatarFailed  map[string]bool
+	// thumbnailSources 是消息缩略图解码缓存，键为文件路径。
+	thumbnailSources map[string]ui.ImageSource
 }
 
 // New 创建 UI 控制器。handler 通常为上层 app 的实现，也可传 Callbacks。
@@ -87,8 +89,9 @@ func New(state State, handler EventHandler) *App {
 		handler = Callbacks{}
 	}
 	a := &App{state: state, handler: handler,
-		avatarSources: make(map[string]ui.ImageSource),
-		avatarFailed:  make(map[string]bool)}
+		avatarSources:    make(map[string]ui.ImageSource),
+		avatarFailed:     make(map[string]bool),
+		thumbnailSources: make(map[string]ui.ImageSource)}
 	a.syncProxyDraft(state)
 	slog.Info("ui app created", "screen", state.Screen, "theme", state.Theme)
 	return a

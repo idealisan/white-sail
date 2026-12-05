@@ -33,6 +33,9 @@ type MediaProps struct {
 	TimeLabel string
 	Outgoing  bool
 	Status    view.MessageStatus
+	// ThumbnailSource 是上层注入的缩略图加载器（docs/026 §6）：输入本地缓存
+	// 文件路径，返回已解码图片；nil 或返回 nil 时回退灰色占位。
+	ThumbnailSource func(path string) ui.ImageSource
 }
 
 // isMediaKind 判断 Kind 是否为富媒体类型（零值 / KindText 走现有纯文本气泡）。

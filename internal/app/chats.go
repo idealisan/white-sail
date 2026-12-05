@@ -13,13 +13,15 @@ import (
 
 	"github.com/gotd/td/tg"
 
+	"github.com/idealisan/white-sail/internal/cache"
 	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/view"
 )
 
-const avatarDirName = "avatars"
+// cacheRenderDir 是缓存内容渲染用的临时目录（data/cache/render/），可丢弃。
+const cacheRenderDir = "render"
 
 // loadChats 读取本地会话与最后一条消息（来自缓存），供列表展示。
 func (a *App) loadChats() {
@@ -183,20 +185,28 @@ func (a *App) selfAvatarPath() string {
 	return a.state.Account.AvatarPath
 }
 
-func (a *App) avatarFile(chatID int64, self bool) string {
-	name := strconv.FormatInt(chatID, 10) + ".jpg"
-	if self {
-		name = "self-" + name
-	}
-	return filepath.Join(a.dataDir, avatarDirName, name)
+// avatarCacheID 是头像在缓存库 file 表里的 ID（docs/026 §4.3）：
+// 用户 / 群组 / 频道的头像都属于 photo 来源，档位固定 "a"（小图）。
+func avatarCacheID(chatID int64) string {
+	return "photo:" + strconv.FormatInt(chatID, 10) + ":a"
 }
 
-// downloadAvatar 下载并缓存头像；已有缓存文件时直接复用。
+// downloadAvatar 取得头像并写进缓存库；命中缓存时直接返回本地文件路径。
+//
+// 头像缓存走 cache 的 file 表（≥16 KB 落 cache/files/avatars/，<16 KB 进库），
+// 与消息缩略图共用同一套容量统计与淘汰（docs/026 §6）。
 func (a *App) downloadAvatar(chatID int64, self bool) (string, error) {
-	path := a.avatarFile(chatID, self)
-	if info, err := os.Stat(path); err == nil && info.Size() > 0 {
-		// 文件已存在：必须回填内存 map，否则重启后 applyChatFilter 读不到路径，
-		// 头像全部回退成首字母占位。
+	id := avatarCacheID(chatID)
+	path := ""
+	if data, ok, err := a.cache.LoadFile(a.ctx, id); err != nil {
+		slog.Debug("读取头像缓存失败", "action", "app.avatars", "chat_id", chatID, "err", err)
+	} else if ok && len(data) > 0 {
+		path = a.avatarTempPath(id)
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			return "", fmt.Errorf("写临时头像文件: %w", err)
+		}
+	}
+	if path != "" {
 		if !self {
 			a.mu.Lock()
 			a.avatars[chatID] = path
@@ -204,32 +214,74 @@ func (a *App) downloadAvatar(chatID int64, self bool) (string, error) {
 		}
 		return path, nil
 	}
-	c, err := a.ensureClient()
+	photoID := int64(0)
+	if c, err := a.ensureClient(); err != nil {
+		// 拿不到客户端时仍允许用缓存里的 photo ID 下载（photo ID 足够构造文件位置）。
+		slog.Debug("头像客户端不可用", "action", "app.avatars", "chat_id", chatID, "err", err)
+	} else if err := c.Start(a.ctx); err != nil {
+		slog.Debug("头像客户端未就绪", "action", "app.avatars", "chat_id", chatID, "err", err)
+	} else {
+		photoID = c.PhotoID(a.ctx, chatID)
+	}
+	if photoID == 0 {
+		return "", nil
+	}
+	cl, err := a.ensureClient()
 	if err != nil {
 		return "", err
 	}
-	if err := c.Start(a.ctx); err != nil {
+	if err := cl.Start(a.ctx); err != nil {
 		return "", err
 	}
-	data, err := c.Avatar(a.ctx, chatID)
+	data, err := cl.Avatar(a.ctx, chatID)
 	if err != nil {
 		return "", err
 	}
 	if len(data) == 0 {
 		return "", nil
 	}
+	entry := cache.FileEntry{
+		ID:         id,
+		PeerID:     chatID,
+		Source:     "photo",
+		TelegramID: photoID,
+		SizeKind:   "a",
+		SizeBytes:  int64(len(data)),
+	}
+	if err := a.cache.SaveFile(a.ctx, entry, data); err != nil {
+		slog.Debug("保存头像缓存失败", "action", "app.avatars", "chat_id", chatID, "err", err)
+	}
+	path = a.avatarTempPath(id)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return "", fmt.Errorf("创建头像目录: %w", err)
+		return "", fmt.Errorf("创建头像渲染目录: %w", err)
 	}
 	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return "", fmt.Errorf("写入头像文件: %w", err)
+		return "", fmt.Errorf("写临时头像文件: %w", err)
 	}
 	if !self {
 		a.mu.Lock()
 		a.avatars[chatID] = path
 		a.mu.Unlock()
 	}
+	// 写入后检查容量上限，超限异步淘汰（docs/026 §7）。
+	a.checkCacheAfterWrite()
 	return path, nil
+}
+
+// avatarTempPath 是渲染层可直接引用的头像文件路径。
+// 缓存库里的内容读出来之后写到 data/cache/render/ 下；该目录属于可丢弃缓存，
+// 清空缓存时会一起重建（§10）。
+func (a *App) avatarTempPath(id string) string {
+	name := strings.NewReplacer(":", "-", "/", "-").Replace(id) + ".jpg"
+	return filepath.Join(a.dataDir, cacheRenderDir, name)
+}
+
+// checkCacheAfterWrite 在文件写入后异步检查上限，避免每次下载都同步统计目录。
+func (a *App) checkCacheAfterWrite() {
+	go func() {
+		a.enforceCacheLimit()
+		a.refreshCacheSize()
+	}()
 }
 
 // syncAvatars 在后台补齐缺失的头像；失败只影响占位图，不影响主流程。
@@ -419,6 +471,8 @@ func (a *App) refreshMessages(chatID int64) {
 		s.HasMoreNewer = hasMoreNewer
 		s.TodayKey = domain.TodayKey(time.Now(), time.Local)
 	})
+	// 给当前会话可见的媒体消息安排缩略图（命中缓存立即可见，未命中异步下载）。
+	a.thumbs.ScheduleAll(a.ctx, chatID, all)
 }
 
 // OnSelectChat 先渲染缓存，再异步拉取服务端历史并刷新（AC-04）。

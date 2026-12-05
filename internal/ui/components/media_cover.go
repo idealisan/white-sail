@@ -81,6 +81,25 @@ func mediaPlayButton(c *ui.Context) {
 		})
 }
 
+// mediaThumbnail 在封面盒内铺满已缓存的缩略图（cover 裁剪，保持圆角与外层一致）。
+// 没有缩略图返回 false，调用方回退灰色占位文案。
+func mediaThumbnail(c *ui.Context, p MediaProps, radius []float32) bool {
+	m := p.Media
+	if m == nil || m.ThumbPath == "" || p.ThumbnailSource == nil {
+		return false
+	}
+	src := p.ThumbnailSource(m.ThumbPath)
+	if src == nil {
+		return false
+	}
+	img := ui.Image(c, src).Fit(ui.Cover).WidthPercent(100).HeightPercent(100)
+	if len(radius) > 0 {
+		img.Radius(radius...)
+	}
+	img.Label("媒体缩略图")
+	return true
+}
+
 // mediaPlaceholder 渲染封面中央的占位文案（尺寸提示或类型兜底）。
 func mediaPlaceholder(c *ui.Context, hint string) {
 	ui.Column(c).AlignItems(ui.Center).Gap(4).Label("媒体封面").Role(ui.RoleImage).
@@ -158,7 +177,9 @@ func mediaPhotoCard(c *ui.Context, p MediaProps, radius []float32) {
 	m := p.Media
 	box := mediaCoverBox(c, m, mediaMaxWidth, 100, radius, "媒体卡片：图片")
 	box.Children(func() {
-		mediaPlaceholder(c, mediaCoverHint(m, "图片"))
+		if !mediaThumbnail(c, p, radius) {
+			mediaPlaceholder(c, mediaCoverHint(m, "图片"))
+		}
 		mediaTimeCapsule(c, mediaTimeCapsuleProps{
 			TimeLabel: p.TimeLabel, Outgoing: p.Outgoing, Status: p.Status,
 			Dark: c.Theme().Dark, Inside: true,
@@ -171,9 +192,12 @@ func mediaGIFCard(c *ui.Context, p MediaProps, radius []float32) {
 	m := p.Media
 	box := mediaCoverBox(c, m, mediaGifMaxWidth, 100, radius, "媒体卡片：GIF")
 	box.Children(func() {
+		withThumb := mediaThumbnail(c, p, radius)
 		ui.Column(c).AlignItems(ui.Center).Gap(6).Children(func() {
 			mediaPlayButton(c)
-			mediaPlaceholder(c, mediaCoverHint(m, "GIF"))
+			if !withThumb {
+				mediaPlaceholder(c, mediaCoverHint(m, "GIF"))
+			}
 		})
 		text := "GIF"
 		if d := formatDuration(mediaDuration(m)); d != "" {
@@ -192,9 +216,12 @@ func mediaVideoCard(c *ui.Context, p MediaProps, radius []float32) {
 	m := p.Media
 	box := mediaCoverBox(c, m, mediaGifMaxWidth, 100, radius, "媒体卡片：视频")
 	box.Children(func() {
+		withThumb := mediaThumbnail(c, p, radius)
 		ui.Column(c).AlignItems(ui.Center).Gap(6).Children(func() {
 			mediaPlayButton(c)
-			mediaPlaceholder(c, mediaCoverHint(m, "视频"))
+			if !withThumb {
+				mediaPlaceholder(c, mediaCoverHint(m, "视频"))
+			}
 		})
 		if d := formatDuration(mediaDuration(m)); d != "" {
 			mediaBadge(c, d, "角标：时长").Absolute().Left(12).Top(6)

@@ -30,18 +30,13 @@ var avatarDownloader = downloader.NewDownloader().WithAllowCDN(true)
 // ChatPhotoEmpty（普通客户端不返回会话头像），必须走 channels.getFullChannel /
 // users.getFullUser 才能拿到真实 photo ID，否则头像永远下载不到。
 func (c *client) Avatar(ctx context.Context, peerID int64) ([]byte, error) {
+	photoID := c.PhotoID(ctx, peerID)
+	if photoID == 0 {
+		return nil, nil
+	}
 	p, err := c.peer(peerID)
 	if err != nil {
 		return nil, err
-	}
-	c.mu.RLock()
-	photoID := c.photos[peerID]
-	c.mu.RUnlock()
-	if photoID == 0 {
-		photoID = c.refreshPhotoID(ctx, peerID, p)
-	}
-	if photoID == 0 {
-		return nil, nil
 	}
 	started := time.Now()
 	location := &tg.InputPeerPhotoFileLocation{Peer: p, PhotoID: photoID, Big: false}
@@ -54,6 +49,35 @@ func (c *client) Avatar(ctx context.Context, peerID int64) ([]byte, error) {
 	slog.Info("telegram avatar downloaded", "peer_id", peerID, "bytes", buf.Len(),
 		"elapsed_ms", time.Since(started).Milliseconds())
 	return buf.Bytes(), nil
+}
+
+// Thumbnail 按文件位置流式下载缩略图原始字节（docs/026 §6）。
+// 与头像共用允许 CDN 重定向的下载器；日志只记字节数与耗时。
+func (c *client) Thumbnail(ctx context.Context, location tg.InputFileLocationClass) ([]byte, error) {
+	started := time.Now()
+	var buf bytes.Buffer
+	if _, err := avatarDownloader.Download(c.raw.API(), location).Stream(ctx, &buf); err != nil {
+		slog.Debug("telegram thumbnail download failed", "err", err,
+			"elapsed_ms", time.Since(started).Milliseconds())
+		return nil, fmt.Errorf("下载缩略图: %w", err)
+	}
+	return buf.Bytes(), nil
+}
+
+// PhotoID 返回会话 / 用户头像的 photo ID；缓存里没有时刷新一次会话信息。
+// 只有拿不到 peer 且本地也没有 photo ID 时才返回 0。
+func (c *client) PhotoID(ctx context.Context, peerID int64) int64 {
+	c.mu.RLock()
+	photoID := c.photos[peerID]
+	c.mu.RUnlock()
+	if photoID != 0 {
+		return photoID
+	}
+	p, err := c.peer(peerID)
+	if err != nil {
+		return 0
+	}
+	return c.refreshPhotoID(ctx, peerID, p)
 }
 
 // refreshPhotoID 用 users.getFullUser / channels.getFullChannel 刷新头像 photo ID。

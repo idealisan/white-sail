@@ -313,6 +313,11 @@ func (a *App) messageRows(msgs []*tg.Message, statuses map[int]view.MessageStatu
 			dateLabelStr = chatStampLabel(date, time.Now())
 		}
 		kind := domain.Kind(m.Media)
+		media := viewMediaFromTG(m)
+		if media != nil {
+			// 缩略图路径只填已缓存的；未命中时留空由调度器下载，渲染占位。
+			media.ThumbPath = a.thumbPathFor(m.Media)
+		}
 		rows = append(rows, view.MessageRow{
 			ID:            int64(m.ID),
 			ChatID:        domain.ChatID(m),
@@ -326,7 +331,7 @@ func (a *App) messageRows(msgs []*tg.Message, statuses map[int]view.MessageStatu
 			Outgoing:      m.Out,
 			Status:        status,
 			Kind:          kindToView(kind),
-			Media:         viewMediaFromTG(m),
+			Media:         media,
 			DateLabel:     dateLabelStr,
 			Date:          date,
 			DayKey:        domain.DayKey(m, time.Local),
