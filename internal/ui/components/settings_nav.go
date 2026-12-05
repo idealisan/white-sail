@@ -133,7 +133,7 @@ func (n *SettingsNavState) navTop() SettingsNavFrame {
 // 下面是调用方提供的页面正文（Cell 使用整列宽度，贴近 iOS 设置页）。
 func settingsNavPageFrame(c *ui.Context, title, actionLabel string, onBack, onAction, build func()) {
 	t := c.Theme()
-	ui.Row(c).Fill().AlignItems(ui.Center).Gap(4).Padding(0, 0, 0, 6).Children(func() {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Padding(0, 0, 0, 6).Children(func() {
 		back := ui.Row(c).Shrink(0).Height(30).Padding(0, 8).Radius(8).
 			AlignItems(ui.Center).Gap(3).Cursor(ui.CursorPointer).Label("nav-back")
 		if back.Hovered() {

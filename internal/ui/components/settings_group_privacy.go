@@ -191,36 +191,39 @@ func privacyVisibilityCard(c *ui.Context, p SettingGroupProps) {
 		{name: "saved-music", title: "收藏的音乐", subtitle: "谁可以看到我收藏的音乐", key: "privacy_saved_music", def: "contacts"},
 		{name: "groups", title: "群组邀请", subtitle: "谁可以邀请我加入群组", key: "privacy_groups_invites", def: "contacts"},
 	}
-	// 每项规则用「条目 + 独立勾选页」呈现：点开后进入一页列表，点选即生效并返回，
-	// 对照 iOS 设置里的可见范围选择，不再用简陋弹层。
-	for _, it := range items {
-		it := it
-		settingsCard(c, func() {
+	// 12 条可见范围规则同属一组，放进同一张卡片、行间用分隔线切开，
+	// 而不是每条各成一个卡片（对照 iOS 设置的分组卡片观感）。
+	settingsCard(c, func() {
+		for i, it := range items {
+			if i > 0 {
+				settingsCardDivider(c, settingItemLabelWidth)
+			}
+			it := it
 			// 优先用网络层返回的生效值；离线 / 未登录时回落到本地缓存或默认。
 			current := p.Get(it.key, it.def)
 			if v, ok := p.Account.PrivacyLevels[it.key]; ok && v != "" {
 				current = v
 			}
 			currentLabel := privacyRuleLabels[0]
-			for i, v := range privacyRuleValues {
+			for j, v := range privacyRuleValues {
 				if v == current {
-					currentLabel = privacyRuleLabels[i]
+					currentLabel = privacyRuleLabels[j]
 				}
 			}
 			if p.Account.PrivacyBusy == it.key {
 				currentLabel = "保存中…"
 			}
 			opts := make([]settingsChoiceOption, 0, len(privacyRuleValues))
-			for i, v := range privacyRuleValues {
-				opts = append(opts, settingsChoiceOption{Value: v, Label: privacyRuleLabels[i]})
+			for j, v := range privacyRuleValues {
+				opts = append(opts, settingsChoiceOption{Value: v, Label: privacyRuleLabels[j]})
 			}
 			registerSettingsChoices(it.key, opts)
 			settingsNavEntry(c, settingsNav(p), "privacy-item-"+it.name, it.title, it.subtitle,
 				currentLabel, func() {
 					settingsNav(p).navPushChoice(it.title+"可见范围", it.key)
 				})
-		})
-	}
+		}
+	})
 }
 
 // privacyOtherCard 其它：陌生人归档、清除付款信息、文件例外、最常联系人。

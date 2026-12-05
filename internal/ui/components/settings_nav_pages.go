@@ -50,7 +50,7 @@ func registerSettingsMulti(key string, opts []settingsMultiOption) {
 
 // settingsNavChoicePage 渲染单选列表页：点选即写回并返回上一页。
 func settingsNavChoicePage(c *ui.Context, p SettingGroupProps, value string) *SettingsNavState {
-	root := ui.Column(c).Fill().Label("nav-choice-page")
+	root := ui.Column(c).FillWidth().Label("nav-choice-page")
 	st := settingsNavLocal(root, "nav-choice", p)
 	if st == nil {
 		return nil
@@ -89,7 +89,7 @@ func settingsNavChoicePage(c *ui.Context, p SettingGroupProps, value string) *Se
 // settingsNavMultiPage 渲染多选列表页：勾选立即写回，右上角「完成」返回。
 // 多选项的存储：每个值对应一个开关键 "<key>::<value>"，值为 "true"/"false"。
 func settingsNavMultiPage(c *ui.Context, p SettingGroupProps, value string) *SettingsNavState {
-	root := ui.Column(c).Fill().Label("nav-multi-page")
+	root := ui.Column(c).FillWidth().Label("nav-multi-page")
 	st := settingsNavLocal(root, "nav-multi", p)
 	if st == nil {
 		return nil
@@ -134,7 +134,7 @@ func settingsMultiKey(key, value string) string {
 // settingsNavInputPage 渲染单行输入页：顶部「‹ 返回 | 标题 | 保存」，
 // 下面是说明文字 + 一个占满宽度的输入框（iOS 设置里编辑单项的形态）。
 func settingsNavInputPage(c *ui.Context, p SettingGroupProps, value string) *SettingsNavState {
-	root := ui.Column(c).Fill().Label("nav-input-page")
+	root := ui.Column(c).FillWidth().Label("nav-input-page")
 	st := settingsNavLocal(root, "nav-input", p)
 	stv := ui.Local(root, "nav-input-value", func() string { return "" })
 	if st == nil || stv == nil {
@@ -162,7 +162,7 @@ func settingsNavInputPage(c *ui.Context, p SettingGroupProps, value string) *Set
 // settingsNavTextPage 渲染说明页：标题 + 长说明 + 返回。用于本客户端暂不具备
 // 平台/服务端能力的功能，代替「知道了」之类的提示弹层。
 func settingsNavTextPage(c *ui.Context, p SettingGroupProps, value string) *SettingsNavState {
-	root := ui.Column(c).Fill().Label("nav-text-page")
+	root := ui.Column(c).FillWidth().Label("nav-text-page")
 	st := settingsNavLocal(root, "nav-text", p)
 	if st == nil {
 		return nil

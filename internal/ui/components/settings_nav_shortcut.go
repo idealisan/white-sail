@@ -16,7 +16,7 @@ func settingsNavShortcutPage(c *ui.Context, p SettingGroupProps, value string) *
 	if st == nil {
 		return nil
 	}
-	root := ui.Column(c).Fill().Label("nav-shortcut-page")
+	root := ui.Column(c).FillWidth().Label("nav-shortcut-page")
 	page := st.navTop()
 	def := findChatShortcut(value)
 	// 先检测按键：按下有效组合键即写回设置并返回上一页。
@@ -28,7 +28,9 @@ func settingsNavShortcutPage(c *ui.Context, p SettingGroupProps, value string) *
 	}
 
 	root.Children(func() {
-		settingsNavPageFrame(c, page.Title, "取消", func() { st.navPop() }, func() { st.navPop() }, func() {
+		// 这里只保留页面骨架自带的「返回」作为唯一退出路径；
+		// 之前额外传了「取消」右上操作，和「返回」等价，导致同一页出现两个退出按钮。
+		settingsNavPageFrame(c, page.Title, "", func() { st.navPop() }, nil, func() {
 			settingsCard(c, func() {
 				title := "快捷键"
 				if def != nil {
@@ -47,14 +49,14 @@ func settingsNavShortcutPage(c *ui.Context, p SettingGroupProps, value string) *
 						})
 				})
 			})
-			HintSetting(c, "按下组合键后立即生效；按 Esc 或「取消」放弃录制。")
+			HintSetting(c, "按下组合键后立即生效；按 Esc 或「返回」放弃录制。")
 		})
 	})
 	return st
 }
 
 // captureChatShortcut 扫描当前帧按下的组合键，返回规范化字符串。
-// Esc 交给「取消」按钮处理，不参与录制。
+// Esc 交给「返回」按钮处理，不参与录制。
 func captureChatShortcut(c *ui.Context) (string, bool) {
 	for _, mods := range chatRecordMods {
 		for _, key := range chatRecordKeys {

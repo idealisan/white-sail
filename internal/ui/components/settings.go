@@ -239,7 +239,6 @@ type SettingsContentProps struct {
 
 // SettingsContent 渲染第三列设置内容页：标题 + 当前分节内容（现 settingsContent）。
 func SettingsContent(c *ui.Context, p SettingsContentProps) {
-	t := c.Theme()
 	ui.Scroll(c).Grow(1).Scrollbars(true).Children(func() {
 		// ContentColumn：宽窗口下内容限宽居中，窄屏 stacked 占满（docs/031）。
 		ContentColumn(c, ContentColumnProps{Stacked: p.Stacked, Label: "content-column", Build: func(c *ui.Context) {
@@ -249,15 +248,8 @@ func SettingsContent(c *ui.Context, p SettingsContentProps) {
 						p.BackButton(c)
 					})
 				}
-				// 子页面模式：显示返回箭头 + 叶子子页面，不渲染分组主页。
-				if p.SubPage != "" {
-					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-						subPageBackButton(c, p.CloseSubPage)
-						ui.Text(c, subPageTitle(p.SubPage)).FontSize(20).FontWeight(600).TextColor(t.Text)
-					})
-					settingsContentBody(c, p)
-					return
-				}
+				// 子页面模式：分组主页不渲染，头部与正文统一交给 settingsContentBody，
+				// 由它根据导航栈是否为空决定画叶子页头还是栈顶页头，避免两组返回。
 				settingsContentBody(c, p)
 			})
 		}})
@@ -510,10 +502,12 @@ func AboutSection(c *ui.Context, p AboutSectionProps) {
 }
 
 // settingsCard 是 iOS 设置页式分组卡片：一行行信息，底部用细分隔线切分。
-// 宽度 Fill 跟随 ContentColumn（不再固定 620），宽窗口下有上限、窄屏占满。
+// 宽度跟随 ContentColumn（不再固定 620），宽窗口下有上限、窄屏占满；
+// 高度随内容自然伸展——绝不能 Fill() 到满高，否则多张卡片会争抢父容器高度、
+// 被拉起成几百像素高，行间距随之崩坏。
 func settingsCard(c *ui.Context, rows func()) {
 	t := c.Theme()
-	ui.Column(c).Fill().Background(t.Surface).Radius(10).Border(1, t.Border).
+	ui.Column(c).FillWidth().Background(t.Surface).Radius(10).Border(1, t.Border).
 		Label("settings-card").Children(rows)
 }
 

@@ -27,7 +27,7 @@ type settingsPickerItem struct {
 // settingsNavPickerPage 渲染对话选择页。
 // value 是打开页面时记录的设置键，选中结果写回该键。
 func settingsNavPickerPage(c *ui.Context, p SettingGroupProps, value string) *SettingsNavState {
-	root := ui.Column(c).Fill().Label("nav-picker-page")
+	root := ui.Column(c).FillWidth().Label("nav-picker-page")
 	st := settingsNavLocal(root, "nav-picker", p)
 	query := ui.Local(root, "nav-picker-query", func() settingsPickerQuery { return settingsPickerQuery{} })
 	if st == nil || query == nil {

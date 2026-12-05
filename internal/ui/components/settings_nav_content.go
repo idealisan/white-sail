@@ -1,9 +1,10 @@
-// 设置内容列的渲染入口：处理「分组主页 → 叶子子页 → 再一层选择页」的栈式导航。
+// 设置内容列的渲染入口：处理「分组主页 / 叶子子页 → 再一层选择页」的栈式导航。
 //
 // 导航状态由上层（App 的 SettingsNavState）持有，本文件只消费与回写：
-//   - 分组主页：直接渲染分组组件。
-//   - 叶子子页：渲染叶子组件；叶子里的入口行会把更深一层的页面压进 nav。
-//     若 nav 里已经有更深页面，则渲染最上层那一页（它自带「‹ 返回」标题）。
+//   - 分组主页：渲染分组组件；若栈里已有更深的选择页，则改为渲染栈顶页。
+//   - 叶子子页：渲染叶子组件；同样在有更深页面时改为渲染栈顶页。
+//   - 栈顶页（单选 / 多选 / 输入 / 说明 / 录制）自带「‹ 返回 + 标题」头，
+//     此时外层不再额外画头，保证任何时刻只有一组返回按钮。
 package components
 
 import (
@@ -14,10 +15,6 @@ import (
 
 // settingsContentBody 渲染当前设置内容并处理导航栈。
 func settingsContentBody(c *ui.Context, p SettingsContentProps) {
-	if p.SubPage == "" {
-		renderSettingsSection(c, p)
-		return
-	}
 	subNav := p.Nav
 	base := settingGroupProps(p)
 	onChoice := base.OnPrivacyLevel
@@ -27,30 +24,47 @@ func settingsContentBody(c *ui.Context, p SettingsContentProps) {
 			onChoice(key, level)
 		}
 	}
-	if renderSubPageWithNav(c, p.SubPage, &subNav, base) {
-		p.OnNavChanged(subNav)
-	}
-}
-
-// renderSubPageWithNav 渲染叶子子页或（若已压栈）更上层的选择页。
-// 返回导航状态是否可能发生变化（需要写回上层）。
-func renderSubPageWithNav(c *ui.Context, subID string, nav *SettingsNavState, base SettingGroupProps) bool {
-	if nav.Depth > 0 {
-		frame := nav.navTop()
-		if state := settingsNavPageView(c, settingGroupPropsWithNav(base, nav), frame); state != nil {
-			*nav = *state
+	// 回写导航栈；测试或旧调用方可能没注入回调，nil 时安全跳过。
+	commit := func(s SettingsNavState) {
+		if p.OnNavChanged != nil {
+			p.OnNavChanged(s)
 		}
-		return true
 	}
-	SettingsSubPage(c, subID, settingGroupPropsWithNav(base, nav))
-	return true
+
+	// 栈里有更深页面时：无论当前在分组主页还是叶子子页，都渲染栈顶页，
+	// 头部由帧页自己的 settingsNavPageFrame 负责。
+	if subNav.Depth > 0 {
+		if state := settingsNavPageView(c, settingGroupPropsWithNav(base, &subNav), subNav.navTop()); state != nil {
+			subNav = *state
+		}
+		commit(subNav)
+		return
+	}
+
+	if p.SubPage == "" {
+		// 分组主页：绑定导航，让入口行（如隐私可见范围规则）能压栈，
+		// 并在帧末把压栈结果回写上层，否则点击后页面停住不跳转。
+		renderSettingsSection(c, p, &subNav)
+		commit(subNav)
+		return
+	}
+
+	// 停留在叶子页本身（栈为空）：这里画唯一一组「返回 + 标题」头。
+	t := c.Theme()
+	ui.Row(c).AlignItems(ui.Center).Gap(8).Label("subpage-header").Children(func() {
+		subPageBackButton(c, p.CloseSubPage)
+		ui.Text(c, subPageTitle(p.SubPage)).FontSize(20).FontWeight(600).TextColor(t.Text)
+	})
+	SettingsSubPage(c, p.SubPage, settingGroupPropsWithNav(base, &subNav))
+	commit(subNav)
 }
 
-// renderSettingsSection 按当前分节渲染分组主页。
-func renderSettingsSection(c *ui.Context, p SettingsContentProps) {
+// renderSettingsSection 按当前分节渲染分组主页；nav 是本次渲染要绑定给分组组件的
+// 导航状态，入口行的压栈会写进它，由调用方在帧末回写。
+func renderSettingsSection(c *ui.Context, p SettingsContentProps, nav *SettingsNavState) {
 	t := c.Theme()
 	ui.Text(c, SettingsTitle(p.Section)).FontSize(24).FontWeight(600).TextColor(t.Text)
-	props := settingGroupProps(p)
+	props := settingGroupPropsWithNav(settingGroupPropsFrom(p, nav), nav)
 	switch p.Section {
 	case view.SettingsAppearance:
 		AppearanceSection(c, AppearanceSectionProps{
