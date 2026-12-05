@@ -123,12 +123,12 @@ func notifyIntItem(c *ui.Context, p SettingGroupProps, key, title, subtitle, nam
 	})
 }
 
-// notifyEntry 渲染子页面入口行：右侧箭头，点击记录一次访问（key 写 opened）。
-func notifyEntry(c *ui.Context, p SettingGroupProps, key, name, title, subtitle, trailing string) {
+// notifyEntry 渲染子页面入口行：右侧箭头，点击打开对应子页面。
+func notifyEntry(c *ui.Context, p SettingGroupProps, subID, name, title, subtitle, trailing string) {
 	SettingItem(c, SettingItemProps{
 		Title: title, Subtitle: subtitle, Label: "notify-entry-" + name,
 		Trailing: trailing + " ›",
-		OnClick:  func() { p.Set(key, "opened") },
+		OnClick:  func() { p.OpenSubPage(subID) },
 	})
 }
 
@@ -141,8 +141,6 @@ func NotificationsGroupSection(c *ui.Context, p SettingGroupProps) {
 	notifyEventsCallsCard(c, p)
 	notifyBadgeCard(c, p)
 	notifySystemCard(c, p)
-	notifyReactionsCard(c, p)
-	notifyTypeDetailCard(c, p)
 }
 
 // notifyMultiAccountCard 多账号：显示来自所有账号的通知。
@@ -181,20 +179,20 @@ func notifyContentCard(c *ui.Context, p SettingGroupProps) {
 	})
 }
 
-// notifyByTypeCard 按对话类型：私聊、群组、频道、反应的通知总开关。
+// notifyByTypeCard 按对话类型：私聊、群组、频道、反应各自打开对应的通知子页面。
 func notifyByTypeCard(c *ui.Context, p SettingGroupProps) {
 	settingsCard(c, func() {
-		notifyBoolItem(c, p, keyNotifyPrivate,
-			"私聊通知", "来自私聊的新消息", "private", true)
+		notifyEntry(c, p, subNotifyTypePrivate,
+			"private", "私聊通知", "来自私聊的新消息", "设置")
 		settingsCardDivider(c, 150)
-		notifyBoolItem(c, p, keyNotifyGroups,
-			"群组通知", "来自群组的新消息", "groups", true)
+		notifyEntry(c, p, subNotifyTypeGroups,
+			"groups", "群组通知", "来自群组的新消息", "设置")
 		settingsCardDivider(c, 150)
-		notifyBoolItem(c, p, keyNotifyChannels,
-			"频道通知", "来自频道的新消息", "channels", true)
+		notifyEntry(c, p, subNotifyTypeChannels,
+			"channels", "频道通知", "来自频道的新消息", "设置")
 		settingsCardDivider(c, 150)
-		notifyBoolItem(c, p, keyNotifyReactions,
-			"反应通知", "消息反应相关提醒", "reactions", true)
+		notifyEntry(c, p, subNotifyReactions,
+			"reactions", "反应通知", "消息反应相关提醒", "设置")
 	})
 }
 
@@ -254,60 +252,11 @@ func notifySystemCard(c *ui.Context, p SettingGroupProps) {
 	})
 }
 
-// notifyReactionsCard 反应通知子页：消息反应/投票可见范围、显示发送者。
-func notifyReactionsCard(c *ui.Context, p SettingGroupProps) {
-	settingsCard(c, func() {
-		notifyEnumItem(c, p, keyNotifyReactMessages,
-			"消息反应", "谁的反应会通知我", "react-messages", "contacts", notifyVisibilityOptions())
-		settingsCardDivider(c, 150)
-		notifyEnumItem(c, p, keyNotifyReactPolls,
-			"投票表决", "谁的投票会通知我", "react-polls", "contacts", notifyVisibilityOptions())
-		settingsCardDivider(c, 150)
-		notifyBoolItem(c, p, keyNotifyReactSender,
-			"显示发送者", "在反应通知中显示发送者", "react-sender", true)
-	})
-}
-
-// notifyVisibilityOptions 反应通知的可见范围选项。
+// notifyVisibilityOptions 反应通知的可见范围选项，供反应子页面复用。
 func notifyVisibilityOptions() []notifyOption {
 	return []notifyOption{
 		{value: "all", label: "所有人"},
 		{value: "contacts", label: "联系人"},
 		{value: "none", label: "无人"},
-	}
-}
-
-// notifyTypeDetailCard 按类型通知子页：私聊/群组/频道各自的启用、声音、提示音、
-// 每个对话音量与例外管理（三个入口结构相同，共用一组 key 前缀）。
-func notifyTypeDetailCard(c *ui.Context, p SettingGroupProps) {
-	types := []struct {
-		name  string
-		title string
-	}{
-		{name: "private", title: "私聊"},
-		{name: "groups", title: "群组"},
-		{name: "channels", title: "频道"},
-	}
-	for _, typ := range types {
-		settingsCard(c, func() {
-			notifyBoolItem(c, p, "notify_"+typ.name+"_enable",
-				typ.title+"启用通知", "接收此类对话的通知", typ.name+"-enable", true)
-			settingsCardDivider(c, 150)
-			notifyBoolItem(c, p, "notify_"+typ.name+"_sound",
-				"声音", "此类通知播放提示音", typ.name+"-sound", true)
-			settingsCardDivider(c, 150)
-			notifyEnumItem(c, p, "notify_"+typ.name+"_tone",
-				"提示音", "选择通知铃声", typ.name+"-tone", "default", []notifyOption{
-					{value: "default", label: "默认"},
-					{value: "chime", label: "清脆"},
-					{value: "bell", label: "铃声"},
-				})
-			settingsCardDivider(c, 150)
-			notifyBoolItem(c, p, "notify_"+typ.name+"_per_chat_volume",
-				"每个对话音量", "单独设置每个对话的音量", typ.name+"-per-chat-volume", false)
-			settingsCardDivider(c, 150)
-			notifyEntry(c, p, "notify_"+typ.name+"_exceptions", typ.name+"-exceptions",
-				"例外", "为特定对话设置例外", "添加或清除")
-		})
 	}
 }
