@@ -154,11 +154,19 @@ func TestSettingsContentSectionCallbacks(t *testing.T) {
 		})
 	}, 700, 500)
 	tester.Frame()
+	// 退出登录需二次确认：先点行打开确认框，再点确认按钮。
 	if err := tester.Click("退出登录"); err != nil {
 		t.Fatalf("点击退出登录失败: %v", err)
 	}
+	tester.Frame()
+	if loggedOut {
+		t.Fatal("打开确认框时不应立即触发 OnLogout")
+	}
+	if err := tester.Click("logout-confirm-button"); err != nil {
+		t.Fatalf("点击退出确认按钮失败: %v", err)
+	}
 	if !loggedOut {
-		t.Fatal("退出登录未触发 OnLogout")
+		t.Fatal("确认后应触发 OnLogout")
 	}
 
 	tester = newTester(func(c *ui.Context) {

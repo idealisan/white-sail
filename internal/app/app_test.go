@@ -725,6 +725,32 @@ func TestProxySavePersistsAndMasks(t *testing.T) {
 	}
 }
 
+// 审计报告 D1：编辑已有代理时密码留空，应沿用原密码，不被清空。
+func TestProxyEditKeepsPasswordWhenBlank(t *testing.T) {
+	st := newFakeStore()
+	st.settings = domain.Settings{
+		APIID: 1, APIHash: "0123456789abcdef",
+		ProxyList: []domain.ProxyEntry{
+			{ID: "p1", Type: "http", Addr: "127.0.0.1", Port: "7890", User: "alice", Pass: "s3cr3t", Selected: true},
+		},
+	}
+	a := newTestApp(t, st, &fakeClient{})
+
+	// 只改端口，密码传空（编辑层留空表示不修改）。
+	a.OnSaveProxy("p1", "http", "127.0.0.1", "7891", "alice", "")
+	got, _ := st.Settings()
+	if len(got.ProxyList) != 1 {
+		t.Fatalf("代理数量异常: %+v", got.ProxyList)
+	}
+	entry := got.ProxyList[0]
+	if entry.Port != "7891" {
+		t.Fatalf("端口未更新: %+v", entry)
+	}
+	if entry.Pass != "s3cr3t" {
+		t.Fatalf("密码被清空，应保留原值: %q", entry.Pass)
+	}
+}
+
 // 015 AC-52：OnTestProxy 先把状态置为 testing，经代理测到目标后回填 ok/fail；
 // 密码只用于拨号，不进入 State 结果字段；非法输入直接回填 fail。
 func TestOnTestProxyFlow(t *testing.T) {

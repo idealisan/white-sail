@@ -185,6 +185,11 @@ func (a *App) OnSaveProxy(id, proxyType, addr, port, user, pass string) {
 			if settings.ProxyList[i].ID != id {
 				continue
 			}
+			// 编辑已有代理时密码框留空表示"不修改"，沿用原密码；
+			// 否则保存空密码会静默清空原代理认证（审计报告 D1）。
+			if entry.Pass == "" {
+				entry.Pass = settings.ProxyList[i].Pass
+			}
 			entry.ID = id
 			entry.Selected = settings.ProxyList[i].Selected
 			settings.ProxyList[i] = entry

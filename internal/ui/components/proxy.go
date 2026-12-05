@@ -312,7 +312,12 @@ func ProxyEditForm(c *ui.Context, p ProxyEditFormProps) {
 	})
 	ui.Column(c).Gap(4).Children(func() {
 		ui.Text(c, "密码").FontSize(12).TextColor(t.TextMuted)
-		ui.TextInput(c, p.Draft.Pass).Placeholder("可选").Password().Padding(8, 10).Label("代理密码")
+		// 编辑已有代理时，密码框留空表示沿用原密码，不会被清空（审计报告 D1）。
+		placeholder := "可选"
+		if !p.Edit.IsNew {
+			placeholder = "留空表示不修改"
+		}
+		ui.TextInput(c, p.Draft.Pass).Placeholder(placeholder).Password().Padding(8, 10).Label("代理密码")
 	})
 
 	invalid := addrErr != "" || portErr != ""

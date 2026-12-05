@@ -183,12 +183,15 @@ type DetailSettingProps struct {
 	Placeholder     string             // 编辑框占位提示
 	SaveTitle       string             // 编辑层标题（默认「编辑<标题>」）
 	OnSave          func(value string) // 保存回调（可选；先只走 UI，不接真实数据）
+	// Validate 可选：返回非空字符串表示校验失败，弹层不关闭并显示该错误（审计报告 C2）。
+	Validate func(value string) string
 }
 
 // credentialEditorState 是 DetailSetting 跨帧持有的局部状态（用 ui.Local 绑定到行元素）。
 type credentialEditorState struct {
 	Open  bool
 	Value string
+	Error string
 }
 
 // DetailSetting 渲染 iOS/iPadOS 风格的「› 箭头行」：整行可点，点击后弹出 Modal
@@ -249,11 +252,23 @@ func DetailSetting(c *ui.Context, p DetailSettingProps) {
 		ui.Column(c).Width(320).Gap(14).Children(func() {
 			ui.Text(c, title).FontSize(18).FontWeight(600).TextColor(t.Text)
 			ui.TextInput(c, &st.Value).Placeholder(p.Placeholder).Label("editor-" + p.Title)
+			if st.Error != "" {
+				ui.Text(c, st.Error).FontSize(12).TextColor(t.Danger).Label("editor-error-" + p.Title)
+			}
 			ui.Row(c).Justify(ui.End).Gap(10).Children(func() {
 				if ui.Button(c, "取消").Label("editor-cancel-" + p.Title).Clicked() {
 					st.Open = false
+					st.Error = ""
 				}
 				if ui.Button(c, "保存").Label("editor-save-" + p.Title).Clicked() {
+					// 校验通过才关闭并保存；失败留在弹层内显示错误，避免静默失败。
+					if p.Validate != nil {
+						if msg := p.Validate(st.Value); msg != "" {
+							st.Error = msg
+							return
+						}
+					}
+					st.Error = ""
 					st.Open = false
 					if p.OnSave != nil {
 						p.OnSave(st.Value)

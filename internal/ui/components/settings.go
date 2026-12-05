@@ -6,6 +6,7 @@
 package components
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -330,9 +331,26 @@ func AccountSection(c *ui.Context, p AccountSectionProps) {
 	logout.Children(func() {
 		ui.Text(c, "退出登录").FontSize(15).TextColor(t.Danger)
 	})
+	// 退出登录需二次确认：误触会清除本机登录态且不可撤销（审计报告 A3）。
+	confirmOpen := ui.Local(logout, "logout-confirm", func() bool { return false })
 	if logout.Clicked() && p.OnLogout != nil {
-		p.OnLogout()
+		*confirmOpen = true
 	}
+	ui.Modal(c, confirmOpen, func() {
+		ui.Column(c).Width(360).Gap(14).Children(func() {
+			ui.Text(c, "退出登录").FontSize(18).FontWeight(600).TextColor(t.Text)
+			ui.Text(c, "退出后本机的登录状态将被清除，重新使用需要再次登录。").FontSize(13).TextColor(t.TextMuted)
+			ui.Row(c).Justify(ui.End).Gap(10).Children(func() {
+				if ui.Button(c, "取消").Label("logout-cancel").Clicked() {
+					*confirmOpen = false
+				}
+				if ui.Button(c, "退出登录").Label("logout-confirm-button").Clicked() {
+					*confirmOpen = false
+					p.OnLogout()
+				}
+			})
+		})
+	})
 }
 
 // eyeOpenSVG / eyeClosedSVG 是 iOS 风格的眼睛图标（Feather 线框，等比 currentColor）。
@@ -439,9 +457,16 @@ func CredentialsSection(c *ui.Context, p CredentialsSectionProps) {
 		DetailSetting(c, DetailSettingProps{
 			Title: "api_id", Subtitle: "Telegram 应用标识",
 			Value: p.APIID, ValueLabel: "value-api_id", Placeholder: "输入 api_id",
+			Validate: func(v string) string {
+				n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+				if err != nil || n <= 0 {
+					return "api_id 必须是正整数"
+				}
+				return ""
+			},
 			OnSave: func(v string) {
 				if p.OnSave != nil {
-					p.OnSave("api_id", v)
+					p.OnSave("api_id", strings.TrimSpace(v))
 				} else if p.OnEdit != nil {
 					p.OnEdit("api_id")
 				}
@@ -452,9 +477,15 @@ func CredentialsSection(c *ui.Context, p CredentialsSectionProps) {
 			Title: "api_hash", Subtitle: "Telegram 应用密钥",
 			Value: p.APIHash, ValueLabel: "value-api_hash", ValueMaxRunes: 20,
 			Placeholder: "输入 api_hash",
+			Validate: func(v string) string {
+				if strings.TrimSpace(v) == "" {
+					return "api_hash 不能为空"
+				}
+				return ""
+			},
 			OnSave: func(v string) {
 				if p.OnSave != nil {
-					p.OnSave("api_hash", v)
+					p.OnSave("api_hash", strings.TrimSpace(v))
 				} else if p.OnEdit != nil {
 					p.OnEdit("api_hash")
 				}
