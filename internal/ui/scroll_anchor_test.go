@@ -160,8 +160,9 @@ func TestTrimHistoryKeepsWindow(t *testing.T) {
 	oldest := domApp.State().Messages[0].ID
 
 	// 视口放在窗口中部（8 行可见），只保留它上下各若干行。
+	// keepBelow=false：常规回收（下方也按窗口裁剪）。
 	first, last := full/2, full/2+8
-	domApp.TrimHistory(scrollChat, first, last)
+	domApp.TrimHistory(scrollChat, first, last, false)
 	waitForMock(t, func() bool {
 		return len(domApp.State().Messages) < full
 	})

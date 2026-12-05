@@ -494,7 +494,9 @@ func (a *App) maybeTrimHistory() {
 		return
 	}
 	// 纯内存裁剪，同步完成即可：避免异步刷新与下一帧判断错位、反复触发。
-	a.handler.TrimHistory(chatID, first, last)
+	// 下方还有更多、正在往最新方向翻时，只回收上方旧历史，保留下方全部，
+	// 否则刚加载的更晚消息会被立刻删掉，一路往下永远到不了最新。
+	a.handler.TrimHistory(chatID, first, last, a.state.HasMoreNewer)
 }
 
 // readPositionOf 返回会话的服务端已读消息 ID；0 表示无记录。

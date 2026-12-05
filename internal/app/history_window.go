@@ -21,10 +21,12 @@ const (
 // last+historyTrimBelow] 这一段，其余从内存里的 history 删除。被删的消息仍在
 // 缓存库里，往上 / 往下滚到边界时由 OnLoadEarlier / OnLoadNewer 重新取回。
 // first/last 是消息行号，列表与 history 同为时间升序（最早在前）。
+// keepBelow 为真时保留下方全部消息（正在往最新方向翻，下方刚加载的消息不能
+// 被立刻回收，否则一路往下永远到不了最新）。
 //
 // 回收后主动把新窗口推给界面：否则界面仍按旧列表渲染，下次回收又会用同一
-// 视口重复计算。界面侧用 trimming 保证每轮只请求一次。
-func (a *App) TrimHistory(chatID int64, first, last int) {
+// 视口重复计算。界面侧每帧只请求一次。
+func (a *App) TrimHistory(chatID int64, first, last int, keepBelow bool) {
 	a.mu.Lock()
 	msgs := a.history[chatID]
 	if len(msgs) <= historyMinWindow {
@@ -35,7 +37,7 @@ func (a *App) TrimHistory(chatID int64, first, last int) {
 	if first >= 0 {
 		lo = max(0, first-historyTrimAbove)
 	}
-	if last >= 0 {
+	if last >= 0 && !keepBelow {
 		hi = min(len(msgs), last+historyTrimBelow)
 	}
 	if lo == 0 && hi == len(msgs) {
@@ -56,5 +58,5 @@ func (a *App) TrimHistory(chatID int64, first, last int) {
 	a.mu.Unlock()
 	a.refreshMessages(chatID)
 	slog.Info("app message window trimmed", "action", "app.trim_history", "chat_id", chatID,
-		"kept", len(kept), "dropped", dropped)
+		"kept", len(kept), "dropped", dropped, "keep_below", keepBelow)
 }

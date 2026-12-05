@@ -338,7 +338,9 @@ type EventHandler interface {
 	OnLoadNewer(chatID int64)
 	// TrimHistory 上报当前视口的行范围，供 app 释放视口之外较远的消息
 	// （2026-12-05：列表只保留视口上下各若干行，滚回去时再按需加载）。
-	TrimHistory(chatID int64, first, last int)
+	// keepBelow 为真时只回收上方旧历史、保留下方全部：正在往最新方向翻时，
+	// 下方刚加载的更晚消息不能被立刻回收，否则一路往下永远到不了最新。
+	TrimHistory(chatID int64, first, last int, keepBelow bool)
 	OnSearch(query string)
 	OnFilter(filter ChatFilter)
 	OnThemeChanged(theme ThemeMode)
@@ -383,7 +385,7 @@ type Callbacks struct {
 	OnDiscardSendFn          func(chatID int64, messageID int64)
 	OnLoadEarlierFn          func(chatID int64)
 	OnLoadNewerFn            func(chatID int64)
-	OnTrimHistoryFn          func(chatID int64, first, last int)
+	OnTrimHistoryFn          func(chatID int64, first, last int, keepBelow bool)
 	OnSearchFn               func(query string)
 	OnFilterFn               func(filter ChatFilter)
 	OnThemeChangedFn         func(theme ThemeMode)
@@ -492,10 +494,10 @@ func (c Callbacks) OnLoadNewer(chatID int64) {
 }
 
 // TrimHistory 通知上层按视口回收消息：只保留视口上下各若干行，
-// 其余从内存释放，滚回去时再按需加载。
-func (c Callbacks) TrimHistory(chatID int64, first, last int) {
+// 其余从内存释放，滚回去时再按需加载。keepBelow 为真时只回收上方旧历史。
+func (c Callbacks) TrimHistory(chatID int64, first, last int, keepBelow bool) {
 	if c.OnTrimHistoryFn != nil {
-		c.OnTrimHistoryFn(chatID, first, last)
+		c.OnTrimHistoryFn(chatID, first, last, keepBelow)
 	}
 }
 

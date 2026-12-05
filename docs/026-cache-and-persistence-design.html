@@ -528,10 +528,21 @@ type FileEntry struct {
   <tbody>
     <tr><td>加载消息时 UI 绝不自动滚动（AC）</td><td>消息列表本就用消息 ID（<code>Key</code>）按 item 锚定：新消息插到视口外时，用户当前看到的那条会被 mygo 保持在原屏幕位置。删掉原先「加载更早后主动 <code>ScrollTo(0, ui.Start)</code> 滚到新内容处」的一段；<code>messages()</code> 里到顶 / 到底只触发 <code>OnLoadEarlier</code> / <code>OnLoadNewer</code>，不调用任何 <code>ScrollTo</code> / <code>ScrollToEnd</code></td></tr>
     <tr><td>视口外较远的消息从内存释放（AC）</td><td>界面侧 <code>maybeTrimHistory</code> 把当前视口行号上报，app 侧 <code>TrimHistory</code> 只保留 <code>[first-30, last+20]</code> 一段（视口上方 30 行、下方 20 行），窗口不足 40 行不回收。被删的消息仍在缓存库，滚回边界时由 <code>OnLoadEarlier</code> / <code>OnLoadNewer</code> 取回；回收后置 <code>hasMore</code> / <code>hasMoreNewer</code> 并刷新界面</td></tr>
-    <tr><td>view 层接口</td><td><code>EventHandler.TrimHistory(chatID, first, last)</code> 与 <code>Callbacks.OnTrimHistoryFn</code>，与既有加载接口并列</td></tr>
+    <tr><td>view 层接口</td><td><code>EventHandler.TrimHistory(chatID, first, last, keepBelow)</code> 与 <code>Callbacks.OnTrimHistoryFn</code>，与既有加载接口并列</td></tr>
   </tbody>
 </table>
 <p class="mono-small">约定：<code>history</code> 与 <code>State.Messages</code> 同为时间升序，视口行号即 <code>history</code> 下标；裁剪为纯内存操作，同步执行，避免异步刷新与下一帧判断错位。回归测试：<code>internal/ui/scroll_anchor_test.go</code>（加载更早后锚点消息位置不变、视口外消息被释放）。</p>
+
+<h3 style="margin-top:18px">12.5 往下翻页不连续与「跳月」修复（2026-12-05）</h3>
+<p>用户实测又发现两点：往下滚动加载更新消息加载不出来；某频道滚动时消息从 9 月直接跳到 12 月，中间的 10 / 11 月不出现。两处根因都在分页取「相邻一页」的语义，参照本机 <code>tdesktop-personal</code> 的 <code>HistoryWidget</code>（<code>messages.getHistory</code> 的 <code>offset_id</code> / <code>add_offset</code> 用法）修正。</p>
+<table>
+  <thead><tr><th style="width:22%">问题</th><th>根因与修正</th></tr></thead>
+  <tbody>
+    <tr><td>往下加载不出来</td><td>日志显示 <code>load_newer count=20</code> 后紧跟 <code>trim_history dropped=20</code>：刚加载的更晚消息被窗口回收立刻删掉。修正：<code>TrimHistory</code> 增加 <code>keepBelow</code>，当 <code>HasMoreNewer</code>（正往最新方向翻）时只回收上方旧历史、保留下方全部，避免一路往下永远到不了最新</td></tr>
+    <tr><td>9 月直接跳 12 月</td><td>① <code>HistoryAfter</code> 原用 <code>MinID</code>，会一下跳到「比它大的最新一批」而不是紧邻的下一页，跳过中间几个月；② 往上翻原用 <code>OffsetDate</code> 按日期翻页，在日期边界跳段；③ 稀疏缓存（拖滚动条跳过的段）被当成连续，缓存页直接拼进窗口。修正：一律按 tdesktop 语义用 <code>offset_id + add_offset</code> 取紧邻一页（往上 <code>offset_id=minMsgId, add_offset=0</code>；往下 <code>offset_id=maxMsgId+1, add_offset=-limit</code>），普通翻页不设 <code>offset_date</code>/<code>min_id</code>；往下翻以服务端连续页为准，缓存只在离线时兜底</td></tr>
+  </tbody>
+</table>
+<p class="mono-small">回归测试：<code>internal/app/history_continuity_test.go</code>（往下翻取回紧邻连续页、<code>keepBelow</code> 保留下方）、<code>internal/app/app_test.go</code> 分页参数断言（往上翻锚定最老消息 ID 而非日期）。</p>
 
 <!-- ================================================================== -->
 <h2 id="s13">13. 验收标准</h2>

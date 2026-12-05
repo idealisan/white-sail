@@ -124,34 +124,40 @@ func chatPhotoID(photo tg.ChatPhotoClass) int64 {
 
 // History 取最新 limit 条历史消息，按时间升序（旧 → 新）返回（AC-04）。
 func (c *client) History(ctx context.Context, chatID int64, limit int) ([]*tg.Message, error) {
-	return c.history(ctx, chatID, 0, 0, 0, 0, limit)
+	return c.history(ctx, chatID, 0, 0, limit)
 }
 
-// HistoryBefore 取指定时间之前的 limit 条历史消息（AC-04）。
-func (c *client) HistoryBefore(ctx context.Context, chatID int64, before int64, limit int) ([]*tg.Message, error) {
-	return c.history(ctx, chatID, before, 0, 0, 0, limit)
+// HistoryBefore 取 minID（当前窗口最老一条）之前（更早）的紧邻一页，按时间
+// 升序返回。参照 tdesktop：messages.getHistory 用 offset_id = minMsgId、
+// add_offset = 0；offset_id 排他（返回 ID 更小的），因此正好取紧邻的更早一页，
+// 不重复、不跳段。普通翻页不用 offset_date，否则会在日期边界跳过中间消息。
+func (c *client) HistoryBefore(ctx context.Context, chatID int64, minID int64, limit int) ([]*tg.Message, error) {
+	return c.history(ctx, chatID, minID, 0, limit)
 }
 
-// HistoryAfter 取指定消息之后（更新）的 limit 条消息（AC-04）。
-func (c *client) HistoryAfter(ctx context.Context, chatID int64, afterID int64, limit int) ([]*tg.Message, error) {
-	return c.history(ctx, chatID, 0, afterID, 0, 0, limit)
+// HistoryAfter 取 maxID（当前窗口最新一条）之后（更新）的紧邻一页，按时间
+// 升序返回。参照 tdesktop：offset_id = maxMsgId+1、add_offset = -limit，取紧贴
+// 该条之后的更晚一页；若用 MinID 会一下跳到最新一批、跳过中间几个月。
+func (c *client) HistoryAfter(ctx context.Context, chatID int64, maxID int64, limit int) ([]*tg.Message, error) {
+	return c.history(ctx, chatID, maxID+1, -limit, limit)
 }
 
 // HistoryFrom 从 offsetID 这条消息（含）开始往更早方向取 limit 条，按时间升序返回。
 func (c *client) HistoryFrom(ctx context.Context, chatID int64, offsetID int64, limit int) ([]*tg.Message, error) {
-	return c.history(ctx, chatID, 0, 0, offsetID, 0, limit)
+	return c.history(ctx, chatID, offsetID+1, 0, limit)
 }
 
 // HistoryAround 以 offsetId 消息为中心，向上/下各取约 limit/2 条（参照 Telegram
 // Desktop：offsetId=第一条未读、add_offset=-limit/2），按时间升序返回。
 // 这样第一条未读大致位于窗口中部，上方是已读历史、下方是未读。
 func (c *client) HistoryAround(ctx context.Context, chatID int64, offsetID int64, limit int) ([]*tg.Message, error) {
-	return c.history(ctx, chatID, 0, 0, offsetID, -(limit / 2), limit)
+	return c.history(ctx, chatID, offsetID+1, -(limit / 2), limit)
 }
 
-func (c *client) history(ctx context.Context, chatID int64, before int64, afterID int64, offsetID int64, addOffset int, limit int) ([]*tg.Message, error) {
+func (c *client) history(ctx context.Context, chatID int64, offsetID int64, addOffset int, limit int) ([]*tg.Message, error) {
 	started := time.Now()
-	slog.Info("telegram history fetch", "chat_id", chatID, "before", before, "after_id", afterID, "limit", limit)
+	slog.Info("telegram history fetch", "chat_id", chatID, "offset_id", offsetID,
+		"add_offset", addOffset, "limit", limit)
 	p, err := c.peer(chatID)
 	if err != nil {
 		slog.Error("telegram history peer lookup failed", "chat_id", chatID, "err", err)
@@ -164,15 +170,11 @@ func (c *client) history(ctx context.Context, chatID int64, before int64, afterI
 		limit = 100
 	}
 	request := &tg.MessagesGetHistoryRequest{Peer: p, Limit: limit}
-	if before > 0 {
-		request.OffsetDate = int(before)
-	}
-	if afterID > 0 {
-		request.MinID = int(afterID)
-	}
 	if offsetID > 0 {
-		// OffsetID 表示「从该消息 ID 开始」（含），往更早方向取，offset 取 +1 保证包含该条本身。
-		request.OffsetID = int(offsetID) + 1
+		// offset_id 排他：返回比它更早的消息。调用方按 tdesktop 的语义传最终
+		// 值（往上 minID、往下 maxID+1 配 add_offset=-limit），普通翻页不设
+		// offset_date / min_id / max_id，避免按日期或按最小 ID 跳段。
+		request.OffsetID = int(offsetID)
 		request.AddOffset = addOffset
 	}
 	res, err := c.raw.API().MessagesGetHistory(ctx, request)

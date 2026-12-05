@@ -852,11 +852,10 @@ func (a *App) OnLoadEarlier(chatID int64) {
 			a.finishLoadEarlier(chatID, current, older)
 			return
 		}
-		beforeDate := 0
-		if len(current) > 0 {
-			beforeDate = current[0].Date
-		}
-		remote, remoteErr := client.HistoryBefore(a.ctx, chatID, int64(beforeDate), pageSize)
+		// 按消息 ID 取紧邻的更早一页（参照 tdesktop：offset_id = minMsgId）。
+		// 早先用 current[0].Date 按日期翻页，会在日期边界跳过中间消息，
+		// 造成「9 月直接跳到 12 月」的不连续。
+		remote, remoteErr := client.HistoryBefore(a.ctx, chatID, int64(beforeID), pageSize)
 		if remoteErr != nil {
 			slog.Warn("fetch earlier from server failed", "action", "app.load_earlier",
 				"chat_id", chatID, "err", remoteErr)
@@ -867,7 +866,9 @@ func (a *App) OnLoadEarlier(chatID int64) {
 						"chat_id", chatID, "err", saveErr)
 				}
 			}
-			older = appendUnique(remote, older...)
+			// 服务端返回的是紧贴 beforeID 的连续一页：以它为准，不再把稀疏
+			// 缓存页混进来（否则两段中间没加载过的月份会被跳过、显示成跳跃）。
+			older = remote
 		}
 		a.finishLoadEarlier(chatID, current, older)
 	})
@@ -902,39 +903,35 @@ func (a *App) OnLoadNewer(chatID int64) {
 	if afterID == 0 {
 		return
 	}
-	var newer []*tg.Message
-	if a.cache != nil {
-		got, err := a.cache.LoadAfter(a.ctx, chatID, afterID, pageSize)
-		if err == nil {
-			newer = got
-		}
-	}
-	if len(newer) >= pageSize {
-		a.finishLoadNewer(chatID, current, newer)
-		return
-	}
 	a.runAsync("app.load_newer", func() {
+		// 参照 tdesktop：往下翻一律向服务端取紧贴 maxMsgId 的更晚一页，
+		// 保证与当前窗口连续；缓存只在服务端不可用（离线 / 失败）时兜底。
+		// 早先从稀疏缓存取一页直接拼接，会把中间没存过的月份跳过，造成
+		// 「9 月直接跳到 12 月」这类不连续。
+		var newer []*tg.Message
 		client, clientErr := a.ensureClient()
-		if clientErr != nil {
-			a.finishLoadNewer(chatID, current, newer)
-			return
-		}
-		if startErr := client.Start(a.ctx); startErr != nil {
-			a.finishLoadNewer(chatID, current, newer)
-			return
-		}
-		remote, remoteErr := client.HistoryAfter(a.ctx, chatID, int64(afterID), pageSize)
-		if remoteErr != nil {
-			slog.Warn("fetch newer from server failed", "action", "app.load_newer",
-				"chat_id", chatID, "err", remoteErr)
-		} else if len(remote) > 0 {
-			if a.cache != nil {
-				if saveErr := a.cache.SaveMessages(a.ctx, remote...); saveErr != nil {
-					slog.Warn("save fetched newer failed", "action", "app.load_newer",
-						"chat_id", chatID, "err", saveErr)
+		if clientErr == nil {
+			if startErr := client.Start(a.ctx); startErr == nil {
+				remote, remoteErr := client.HistoryAfter(a.ctx, chatID, int64(afterID), pageSize)
+				if remoteErr != nil {
+					slog.Warn("fetch newer from server failed", "action", "app.load_newer",
+						"chat_id", chatID, "err", remoteErr)
+				} else if len(remote) > 0 {
+					if a.cache != nil {
+						if saveErr := a.cache.SaveMessages(a.ctx, remote...); saveErr != nil {
+							slog.Warn("save fetched newer failed", "action", "app.load_newer",
+								"chat_id", chatID, "err", saveErr)
+						}
+					}
+					newer = remote
 				}
 			}
-			newer = appendUnique(newer, remote...)
+		}
+		if len(newer) == 0 && a.cache != nil {
+			// 服务端不可用：用本地缓存兜底，仍按 ID 取紧邻的一页。
+			if got, err := a.cache.LoadAfter(a.ctx, chatID, afterID, pageSize); err == nil {
+				newer = got
+			}
 		}
 		a.finishLoadNewer(chatID, current, newer)
 	})

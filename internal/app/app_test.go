@@ -966,9 +966,10 @@ func TestLoadEarlierFetchesFromServerWhenLocalCacheShort(t *testing.T) {
 		}
 	}
 	client := &fakeClient{
-		historyBefore: func(chatID int64, before int64, limit int) ([]*tg.Message, error) {
-			if chatID != 7 || before != 1000 || limit != pageSize {
-				t.Fatalf("分页参数错误: chat=%d before=%d limit=%d", chatID, before, limit)
+		historyBefore: func(chatID int64, minID int64, limit int) ([]*tg.Message, error) {
+			// 参照 tdesktop：往上翻按最老一条的消息 ID（offset_id），不再按日期。
+			if chatID != 7 || minID != 1 || limit != pageSize {
+				t.Fatalf("分页参数错误: chat=%d min_id=%d limit=%d", chatID, minID, limit)
 			}
 			return older, nil
 		},
