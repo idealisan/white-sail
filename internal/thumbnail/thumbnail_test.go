@@ -188,9 +188,29 @@ func TestLoaderSingleFlight(t *testing.T) {
 	})
 	spec, _ := FromMessage(photoMsg(&tg.PhotoSize{Type: "m", W: 320, H: 320, Size: 4}))
 
+	// 先让一个 goroutine 进入下载并把 inflight 登记好，再放开其余并发请求；
+	// 否则全部 goroutine 可能同时判定「无人下载」，各自发起一次请求。
+	started := make(chan struct{})
+	l2fetch := l.Fetch
+	l.Fetch = func(ctx context.Context, loc tg.InputFileLocationClass) ([]byte, error) {
+		select {
+		case <-started:
+		default:
+			close(started)
+		}
+		return l2fetch(ctx, loc)
+	}
 	var wg sync.WaitGroup
 	errs := make(chan error, 8)
-	for i := 0; i < 8; i++ {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if _, err := l.Load(context.Background(), spec); err != nil {
+			errs <- err
+		}
+	}()
+	<-started
+	for i := 0; i < 7; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

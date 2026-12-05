@@ -243,6 +243,9 @@ func mediaVideoNoteCard(c *ui.Context, p MediaProps) {
 			Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center).
 			Label("视频消息画面").Role(ui.RoleImage)
 		circle.Children(func() {
+			// 圆形消息的封面同样来自缓存的缩略图（docs/026 §6）：铺满圆形后用
+			// 同半径裁切；未命中时保留灰色底，中央播放钮照常显示。
+			mediaThumbnail(c, p, []float32{mediaNoteSize / 2})
 			mediaPlayButton(c)
 		})
 		ui.Row(c).Width(mediaNoteMetaWidth).AlignItems(ui.Center).Justify(ui.SpaceBetween).

@@ -506,6 +506,19 @@ type FileEntry struct {
 <code>internal/app/drafts_test.go</code>（草稿回填、失败落库、重试、恢复、丢弃）、
 <code>internal/ui/draft_handover_test.go</code>（切换会话草稿交接）、
 <code>internal/tui/model_test.go</code>（TUI 草稿上报）。</p>
+<h3 style="margin-top:18px">12.3 缩略图补齐：圆形视频消息与清理 / 淘汰后自动重下（2026-12-05）</h3>
+<table>
+  <thead><tr><th style="width:22%">缺口</th><th>处理</th></tr></thead>
+  <tbody>
+    <tr><td>圆形视频消息无封面</td><td><code>mediaVideoNoteCard</code> 的圆形画面内铺缓存的缩略图（<code>ui.Cover</code> 铺满 + 圆形裁切，<code>mediaNoteSize / 2</code>）；未命中时保留灰色底与中央播放钮，布局不变</td></tr>
+    <tr><td>渲染目录残影</td><td><code>thumbPath</code> 以缓存库为准：<code>file</code> 表没有就返回空路径，不再只看渲染目录里是否有文件；内容长度不一致时用临时文件 + 改名重建</td></tr>
+    <tr><td>清理缓存后不重下</td><td><code>OnClearCache</code> 调用 <code>thumbController.Reset</code> 清掉失败 / 无档位标记、删除渲染目录里的缩略图文件，并递增 <code>view.State.CacheEpoch</code> 让 UI 作废解码缓存；随后 <code>refreshMessages</code> 重新调度</td></tr>
+    <tr><td>淘汰后不重下</td><td><code>enforceCacheLimit</code> 实际淘汰后同样 <code>Reset</code> + 递增 <code>CacheEpoch</code>，并刷新当前会话触发重下</td></tr>
+  </tbody>
+</table>
+<p class="mono-small">回归测试：<code>internal/app/thumbs_test.go</code>（清理后重下、淘汰后重下、渲染文件与缓存不一致时重建）、
+<code>internal/ui/components/media_test.go</code>（圆形视频消息有 / 无缩略图）、
+<code>internal/ui/thumbnail_test.go</code>（<code>CacheEpoch</code> 作废解码缓存）。</p>
 <p class="mono-small">每阶段先出 <code>TMP/verify/</code> 合成截图，确认后再提交。</p>
 
 <!-- ================================================================== -->

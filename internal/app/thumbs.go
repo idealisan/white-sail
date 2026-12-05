@@ -166,6 +166,18 @@ func (c *thumbController) resetRetryable() {
 	}
 }
 
+// Reset 清空全部已记住的状态，让下一次调度重新检查缓存并下载
+// （缓存清理 / 淘汰后调用；docs/026 §7、§10）。下载中的请求不打断，
+// 它们完成后仍会正常落盘并刷新界面。
+func (c *thumbController) Reset() {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.states = map[string]thumbState{}
+	c.mu.Unlock()
+}
+
 // pendingKeys 返回当前排队中的缩略图键（测试用）。
 func (c *thumbController) pendingCount() int {
 	c.mu.Lock()

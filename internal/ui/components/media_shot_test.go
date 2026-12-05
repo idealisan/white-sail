@@ -11,6 +11,9 @@ package components
 // 未设置 WS_SHOT_OUT 时 skip。所有素材均为合成数据，不接触真实会话。
 
 import (
+	"bytes"
+	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -59,7 +62,7 @@ func writeMediaShots(t *testing.T, dir string, cases []mediaShotCase) {
 }
 
 // mediaShotMedia 返回某类媒体的合成元数据（L1 / L2 共用）。
-func mediaShotMedia(kind view.MessageKind) *view.MessageMedia {
+func mediaShotMedia(kind view.MessageKind, thumb string) *view.MessageMedia {
 	switch kind {
 	case view.KindPhoto:
 		return &view.MessageMedia{Width: 320, Height: 240, ThumbHint: "320×240"}
@@ -68,7 +71,7 @@ func mediaShotMedia(kind view.MessageKind) *view.MessageMedia {
 	case view.KindVideo:
 		return &view.MessageMedia{Width: 640, Height: 360, DurationSec: 95, ThumbHint: "640×360"}
 	case view.KindVideoNote:
-		return &view.MessageMedia{DurationSec: 15}
+		return &view.MessageMedia{DurationSec: 15, ThumbPath: thumb}
 	case view.KindVoice:
 		return &view.MessageMedia{FileName: "合成语音.ogg", DurationSec: 42, SizeBytes: 83412}
 	case view.KindAudio:
@@ -82,11 +85,11 @@ func mediaShotMedia(kind view.MessageKind) *view.MessageMedia {
 }
 
 // mediaShotCard 渲染单个媒体组件本体（L1），不套气泡。
-func mediaShotCard(c *ui.Context, kind view.MessageKind, outgoing bool, caption string) {
+func mediaShotCard(c *ui.Context, kind view.MessageKind, outgoing bool, caption, thumb string) {
 	p := MediaProps{
-		Kind: kind, Media: mediaShotMedia(kind), Caption: caption,
+		Kind: kind, Media: mediaShotMedia(kind, thumb), Caption: caption,
 		TimeLabel: "12:30", Outgoing: outgoing, Status: view.MessageRead,
-		CaptionColor: c.Theme().Text,
+		CaptionColor: c.Theme().Text, ThumbnailSource: mediaShotSource,
 	}
 	radius := mediaRadius(caption)
 	switch kind {
@@ -118,6 +121,7 @@ func TestMediaShots(t *testing.T) {
 	if out == "" {
 		t.Skip("WS_SHOT_OUT 未设置")
 	}
+	thumb := mediaShotThumb(t)
 
 	kinds := []struct {
 		kind view.MessageKind
@@ -149,7 +153,7 @@ func TestMediaShots(t *testing.T) {
 					name: "l1-card-" + k.name + "-" + directionName(outgoing) + "-" + themeName(dark),
 					view: func(c *ui.Context) {
 						ui.Column(c).Fill().Background(bg).AlignItems(ui.Start).Padding(20).Children(func() {
-							mediaShotCard(c, kind, outgoing, "")
+							mediaShotCard(c, kind, outgoing, "", thumb)
 						})
 					},
 					w: 560, h: 420, dark: dark,
@@ -189,7 +193,7 @@ func TestMediaShots(t *testing.T) {
 					name: "l2-bubble-" + bc.name + suffix + "-" + directionName(outgoing) + "-" + themeName(dark),
 					view: leafView(dark, func(c *ui.Context) {
 						ui.Column(c).Padding(20).AlignItems(ui.Start).Children(func() {
-							mediaShotBubble(c, bc.kind, bc.caption, outgoing)
+							mediaShotBubble(c, bc.kind, bc.caption, outgoing, thumb)
 						})
 					}),
 					w: 760, h: 620, dark: dark,
@@ -218,7 +222,7 @@ func TestMediaShots(t *testing.T) {
 				name: name,
 				view: leafView(dark, func(c *ui.Context) {
 					ui.Column(c).Padding(20).Children(func() {
-						MessageItem(c, MessageItemProps{Msg: msg})
+						MessageItem(c, MessageItemProps{Msg: msg, ThumbnailSource: mediaShotSource})
 					})
 				}),
 				w: 900, h: 700, dark: dark,
@@ -229,10 +233,11 @@ func TestMediaShots(t *testing.T) {
 }
 
 // mediaShotBubble 按 MessageItem 的同一分发规则渲染媒体气泡（L2）。
-func mediaShotBubble(c *ui.Context, kind view.MessageKind, caption string, outgoing bool) {
+func mediaShotBubble(c *ui.Context, kind view.MessageKind, caption string, outgoing bool, thumb string) {
 	p := MediaProps{
-		Kind: kind, Media: mediaShotMedia(kind), Caption: caption,
+		Kind: kind, Media: mediaShotMedia(kind, thumb), Caption: caption,
 		TimeLabel: "12:30", Outgoing: outgoing, Status: view.MessageRead,
+		ThumbnailSource: mediaShotSource,
 	}
 	switch {
 	case kind == view.KindSticker:
@@ -306,4 +311,48 @@ func TestWaveformHeights(t *testing.T) {
 	if _, ok := any(waveformHeights([]byte{}, 0)).([]float32); !ok {
 		t.Fatal("空输入应返回切片")
 	}
+}
+
+// mediaShotThumb 返回截图用的合成缩略图路径：每次运行重新生成一张纯色 PNG，
+// 让圆形视频消息等媒体在截图里显示封面而不是灰色占位（不读真实媒体）。
+func mediaShotThumb(t *testing.T) string {
+	t.Helper()
+	dir := os.Getenv("WS_SHOT_OUT")
+	if dir == "" {
+		return ""
+	}
+	path := filepath.Join(dir, "synthetic-thumb.png")
+	img := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	for y := 0; y < 64; y++ {
+		for x := 0; x < 64; x++ {
+			img.Set(x, y, color.RGBA{uint8(40 + x*3), uint8(120 + y*2), 180, 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// mediaShotSource 是截图用的缩略图加载器（与 ui.thumbnailSource 同职责）。
+func mediaShotSource(path string) ui.ImageSource {
+	if path == "" {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	src, err := ui.DecodeImage(data)
+	if err != nil {
+		return nil
+	}
+	return src
 }

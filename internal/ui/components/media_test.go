@@ -1,6 +1,10 @@
 package components
 
 import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
 	"testing"
 	"time"
 
@@ -578,4 +582,82 @@ func TestMediaGenericBubbleLayout(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestMediaVideoNoteShowsThumbnail 圆形视频消息的圆形画面应铺缓存里的缩略图
+// （docs/026 §6）：ThumbnailSource 返回图片时出现「媒体缩略图」；
+// 没有路径或加载失败时回退灰色底 + 中央播放钮，不影响布局。
+func TestMediaVideoNoteShowsThumbnail(t *testing.T) {
+	png := syntheticThumbPNG(t)
+	load := func(path string) ui.ImageSource {
+		if path == "" {
+			return nil
+		}
+		src, err := ui.DecodeImage(png)
+		if err != nil {
+			return nil
+		}
+		return src
+	}
+	msg := view.MessageRow{
+		ID: 21, ChatID: 1, Kind: view.KindVideoNote, TimeLabel: "13:12",
+		Outgoing: true, Status: view.MessageRead,
+		Media: &view.MessageMedia{DurationSec: 12, ThumbPath: "/synthetic/thumb.jpg"},
+	}
+	render := func(withThumb bool) *ui.Tester {
+		source := load
+		if !withThumb {
+			source = nil
+		}
+		tester := ui.NewTesterWith(func(c *ui.Context) {
+			ui.Column(c).Padding(20).Children(func() {
+				MessageItem(c, MessageItemProps{Msg: msg, ThumbnailSource: source})
+			})
+		}, 900, 700, ui.TesterOptions{Dark: true})
+		tester.SetScale(2)
+		tester.Frame()
+		tester.Advance(400 * time.Millisecond)
+		tester.Frame()
+		return tester
+	}
+
+	withThumb := render(true)
+	circle := findLabel(t, withThumb, "视频消息画面")
+	thumb := findLabel(t, withThumb, "媒体缩略图")
+	if thumb.W < circle.W*0.9 || thumb.H < circle.H*0.9 {
+		t.Fatalf("缩略图应铺满圆形画面: thumb=%v circle=%v", thumb, circle)
+	}
+	if thumb.X < circle.X-1 || thumb.X+thumb.W > circle.X+circle.W+1 {
+		t.Fatalf("缩略图超出圆形画面: thumb=%v circle=%v", thumb, circle)
+	}
+	if _, ok := withThumb.Find("0:12"); !ok {
+		t.Fatal("有缩略图时时长角标仍应显示")
+	}
+
+	noThumb := render(false)
+	if _, ok := noThumb.Find("媒体缩略图"); ok {
+		t.Fatal("没有缩略图时不应显示缩略图控件")
+	}
+	if _, ok := noThumb.Find("视频消息画面"); !ok {
+		t.Fatal("没有缩略图时应保留圆形灰色占位")
+	}
+	if _, ok := noThumb.Find("0:12"); !ok {
+		t.Fatal("没有缩略图时时长角标仍应显示")
+	}
+}
+
+// syntheticThumbPNG 生成一张合成缩略图（不接触真实媒体内容）。
+func syntheticThumbPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	for y := 0; y < 32; y++ {
+		for x := 0; x < 32; x++ {
+			img.Set(x, y, color.RGBA{200, 120, 60, 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }

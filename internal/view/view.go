@@ -296,6 +296,9 @@ type State struct {
 	// 用户设定的上限（0 表示默认 500 MB）。
 	CacheBytes      int64
 	CacheLimitBytes int64
+	// CacheEpoch 在缓存被清理或淘汰后递增（docs/026 §7、§10），UI 据此作废
+	// 解码缓存并重新加载被重写的缩略图 / 头像文件。
+	CacheEpoch int64
 
 	// DraftText 是当前选中会话的输入草稿（docs/026 §3）：由 app 从主库回填，
 	// 视图在切换会话与退出前把它交回 app 保存。仅存文本，不含发送状态。

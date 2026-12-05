@@ -33,6 +33,10 @@ func TestClearCacheResetsViews(t *testing.T) {
 	if s := a.State(); s.CacheBytes != 0 {
 		t.Fatalf("清理后占用应为 0，实际 %d", s.CacheBytes)
 	}
+	// UI 据此作废解码缓存（缩略图与头像的渲染文件会被重写）。
+	if s := a.State(); s.CacheEpoch != 1 {
+		t.Fatalf("清理后 CacheEpoch 应为 1，实际 %d", s.CacheEpoch)
+	}
 }
 
 // TestInitialCacheLimitDefault 验证未设置时视图使用默认 500 MB 上限。

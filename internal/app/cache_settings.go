@@ -40,9 +40,12 @@ func (a *App) OnClearCache() {
 	a.mu.Lock()
 	a.avatars = make(map[int64]string)
 	a.mu.Unlock()
+	// 缩略图的失败 / 无档位标记一并清掉，渲染目录按缓存库重建。
+	a.thumbs.Reset()
+	a.dropRenderFiles()
+	a.bumpCacheEpoch()
 	slog.Info("缓存已清理", "action", "app.clear_cache",
 		"duration_ms", time.Since(start).Milliseconds())
-	a.refreshCacheSize()
 	// 当前会话重新从网络拉取，避免界面停留在已删除的消息上。
 	a.mu.RLock()
 	chatID := a.state.SelectedChatID
@@ -50,6 +53,13 @@ func (a *App) OnClearCache() {
 	if chatID != 0 {
 		a.refreshMessages(chatID)
 	}
+	a.refreshCacheSize()
+}
+
+// bumpCacheEpoch 通知界面缓存内容已变化，作废解码缓存（docs/026 §7、§10）。
+// 清理与淘汰都会让部分缩略图 / 头像文件被重写或删除。
+func (a *App) bumpCacheEpoch() {
+	a.setState(func(s *view.State) { s.CacheEpoch++ })
 }
 
 // refreshCacheSize 统计缓存占用并推给视图。
@@ -96,6 +106,21 @@ func (a *App) enforceCacheLimit() {
 	}
 	slog.Info("缓存超限已淘汰", "action", "app.cache_evict", "limit_bytes", limit,
 		"total_bytes", after, "duration_ms", time.Since(start).Milliseconds())
+	// 被淘汰的缩略图在渲染目录里可能还有旧副本，作废解码缓存并在下一轮
+	// 刷新时重新下载（docs/026 §7.3）。失败 / 无档位标记也一并清掉，
+	// 否则本次运行内不会再尝试。
+	a.thumbs.Reset()
+	a.bumpCacheEpoch()
+	if chatID := a.selectedChatID(); chatID != 0 {
+		a.refreshMessages(chatID)
+	}
+}
+
+// selectedChatID 返回当前选中的会话，0 表示没有打开会话。
+func (a *App) selectedChatID() int64 {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.state.SelectedChatID
 }
 
 // startCacheMaintenance 在启动时按上限做一次维护并刷新占用（异步，不阻塞首屏）。

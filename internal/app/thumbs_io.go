@@ -18,7 +18,7 @@ import (
 
 // thumbRenderPath 返回某缩略图在渲染目录里的文件路径（相对数据目录）。
 func (a *App) thumbRenderPath(spec thumbnail.Spec) string {
-	name := strings.NewReplacer(":", "-", "/", "-").Replace(spec.CacheKey()) + thumbExt(spec)
+	name := thumbRenderPrefix + strings.NewReplacer(":", "-", "/", "-").Replace(spec.CacheKey()) + thumbExt(spec)
 	return filepath.Join(a.dataDir, "cache", cacheRenderDir, name)
 }
 
@@ -44,23 +44,62 @@ func (a *App) thumbPathFor(media tg.MessageMediaClass) string {
 }
 
 // thumbPath 检查缩略图是否已在缓存库，命中时把内容写到渲染目录并返回路径。
-// 文件已存在且非空时直接复用；这正是「缓存命中」在 UI 侧的表现。
+// 以缓存库为准：清理缓存后渲染目录里可能还留着旧文件，不能只看文件是否存在，
+// 否则被清掉的缩略图会一直显示残影（docs/026 §10）。
 func (a *App) thumbPath(spec thumbnail.Spec) string {
 	path := a.thumbRenderPath(spec)
-	if info, err := os.Stat(path); err == nil && info.Size() > 0 {
-		return path
-	}
 	data, ok, err := a.cache.LoadFile(a.ctx, spec.CacheKey())
 	if err != nil || !ok || len(data) == 0 {
 		return ""
+	}
+	if info, err := os.Stat(path); err == nil && info.Size() == int64(len(data)) {
+		return path
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		slog.Debug("创建缩略图渲染目录失败", "action", "app.thumbs", "err", err)
 		return ""
 	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	// 先写同目录临时文件再改名：界面可能正持有旧路径解码，不能原地截断。
+	tmp, err := os.CreateTemp(filepath.Dir(path), thumbRenderPrefix+"*.tmp")
+	if err != nil {
+		slog.Debug("创建缩略图临时文件失败", "action", "app.thumbs", "err", err)
+		return ""
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		_ = os.Remove(tmpName)
 		slog.Debug("写缩略图渲染文件失败", "action", "app.thumbs", "err", err)
+		return ""
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		slog.Debug("关闭缩略图临时文件失败", "action", "app.thumbs", "err", err)
+		return ""
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		_ = os.Remove(tmpName)
+		slog.Debug("替换缩略图渲染文件失败", "action", "app.thumbs", "err", err)
 		return ""
 	}
 	return path
 }
+
+// dropRenderFiles 清空渲染目录里的缩略图文件（缓存清理后调用）。
+// 该目录属于可丢弃缓存，删除失败只影响下一次显示的时机，不影响主流程。
+func (a *App) dropRenderFiles() {
+	dir := filepath.Join(a.dataDir, "cache", cacheRenderDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasPrefix(e.Name(), thumbRenderPrefix) {
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, e.Name()))
+	}
+}
+
+// thumbRenderPrefix 是缩略图渲染文件名的前缀，与头像文件区分开。
+const thumbRenderPrefix = "photo-"

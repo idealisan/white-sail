@@ -84,6 +84,9 @@ type App struct {
 	avatarFailed  map[string]bool
 	// thumbnailSources 是消息缩略图解码缓存，键为文件路径。
 	thumbnailSources map[string]ui.ImageSource
+	// thumbEpoch 在缓存清理 / 淘汰后递增：渲染文件被重写时路径不变，
+	// 解码缓存必须作废，否则界面会一直显示旧图或空占位。
+	thumbEpoch int64
 }
 
 // New 创建 UI 控制器。handler 通常为上层 app 的实现，也可传 Callbacks。
@@ -157,12 +160,25 @@ func (a *App) SetState(s State) {
 		a.state = s
 		a.syncProxyDraft(s)
 		a.syncDraft(s)
+		a.resetThumbnailsOnCache(s)
 	}
 	if a.win != nil {
 		a.win.Update(apply)
 		return
 	}
 	apply()
+}
+
+// resetThumbnailsOnCache 在 app 上报缓存被清理或淘汰时作废缩略图解码缓存
+// （docs/026 §7、§10）：随后 app 会重新下载并重写渲染文件，路径不变但内容变了。
+func (a *App) resetThumbnailsOnCache(s State) {
+	if s.CacheEpoch == a.thumbEpoch {
+		return
+	}
+	a.thumbEpoch = s.CacheEpoch
+	a.thumbnailSources = make(map[string]ui.ImageSource)
+	a.avatarSources = make(map[string]ui.ImageSource)
+	a.avatarFailed = make(map[string]bool)
 }
 
 // Update 在主线程修改状态并请求重绘。fn 不应做阻塞 I/O。

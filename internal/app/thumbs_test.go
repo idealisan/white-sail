@@ -7,11 +7,13 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"sync"
 	"testing"
 
 	"github.com/gotd/td/tg"
 
 	"github.com/idealisan/white-sail/internal/store"
+	"github.com/idealisan/white-sail/internal/thumbnail"
 	"github.com/idealisan/white-sail/internal/view"
 )
 
@@ -104,4 +106,130 @@ func TestThumbnailCachedWithoutClient(t *testing.T) {
 	if spec == "" {
 		t.Fatal("缓存命中后应返回本地路径")
 	}
+}
+
+// TestThumbnailRedownloadAfterClearCache 验证清理缓存后当前会话的缩略图
+// 会自动重新下载并重新出现在界面上，而不是停在占位（docs/026 §10）。
+func TestThumbnailRedownloadAfterClearCache(t *testing.T) {
+	st := newFakeStore()
+	st.settings.APIID = 1
+	st.settings.APIHash = "h"
+	st.chats = []store.ChatRecord{{ID: 3003, Type: "private", Title: "合成会话", SortKey: 1}}
+	pngBytes := syntheticPNG(t, 60, 180, 140)
+	msg := syntheticPhotoMessage(3003, 11)
+
+	var mu sync.Mutex
+	downloads := 0
+	client := &fakeClient{
+		history: func(int64, int) ([]*tg.Message, error) { return []*tg.Message{msg}, nil },
+		thumbnail: func(context.Context, tg.InputFileLocationClass) ([]byte, error) {
+			mu.Lock()
+			downloads++
+			mu.Unlock()
+			return pngBytes, nil
+		},
+	}
+	fc := newFakeCache()
+	a := newTestAppWithCache(t, st, client, fc)
+	a.setState(func(s *view.State) { s.Screen = view.ScreenMain; s.SelectedChatID = 3003 })
+	a.loadChats()
+	a.OnSelectChat(3003)
+	waitThumbIn(t, a)
+	path1 := thumbPathOf(a.State())
+	first := downloadCount(&mu, &downloads)
+	if first != 1 {
+		t.Fatalf("首次打开应下载一次，实际 %d", first)
+	}
+
+	// 清理缓存：渲染文件与本进程状态都要失效。
+	a.OnClearCache()
+	waitThumbIn(t, a)
+	if got := thumbPathOf(a.State()); got != path1 {
+		t.Fatalf("重下后路径应保持不变（渲染文件同名重写）: %q != %q", got, path1)
+	}
+	if data, err := os.ReadFile(path1); err != nil || !bytes.Equal(data, pngBytes) {
+		t.Fatalf("重下后渲染文件内容不正确: %v", err)
+	}
+	if got := downloadCount(&mu, &downloads); got != 2 {
+		t.Fatalf("清理缓存后应重新下载，下载次数 %d", got)
+	}
+	if epoch := a.State().CacheEpoch; epoch == 0 {
+		t.Fatal("清理缓存后应递增 CacheEpoch 让 UI 作废解码缓存")
+	}
+}
+
+// TestThumbnailEvictThenRedownload 验证缓存被淘汰后同样会重新下载。
+func TestThumbnailEvictThenRedownload(t *testing.T) {
+	st := newFakeStore()
+	st.settings.APIID = 1
+	st.settings.APIHash = "h"
+	st.chats = []store.ChatRecord{{ID: 3004, Type: "private", Title: "合成会话", SortKey: 1}}
+	pngBytes := syntheticPNG(t, 70, 180, 140)
+	msg := syntheticPhotoMessage(3004, 12)
+
+	var mu sync.Mutex
+	downloads := 0
+	client := &fakeClient{
+		history: func(int64, int) ([]*tg.Message, error) { return []*tg.Message{msg}, nil },
+		thumbnail: func(context.Context, tg.InputFileLocationClass) ([]byte, error) {
+			mu.Lock()
+			downloads++
+			mu.Unlock()
+			return pngBytes, nil
+		},
+	}
+	fc := newFakeCache()
+	a := newTestAppWithCache(t, st, client, fc)
+	a.setState(func(s *view.State) { s.Screen = view.ScreenMain; s.SelectedChatID = 3004 })
+	a.loadChats()
+	a.OnSelectChat(3004)
+	waitThumbIn(t, a)
+
+	// 模拟缓存库按上限删掉了这条缩略图（file 表里不再有它）。
+	spec, ok := thumbnail.FromMessage(msg)
+	if !ok {
+		t.Fatal("合成消息应有缩略图档位")
+	}
+	fc.mu.Lock()
+	delete(fc.files, spec.CacheKey())
+	fc.mu.Unlock()
+
+	// 再触发一次当前会话刷新：应以缓存为准回到空路径，然后调度器重新下载。
+	a.refreshMessages(3004)
+	waitThumbIn(t, a)
+	if data, err := os.ReadFile(thumbPathOf(a.State())); err != nil || !bytes.Equal(data, pngBytes) {
+		t.Fatalf("淘汰后应重新下载并恢复渲染文件: %v", err)
+	}
+	if got := downloadCount(&mu, &downloads); got != 2 {
+		t.Fatalf("淘汰后应重新下载，下载次数 %d", got)
+	}
+	// 旧渲染文件残缺时也要按缓存重建。
+	if err := os.WriteFile(thumbPathOf(a.State()), []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshMessages(3004)
+	if data, err := os.ReadFile(thumbPathOf(a.State())); err != nil || !bytes.Equal(data, pngBytes) {
+		t.Fatalf("渲染文件与缓存不一致时应重建: %v", err)
+	}
+}
+
+// waitThumbIn 等待当前会话某条消息重新带上缩略图路径。
+func waitThumbIn(t *testing.T, a *App) {
+	t.Helper()
+	waitFor(t, func() bool { return thumbPathOf(a.State()) != "" })
+}
+
+func thumbPathOf(s view.State) string {
+	for _, row := range s.Messages {
+		if row.Media != nil && row.Media.ThumbPath != "" {
+			return row.Media.ThumbPath
+		}
+	}
+	return ""
+}
+
+func downloadCount(mu *sync.Mutex, n *int) int {
+	mu.Lock()
+	defer mu.Unlock()
+	return *n
 }
