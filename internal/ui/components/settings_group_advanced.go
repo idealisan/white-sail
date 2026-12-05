@@ -94,9 +94,22 @@ func advancedEntryRow(c *ui.Context, p SettingGroupProps, key, title, subtitle, 
 	})
 }
 
+// advancedSubPageEntry 渲染打开叶子子页面的入口，点击调用 p.OpenSubPage。
+func advancedSubPageEntry(c *ui.Context, p SettingGroupProps, id, title, subtitle, slug string) {
+	SettingItem(c, SettingItemProps{
+		Title: title, Subtitle: subtitle, Trailing: "›",
+		Label: "advanced-entry-" + slug,
+		OnClick: func() {
+			if p.OpenSubPage != nil {
+				p.OpenSubPage(id)
+			}
+		},
+	})
+}
+
 // AdvancedGroupSection 渲染「高级」分组（docs/033 第⑤节）。
 // 全部为应用级本地设置，通过 SettingGroupProps 读写 SQLite 扩展项。
-// 二级内容（实验性功能、本地存储等）以同一分组内的卡片区块呈现。
+// 二级内容（实验性功能、本地存储）通过 OpenSubPage 打开独立叶子子页面。
 func AdvancedGroupSection(c *ui.Context, p SettingGroupProps) {
 	// 版本与更新。
 	settingsSectionHeader(c, "版本与更新")
@@ -120,7 +133,7 @@ func AdvancedGroupSection(c *ui.Context, p SettingGroupProps) {
 		advancedSwitchRow(c, p, keyAdvancedAskDownloadPath, "下载前询问路径",
 			"每次保存文件前确认目录", "ask-path", false)
 		settingsCardDivider(c, 142)
-		advancedEntryRow(c, p, keyAdvancedManageStorage, "管理本地存储",
+		advancedSubPageEntry(c, p, subAdvancedStorage, "管理本地存储",
 			"查看用量并清理缓存", "storage")
 	})
 
@@ -205,7 +218,7 @@ func AdvancedGroupSection(c *ui.Context, p SettingGroupProps) {
 	// 实验性功能与数据导出入口（二级内容由上层接线后以卡片展开）。
 	settingsSectionHeader(c, "其他")
 	settingsCard(c, func() {
-		advancedEntryRow(c, p, keyAdvancedExperimental, "实验性功能",
+		advancedSubPageEntry(c, p, subAdvancedExperimental, "实验性功能",
 			"开启后需重启应用", "experimental")
 		settingsCardDivider(c, 142)
 		advancedEntryRow(c, p, keyAdvancedExportData, "导出数据",

@@ -84,15 +84,11 @@ func TestAdvancedGroupSectionRendersAndSets(t *testing.T) {
 	if err := tester.Click("advanced-switch-beta"); err != nil {
 		t.Fatalf("点击 Beta 通道开关失败: %v", err)
 	}
-	// 点击实验性功能入口，应回写标记值。
-	if err := tester.Click("advanced-entry-experimental"); err != nil {
-		t.Fatalf("点击实验性功能入口失败: %v", err)
-	}
+	// 实验性功能入口现在通过 OpenSubPage 打开子页，见 settings_subpages_advanced_test.go。
 
 	want := []settingKV{
 		{keyAdvancedTrayIcon, "false"},
 		{keyAdvancedBetaChannel, "true"},
-		{keyAdvancedExperimental, "opened"},
 	}
 	if len(*records) != len(want) {
 		t.Fatalf("p.Set 调用次数 = %d, 期望 %d, 实际: %+v", len(*records), len(want), *records)
