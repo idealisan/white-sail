@@ -19,7 +19,7 @@ const settingsNavMaxDepth = 3
 // SettingsNavState 是设置内容列的子页面导航栈。
 // 帧内只更新一次（页面渲染期间），由骨架在渲染结束后写回。
 type SettingsNavState struct {
-	Depth  int                                    // 当前深度，0 表示分组主页
+	Depth  int                                   // 当前深度，0 表示分组主页
 	Frames [settingsNavMaxDepth]SettingsNavFrame // 各层页面
 	// OnChoice 在单选页点选后调用，用于把选择同步给网络层（如隐私可见范围）；
 	// 本地设置仍会照常写入。

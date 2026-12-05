@@ -29,9 +29,9 @@ func renderSessionsProbe(t *testing.T, sessions []view.SessionRow, w int) *ui.Te
 		ContentColumn(c, ContentColumnProps{Label: "content-column", Build: func(c *ui.Context) {
 			ui.Column(c).Fill().Padding(28, 32).Gap(14).Children(func() {
 				settingsContentBody(c, SettingsContentProps{
-					Section:    view.SettingsPrivacy,
-					SubPage:    "privacy-sessions",
-					Nav:        *nav,
+					Section: view.SettingsPrivacy,
+					SubPage: "privacy-sessions",
+					Nav:     *nav,
 					OnNavChanged: func(s SettingsNavState) {
 						*nav = s
 					},

@@ -16,7 +16,7 @@ func TestDevicesGroupSectionRendersAndSets(t *testing.T) {
 	}, p)
 
 	wantLabels := []string{
-		"devices-item-output", 
+		"devices-item-output",
 		"devices-item-input",
 		"devices-item-same-for-calls", "devices-switch-same-for-calls",
 		"devices-item-camera",

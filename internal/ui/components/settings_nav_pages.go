@@ -149,7 +149,7 @@ func settingsNavInputPage(c *ui.Context, p SettingGroupProps, value string) *Set
 		settingsNavPageFrame(c, page.Title, "保存", func() { st.navPop() }, save, func() {
 			settingsCard(c, func() {
 				ui.Column(c).Gap(8).Padding(10, 0).Children(func() {
-					ui.TextInput(c, stv).Placeholder("输入"+page.Title).
+					ui.TextInput(c, stv).Placeholder("输入" + page.Title).
 						FillWidth().MinHeight(38).Label("nav-input-field")
 				})
 			})
