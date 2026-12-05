@@ -65,8 +65,9 @@ func openScrollChat(t *testing.T) (*domapp.App, *App, *ui.Tester) {
 		return len(domApp.State().Messages) >= scrollPage
 	})
 	tester := ui.NewTesterWith(uiApp.view, 900, 620, ui.TesterOptions{})
-	// 把打开会话时的异步回调与首屏布局跑稳。
-	for i := 0; i < 30; i++ {
+	// 只跑首屏布局所需的几帧：跑太多会让界面的自动加载 / 窗口回收也介入，
+	// 把窗口压到测试控制之外；这两个用例都自己驱动 app 构造窗口。
+	for i := 0; i < 4; i++ {
 		uiApp.state = domApp.State()
 		tester.Frame()
 	}
@@ -77,18 +78,23 @@ func openScrollChat(t *testing.T) (*domapp.App, *App, *ui.Tester) {
 // 锚定，原来看到的那条消息位置不变，新消息只插到视口上方。
 func TestLoadEarlierKeepsScrollAnchor(t *testing.T) {
 	domApp, uiApp, tester := openScrollChat(t)
+	// 本用例只验证「加载更早时 Key 锚定让画面不动」：期间关掉界面的自动窗口
+	// 回收（它会在每帧把窗口压回缓冲大小，干扰锚点位置断言），验证完恢复。
+	uiApp.trimHistoryEnabled = false
+	defer func() { uiApp.trimHistoryEnabled = true }()
 
 	// 通过 app 层直接向上翻几页，把窗口做长（真实会话里内容远多于一屏）。
-	for i := 0; i < 3; i++ {
+	// 不在翻页之间跑 UI 帧：自动窗口回收会把刚拼起来的窗口压回去，干扰锚定
+	// 测试；这里只验证「加载更早时 Key 锚定让画面不动」这一条。
+	for i := 0; i < 4; i++ {
+		before := len(domApp.State().Messages)
 		domApp.OnLoadEarlier(scrollChat)
 		waitForMock(t, func() bool {
-			return len(domApp.State().Messages) > (i+1)*scrollPage
+			return len(domApp.State().Messages) > before
 		})
-		for j := 0; j < 4; j++ {
-			uiApp.state = domApp.State()
-			tester.Frame()
-		}
 	}
+	uiApp.state = domApp.State()
+	tester.Frame()
 	full := len(uiApp.state.Messages)
 	if full < 60 {
 		t.Fatalf("窗口太小，无法验证锚定：%d 条", full)
@@ -159,10 +165,10 @@ func TestTrimHistoryKeepsWindow(t *testing.T) {
 	}
 	oldest := domApp.State().Messages[0].ID
 
-	// 视口放在窗口中部（8 行可见），只保留它上下各若干行。
-	// keepBelow=false：常规回收（下方也按窗口裁剪）。
+	// 视口放在窗口中部（8 行可见），上下各保留 bufferScreens 屏。
 	first, last := full/2, full/2+8
-	domApp.TrimHistory(scrollChat, first, last, false)
+	keep := bufferRows(last - first + 1)
+	domApp.TrimHistory(scrollChat, first, last, keep, keep)
 	waitForMock(t, func() bool {
 		return len(domApp.State().Messages) < full
 	})
@@ -170,9 +176,9 @@ func TestTrimHistoryKeepsWindow(t *testing.T) {
 	if kept >= full {
 		t.Fatalf("视口外较远的消息应被释放，仍有 %d 条（原 %d 条）", kept, full)
 	}
-	// 保留窗口 = 上方 historyTrimAbove + 视口 + 下方 historyTrimBelow 附近，
-	// 至少不小于最小窗口，且明显小于原窗口。
-	windowMax := historyTrimAbove + (last - first + 1) + historyTrimBelow + 2
+	// 保留窗口 = 上方 keep + 视口 + 下方 keep 附近，至少不小于最小窗口，
+	// 且明显小于原窗口。
+	windowMax := keep + (last - first + 1) + keep + 2
 	if kept < historyMinWindow || kept > windowMax {
 		t.Fatalf("保留窗口应约为视口上下各若干行，实际 %d 条（期望 %d..%d）",
 			kept, historyMinWindow, windowMax)

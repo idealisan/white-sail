@@ -13,19 +13,32 @@ import (
 // 编译期确认 mygo 实现满足中立视图契约，TUI 实现也实现同一接口。
 var _ view.Renderer = (*App)(nil)
 
-// messageLoadEarlierDIPs 是消息列表顶部触发加载更早消息的距离。
-const messageLoadEarlierDIPs = 120
-
-// 界面侧触发窗口回收的边界，与 app 侧历史窗口保持一致（docs/026）。
+// 分页 / 缓冲按「屏」动态计算，参照 tdesktop Qt：
+//
+//	kPreloadHeightsCount = 3（还剩 3 屏就预加载）、
+//	kUnloadHeavyPartsPages = 2（视口上下各保留 2 屏的重资源）、
+//	kMessagesPerPage = 50（我们每页 20 条，取 2 屏以免一次拉太远）。
+//
+// 一屏 = 列表当前可见的行数（messageList.Visible() 的 last-first+1），
+// 与 tdesktop 用「视口高度」度量等价，但不依赖具体行高。
 const (
-	// historyMinWindow 是最小保留窗口，再小就不回收。
+	// preloadScreens 是还剩几屏时触发加载更早 / 更晚消息。
+	preloadScreens = 2
+	// bufferScreens 是视口上下各保留几屏的资源与消息。
+	bufferScreens = 2
+	// historyMinWindow 是最小保留窗口，再小就不回收（约两屏）。
 	historyMinWindow = 40
-	// historyTrimAbove 是视口上方保留的行数：视口上方的历史不足这么多行时
-	// 不回收（还在往上翻，马上要用到）。
-	historyTrimAbove = 30
-	// historyTrimBelow 是视口下方保留的行数：视口下方不足这么多行时不回收。
-	historyTrimBelow = 20
 )
+
+// loadEarlierRows 按当前一屏行数算出「还剩多少行就该预加载」。
+func loadEarlierRows(screenRows int) int {
+	return max(1, screenRows) * preloadScreens
+}
+
+// bufferRows 按当前一屏行数算出「视口上下各保留多少行」。
+func bufferRows(screenRows int) int {
+	return max(1, screenRows) * bufferScreens
+}
 
 // drafts 是视图本地的临时输入状态，不属于应用状态。把它们放在 App 而不是
 // State 里，可以让上层替换 State 快照时不丢失用户正在输入的内容。
@@ -75,9 +88,16 @@ type App struct {
 	// loadEarlierArmed / loadNewerArmed 防止同一滚动位置每帧重复触发加载。
 	loadEarlierArmed bool
 	loadNewerArmed   bool
+	// lastReportedAtEnd 记录上次上报给 app 的「是否锚定最新」，状态不变时不
+	// 重复上报（views 每帧都会跑到这里）。
+	lastReportedAtEnd bool
+	reportedAtEndSet  bool
 	// scrolledOnce 表示消息列表已经完成过一次布局（MaxY > 0），
 	// 用于区分「首帧还没布局」和「内容真的不满一屏」。
 	scrolledOnce bool
+	// trimHistoryEnabled 控制是否按视口自动卸载窗口外的整条消息（默认开启）。
+	// 关掉时只加载、不回收，供聚焦「加载不滚动」的测试使用。
+	trimHistoryEnabled bool
 	// loadedChatID 记录当前消息列表对应的会话，切换会话时复位触发表记。
 	loadedChatID int64
 	// readAnchorID 是当前会话的 Telegram 服务端已读消息 ID（read_inbox_max_id），
@@ -102,10 +122,11 @@ func New(state State, handler EventHandler) *App {
 		handler = Callbacks{}
 	}
 	a := &App{state: state, handler: handler,
-		d:                drafts{draftChatID: state.SelectedChatID},
-		avatarSources:    make(map[string]ui.ImageSource),
-		avatarFailed:     make(map[string]bool),
-		thumbnailSources: make(map[string]ui.ImageSource)}
+		d:                  drafts{draftChatID: state.SelectedChatID},
+		trimHistoryEnabled: true,
+		avatarSources:      make(map[string]ui.ImageSource),
+		avatarFailed:       make(map[string]bool),
+		thumbnailSources:   make(map[string]ui.ImageSource)}
 	a.syncProxyDraft(state)
 	slog.Info("ui app created", "screen", state.Screen, "theme", state.Theme)
 	return a

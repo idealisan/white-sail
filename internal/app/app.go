@@ -88,8 +88,11 @@ type App struct {
 	// pinnedAtRead 标记当前锁在服务端已读位置的会话：实时新消息只写缓存、
 	// 不改变消息区（避免被新消息拉走）；用户主动往下翻或自己发消息时解除。
 	pinnedAtRead map[int64]bool
-	search       string
-	filter       view.ChatFilter
+	// viewAtEnd 记录界面是否正锚定在该会话最新一条（贴底且下方无更多）。
+	// 参照 tdesktop 的 loadedAtBottom：只有为 true 时实时新消息才追加进窗口。
+	viewAtEnd map[int64]bool
+	search    string
+	filter    view.ChatFilter
 
 	localID   atomic.Int64
 	closeOnce sync.Once
@@ -140,6 +143,7 @@ func New(deps Deps) (*App, error) {
 		users:        make(map[int64]*tg.User),
 		pending:      make(map[int64][]pendingMsg),
 		pinnedAtRead: make(map[int64]bool),
+		viewAtEnd:    make(map[int64]bool),
 	}
 	sessionPath := filepath.Join(deps.DataDir, "telegram.session")
 	_, sessionErr := os.Stat(sessionPath)

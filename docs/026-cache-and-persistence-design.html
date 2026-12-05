@@ -528,7 +528,7 @@ type FileEntry struct {
   <tbody>
     <tr><td>加载消息时 UI 绝不自动滚动（AC）</td><td>消息列表本就用消息 ID（<code>Key</code>）按 item 锚定：新消息插到视口外时，用户当前看到的那条会被 mygo 保持在原屏幕位置。删掉原先「加载更早后主动 <code>ScrollTo(0, ui.Start)</code> 滚到新内容处」的一段；<code>messages()</code> 里到顶 / 到底只触发 <code>OnLoadEarlier</code> / <code>OnLoadNewer</code>，不调用任何 <code>ScrollTo</code> / <code>ScrollToEnd</code></td></tr>
     <tr><td>视口外较远的消息从内存释放（AC）</td><td>界面侧 <code>maybeTrimHistory</code> 把当前视口行号上报，app 侧 <code>TrimHistory</code> 只保留 <code>[first-30, last+20]</code> 一段（视口上方 30 行、下方 20 行），窗口不足 40 行不回收。被删的消息仍在缓存库，滚回边界时由 <code>OnLoadEarlier</code> / <code>OnLoadNewer</code> 取回；回收后置 <code>hasMore</code> / <code>hasMoreNewer</code> 并刷新界面</td></tr>
-    <tr><td>view 层接口</td><td><code>EventHandler.TrimHistory(chatID, first, last, keepBelow)</code> 与 <code>Callbacks.OnTrimHistoryFn</code>，与既有加载接口并列</td></tr>
+    <tr><td>view 层接口</td><td><code>EventHandler.TrimHistory(chatID, first, last, keepBelow)</code> 与 <code>Callbacks.OnTrimHistoryFn</code>，与既有加载接口并列（§12.6 起签名改为 <code>keepAbove, keepBelow int</code>）</td></tr>
   </tbody>
 </table>
 <p class="mono-small">约定：<code>history</code> 与 <code>State.Messages</code> 同为时间升序，视口行号即 <code>history</code> 下标；裁剪为纯内存操作，同步执行，避免异步刷新与下一帧判断错位。回归测试：<code>internal/ui/scroll_anchor_test.go</code>（加载更早后锚点消息位置不变、视口外消息被释放）。</p>
@@ -543,6 +543,19 @@ type FileEntry struct {
   </tbody>
 </table>
 <p class="mono-small">回归测试：<code>internal/app/history_continuity_test.go</code>（往下翻取回紧邻连续页、<code>keepBelow</code> 保留下方）、<code>internal/app/app_test.go</code> 分页参数断言（往上翻锚定最老消息 ID 而非日期）。</p>
+
+<h3 style="margin-top:18px">12.6 动态屏缓冲、整条消息卸载与实时消息语义（2026-12-05）</h3>
+<p>用户实测：上下滚动已稳定，但觉得预留下缓冲偏小、担心触发加载太晚；并发现「持续刷很多消息之后内存猛涨且不下降」。这一轮全部参照本机 <code>tdesktop-personal</code> 的 Qt 源码调整。</p>
+<table>
+  <thead><tr><th style="width:22%">项</th><th>tdesktop 参照与本项目实现</th></tr></thead>
+  <tbody>
+    <tr><td>预加载触发时机</td><td>Qt：<code>kPreloadHeightsCount = 3</code>，还剩 3 屏就发 <code>messages.getHistory</code>；每页 <code>kMessagesPerPage = 50</code>。本项目改为按「当前一屏可见行数」动态计算（不写死固定 DIP / 行数）：距顶 / 距底还剩 <code>preloadScreens = 2</code> 屏就触发加载（每页 20 条，取 2 屏以免一次拉太远）</td></tr>
+    <tr><td>内存窗口大小</td><td>Qt：<code>kUnloadHeavyPartsPages = 2</code>，视口上下各 2 屏。本项目改为上下各 <code>bufferScreens = 2</code> 屏，最小窗口 40 行；行数按屏动态传入 <code>TrimHistory(chatID, first, last, keepAbove, keepBelow)</code>，app 只按行号裁剪</td></tr>
+    <tr><td>以整条消息为单位卸载（AC）</td><td>范围外的整条消息连同数据从 <code>history</code> 删除，需要时由 <code>OnLoadEarlier</code> / <code>OnLoadNewer</code> 从本地缓存或服务端拉回。贴底时也不再「只涨不降」：上方旧历史始终按缓冲卸载，因此持续刷消息时窗口长度稳定在上界附近</td></tr>
+    <tr><td>实时新消息只更新摘要（AC）</td><td>Qt <code>History::addNewItem</code>：<code>loadedAtBottom()</code> 为真（用户正锚定最新一条）才 <code>addNewToBack</code> 追加进视图，否则只 <code>setLastMessage</code> 更新会话摘要 / 未读。本项目由界面每帧上报 <code>OnViewAtEnd(chatID, atEnd)</code>（贴底且下方无更多），app 的 <code>handleUpdate</code> 仅在 <code>atEnd</code> 时把新消息追加进窗口，否则只写缓存、更新 <code>HasMoreNewer</code> 与列表摘要，不进缓冲区、不重排画面</td></tr>
+  </tbody>
+</table>
+<p class="mono-small">回归测试：<code>internal/app/history_continuity_test.go</code>（持续刷新 400 条窗口长度稳定在上界、未锚定最新时新消息不进窗口只写缓存、锚定最新时才追加）、<code>internal/ui/scroll_anchor_test.go</code>（加载更早不滚动、视口外整条消息被释放）、<code>internal/app/app_test.go</code>（锚定最新时实时消息刷新当前会话）。</p>
 
 <!-- ================================================================== -->
 <h2 id="s13">13. 验收标准</h2>

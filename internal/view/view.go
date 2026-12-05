@@ -336,11 +336,15 @@ type EventHandler interface {
 	OnDiscardSend(chatID int64, messageID int64)
 	OnLoadEarlier(chatID int64)
 	OnLoadNewer(chatID int64)
-	// TrimHistory 上报当前视口的行范围，供 app 释放视口之外较远的消息
-	// （2026-12-05：列表只保留视口上下各若干行，滚回去时再按需加载）。
-	// keepBelow 为真时只回收上方旧历史、保留下方全部：正在往最新方向翻时，
-	// 下方刚加载的更晚消息不能被立刻回收，否则一路往下永远到不了最新。
-	TrimHistory(chatID int64, first, last int, keepBelow bool)
+	// OnViewAtEnd 由界面上报「当前是否锚定在会话最新一条」（贴底且下方已无
+	// 更多）。参照 tdesktop 的 loadedAtBottom：只有这种情况下实时新消息才
+	// 直接追加进消息窗口，否则只写缓存并更新会话摘要、不进缓冲区。
+	OnViewAtEnd(chatID int64, atEnd bool)
+	// TrimHistory 上报当前视口的行范围，供 app 以「整条消息」为单位卸载：
+	// 只保留 [first-keepAbove, last+keepBelow] 这一段，范围外的整条消息从
+	// 内存删除，需要时再从本地缓存或服务端拉回。keepAbove / keepBelow 是
+	// 按视口屏数动态算出的行数（参照 tdesktop 的缓冲策略）。
+	TrimHistory(chatID int64, first, last, keepAbove, keepBelow int)
 	OnSearch(query string)
 	OnFilter(filter ChatFilter)
 	OnThemeChanged(theme ThemeMode)
@@ -385,7 +389,8 @@ type Callbacks struct {
 	OnDiscardSendFn          func(chatID int64, messageID int64)
 	OnLoadEarlierFn          func(chatID int64)
 	OnLoadNewerFn            func(chatID int64)
-	OnTrimHistoryFn          func(chatID int64, first, last int, keepBelow bool)
+	OnViewAtEndFn            func(chatID int64, atEnd bool)
+	OnTrimHistoryFn          func(chatID int64, first, last, keepAbove, keepBelow int)
 	OnSearchFn               func(query string)
 	OnFilterFn               func(filter ChatFilter)
 	OnThemeChangedFn         func(theme ThemeMode)
@@ -492,12 +497,17 @@ func (c Callbacks) OnLoadNewer(chatID int64) {
 		c.OnLoadNewerFn(chatID)
 	}
 }
+func (c Callbacks) OnViewAtEnd(chatID int64, atEnd bool) {
+	if c.OnViewAtEndFn != nil {
+		c.OnViewAtEndFn(chatID, atEnd)
+	}
+}
 
-// TrimHistory 通知上层按视口回收消息：只保留视口上下各若干行，
-// 其余从内存释放，滚回去时再按需加载。keepBelow 为真时只回收上方旧历史。
-func (c Callbacks) TrimHistory(chatID int64, first, last int, keepBelow bool) {
+// TrimHistory 通知上层按视口以「整条消息」为单位卸载：只保留视口上下各若干
+// 行，其余整条消息从内存释放，滚回去时再按需加载。
+func (c Callbacks) TrimHistory(chatID int64, first, last, keepAbove, keepBelow int) {
 	if c.OnTrimHistoryFn != nil {
-		c.OnTrimHistoryFn(chatID, first, last, keepBelow)
+		c.OnTrimHistoryFn(chatID, first, last, keepAbove, keepBelow)
 	}
 }
 

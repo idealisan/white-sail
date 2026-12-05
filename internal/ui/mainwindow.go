@@ -434,6 +434,7 @@ func (a *App) messages(c *ui.Context) {
 		a.scrolledOnce = false
 		a.loadEarlierArmed = false
 		a.loadNewerArmed = false
+		a.reportedAtEndSet = false
 		// 第一条未读 = 已读位置 + 1（与 Telegram Desktop 的 inboxReadBefore 一致）。
 		if rp := a.readPositionOf(a.state.SelectedChatID); rp > 0 {
 			a.readAnchorID = rp + 1
@@ -457,6 +458,10 @@ func (a *App) messages(c *ui.Context) {
 			a.needRestore = false
 		}
 	}
+	// 参照 tdesktop 的 loadedAtBottom：把「当前是否锚定在最新一条」上报给 app。
+	// 只有贴底且下方已无更多时才算锚定最新，实时新消息才会直接进消息窗口；
+	// 用户看历史时只更新会话摘要、不把内容塞进缓冲区。
+	a.reportViewAtEnd()
 	// 加载更早 / 更晚消息后不主动滚动：列表按消息 ID（Key）锚定，用户正在
 	// 看的那条会自动留在原处，新内容只出现在视口外。这里不调用任何
 	// ScrollTo / ScrollToEnd，避免把画面拽走（AC: 加载消息时 UI 绝不自动滚动）。
@@ -466,37 +471,49 @@ func (a *App) messages(c *ui.Context) {
 	a.maybeTrimHistory()
 }
 
-// maybeTrimHistory 把视口之外、离得够远的消息交回 app 释放：只留视口上下各
-// 若干行，滚出画面的消息组件与数据不再占内存，滚回去时再按需加载。视口尚未
-// 布局、或刚打开会话还没滚动过时先不回收，避免把首屏整页拆散、反复触发。
-func (a *App) maybeTrimHistory() {
-	if !a.scrolledOnce {
-		return
-	}
-	first, last := a.messageList.Visible()
-	if last < first || len(a.state.Messages) == 0 {
-		return
-	}
+// reportViewAtEnd 在状态变化时上报「是否锚定最新一条」给 app（每帧判定、
+// 只在结果变化时发一次），供实时新消息决定是否追加进窗口。
+func (a *App) reportViewAtEnd() {
 	chatID := a.state.SelectedChatID
 	if chatID == 0 {
 		return
 	}
-	// 列表还不足最小窗口、或视口上方 / 下方离边界还很近时不必回收：
-	// 前者没有可释放的「较远」消息，后者马上就要用到。
-	if len(a.state.Messages) <= historyMinWindow {
+	atEnd := a.messageList.AtEnd() && !a.state.HasMoreNewer
+	if a.reportedAtEndSet && atEnd == a.lastReportedAtEnd {
 		return
 	}
-	if first <= historyTrimAbove || last >= len(a.state.Messages)-historyTrimBelow {
+	a.lastReportedAtEnd = atEnd
+	a.reportedAtEndSet = true
+	a.handler.OnViewAtEnd(chatID, atEnd)
+}
+
+// maybeTrimHistory 以「整条消息」为单位卸载：只把视口上下各 bufferScreens
+// 屏范围内的消息留在内存，范围外的整条消息从 app 的 history 删除（连同它的
+// 数据），需要时再从本地缓存或服务端拉回。视口尚未布局、或刚打开会话还没
+// 滚动过时先不回收，避免把首屏整页拆散、反复触发。
+func (a *App) maybeTrimHistory() {
+	if !a.scrolledOnce || !a.trimHistoryEnabled {
 		return
 	}
-	// 视口下面马上要继续加载更晚消息时先不回收，避免和加载互相拆台。
-	if a.state.HasMoreNewer && last >= len(a.state.Messages)-2 {
+	first, last := a.messageList.Visible()
+	n := len(a.state.Messages)
+	if last < first || n == 0 {
 		return
+	}
+	chatID := a.state.SelectedChatID
+	if chatID == 0 || n <= historyMinWindow {
+		return
+	}
+	keep := bufferRows(last - first + 1) // 视口上下各保留的行数（按屏动态算）
+	// 视口下面马上要继续加载更晚消息时，下方保留全部（keepBelowRows=0），
+	// 否则刚加载的更晚消息会被立刻删掉，一路往下永远到不了最新；
+	// 但上方旧历史始终可以回收，这正是「持续刷新消息内存不下降」的根因。
+	keepBelowRows := keep
+	if a.state.HasMoreNewer {
+		keepBelowRows = 0
 	}
 	// 纯内存裁剪，同步完成即可：避免异步刷新与下一帧判断错位、反复触发。
-	// 下方还有更多、正在往最新方向翻时，只回收上方旧历史，保留下方全部，
-	// 否则刚加载的更晚消息会被立刻删掉，一路往下永远到不了最新。
-	a.handler.TrimHistory(chatID, first, last, a.state.HasMoreNewer)
+	a.handler.TrimHistory(chatID, first, last, keep, keepBelowRows)
 }
 
 // readPositionOf 返回会话的服务端已读消息 ID；0 表示无记录。
@@ -557,9 +574,9 @@ func (a *App) rowOfMessage(id int64) int {
 	return -1
 }
 
-// maybeLoadEarlier 在消息列表到顶（或内容不满一屏）时加载更早消息。
-// 首帧布局尚未完成（MaxY=0 且从未滚动过）时先跳过；之后 MaxY=0 说明内容
-// 还不满一屏，反而是最需要继续向服务端补历史的情况（REQ-01）。
+// maybeLoadEarlier 在「离顶部还剩约 preloadScreens 屏」时加载更早消息。
+// 按行号判断（一屏 = 当前可见行数），与 tdesktop 用视口高度判断等价：
+// 首帧布局尚未完成时先跳过；内容不满一屏时也继续补齐（REQ-01）。
 func (a *App) maybeLoadEarlier() {
 	if !a.state.HasMoreMessages {
 		a.loadEarlierArmed = false
@@ -569,7 +586,9 @@ func (a *App) maybeLoadEarlier() {
 	if !layoutDone {
 		return
 	}
-	if a.messageScroll.Y > messageLoadEarlierDIPs {
+	first, last := a.messageList.Visible()
+	n := len(a.state.Messages)
+	if first > loadEarlierRows(last-first+1) && n > 0 {
 		a.loadEarlierArmed = false
 		return
 	}
@@ -578,18 +597,20 @@ func (a *App) maybeLoadEarlier() {
 	}
 	a.loadEarlierArmed = true
 	chatID := a.state.SelectedChatID
-	logAction("messages_load_earlier", "chat_id", chatID, "scroll_y", a.messageScroll.Y)
+	logAction("messages_load_earlier", "chat_id", chatID, "first_row", first)
 	// 不在渲染帧内直接改状态；异步交给 app 层处理。
 	go a.handler.OnLoadEarlier(chatID)
 }
 
-// maybeLoadNewer 在消息列表到底时加载更晚消息。
+// maybeLoadNewer 在「离底部还剩约 preloadScreens 屏」时加载更晚消息。
 func (a *App) maybeLoadNewer() {
 	if !a.state.HasMoreNewer || a.messageScroll.MaxY <= 0 {
 		a.loadNewerArmed = false
 		return
 	}
-	if a.messageScroll.Y < a.messageScroll.MaxY-messageLoadEarlierDIPs {
+	first, last := a.messageList.Visible()
+	n := len(a.state.Messages)
+	if last < n-1-loadEarlierRows(last-first+1) {
 		a.loadNewerArmed = false
 		return
 	}
@@ -598,7 +619,7 @@ func (a *App) maybeLoadNewer() {
 	}
 	a.loadNewerArmed = true
 	chatID := a.state.SelectedChatID
-	logAction("messages_load_newer", "chat_id", chatID, "scroll_y", a.messageScroll.Y)
+	logAction("messages_load_newer", "chat_id", chatID, "last_row", last)
 	go a.handler.OnLoadNewer(chatID)
 }
 
