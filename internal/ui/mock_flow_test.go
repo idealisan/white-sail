@@ -220,3 +220,57 @@ func TestMockDrivenSendTextRoundTrip(t *testing.T) {
 	}
 	t.Logf("mock 发送闭环：app → optimistic → SendText → Sent → 渲染 ✓")
 }
+
+// TestMockDrivenMediaKinds 八类媒体从 tg mock 经 domain 投影到 view，
+// GUI 应按 Kind 分发到各自的媒体组件（用无障碍 label 断言，不碰真实数据）。
+func TestMockDrivenMediaKinds(t *testing.T) {
+	now := time.Now()
+	const chatID int64 = 2002
+	msgs := []*tg.Message{
+		testutil.NewMsg(1, chatID, "周末爬山照片", now.Add(-9*time.Minute).Unix(), testutil.PhotoMsg(320, 240)),
+		testutil.NewMsg(2, chatID, "", now.Add(-8*time.Minute).Unix(), testutil.Outgoing, testutil.GIFMsg(320, 180, 15)),
+		testutil.NewMsg(3, chatID, "徒步视频", now.Add(-7*time.Minute).Unix(), testutil.VideoMsg(640, 360, 95)),
+		testutil.NewMsg(4, chatID, "", now.Add(-6*time.Minute).Unix(), testutil.Outgoing, testutil.VideoNoteMsg(15)),
+		testutil.NewMsg(5, chatID, "", now.Add(-5*time.Minute).Unix(), testutil.Outgoing, testutil.VoiceMsg(42)),
+		testutil.NewMsg(6, chatID, "", now.Add(-4*time.Minute).Unix(), testutil.AudioMsg("合成歌曲", 204)),
+		testutil.NewMsg(7, chatID, "季度报告", now.Add(-3*time.Minute).Unix(), testutil.Outgoing, testutil.FileMsg("合成报告.pdf", 2<<20)),
+		testutil.NewMsg(8, chatID, "", now.Add(-2*time.Minute).Unix(), testutil.StickerMsg(200, 200)),
+	}
+	wantKinds := map[int64]view.MessageKind{
+		1: view.KindPhoto, 2: view.KindGIF, 3: view.KindVideo, 4: view.KindVideoNote,
+		5: view.KindVoice, 6: view.KindAudio, 7: view.KindFile, 8: view.KindSticker,
+	}
+	cli := &testutil.Client{
+		HistoryFn: func(int64, int) ([]*tg.Message, error) { return msgs, nil },
+	}
+	st := &testutil.Store{
+		SettingsValue: mockSettings(),
+		ChatRecords:   []store.ChatRecord{{ID: chatID, Type: "private", Title: "合成媒体会话", LastMessageID: 8}},
+	}
+	domApp, uiApp := newMockApp(t, st, testutil.NewCache(), cli)
+	// 加载会话列表并进入主界面，选中会话才会同时投影到列表与消息区。
+	domApp.OnNavigate(view.ScreenMain)
+	domApp.OnSelectChat(chatID)
+	waitForMock(t, func() bool { return len(domApp.State().Messages) == len(msgs) })
+
+	for _, row := range domApp.State().Messages {
+		if want := wantKinds[row.ID]; row.Kind != want {
+			t.Fatalf("消息 %d Kind = %q, want %q", row.ID, row.Kind, want)
+		}
+	}
+
+	tester := ui.NewTesterWith(uiApp.view, 1000, 2000, ui.TesterOptions{})
+	tester.SetScale(1)
+	tester.Frame()
+	labels := []string{
+		"媒体卡片：图片", "媒体卡片：GIF", "媒体卡片：视频", "媒体卡片：视频消息",
+		"媒体卡片：语音", "媒体卡片：音乐", "媒体卡片：文件", "媒体卡片：贴纸",
+		"媒体波形", "音乐封面", "文件图标", "角标：GIF", "静音图标",
+	}
+	for _, label := range labels {
+		if _, ok := tester.Find(label); !ok {
+			t.Fatalf("界面缺少媒体控件 %q，实际文本: %v", label, tester.Texts())
+		}
+	}
+	t.Logf("mock 八类媒体链路：tg → domain.Kind → view.Kind → GUI 组件 ✓")
+}

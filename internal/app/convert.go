@@ -136,7 +136,7 @@ func viewMediaFromTG(m *tg.Message) *view.MessageMedia {
 				case *tg.DocumentAttributeAudio:
 					out.DurationSec = a.Duration
 					if title := a.Title; title != "" {
-						out.FileName = title
+						out.Title = title
 					}
 				case *tg.DocumentAttributeVideo:
 					out.DurationSec = int(a.Duration)

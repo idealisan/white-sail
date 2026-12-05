@@ -1,0 +1,255 @@
+package components
+
+// media_cover.go 封面类媒体组件（docs/034 §5.2 / §5.4.1-5.4.3）：
+// 图片 / GIF / 视频 / 圆形视频消息共用的封面盒、角标、时间胶囊与四类卡片。
+// 布局对齐 Telegram Desktop：媒体满宽贴边、圆角 16、时间胶囊叠媒体右下，
+// outgoing 胶囊内含状态勾。P1 为占位渲染，不下载真实缩略图。
+
+import (
+	"github.com/egoist/mygo/ui"
+
+	"github.com/idealisan/white-sail/internal/view"
+)
+
+// 尺寸体系（docs/034 §5.2，对齐 tdesktop 的 DIP 数值）。
+const (
+	mediaMaxWidth       = 430 // 图片上限（maxMediaSize）
+	mediaGifMaxWidth    = 320 // GIF / 非圆视频上限（maxGifSize）
+	mediaNoteMaxWidth   = 240 // 圆形视频上限（maxVideoMessageSize）
+	mediaNoteSize       = 160 // P1 圆形视频占位直径
+	mediaStickerMaxSize = 224 // 贴纸上限（maxStickerSize）
+	mediaRadiusLarge    = 16  // 媒体气泡 / 媒体块大圆角（bubbleRadiusLarge）
+	mediaCaptionPadX    = 11  // caption 左右内边距（msgPadding 11/8）
+	mediaCaptionPadY    = 8   // caption 上下内边距
+	mediaCaptionSkip    = 5   // 媒体与 caption 间距（mediaInBubbleSkip）
+)
+
+// mediaTimeCapsuleProps 是媒体时间胶囊（Image 型，docs/034 §5.3）的输入。
+type mediaTimeCapsuleProps struct {
+	TimeLabel string
+	Outgoing  bool
+	Status    view.MessageStatus
+	Dark      bool
+	// Inside 为 true 时绝对定位到父容器右下（媒体内侧）；false 时随调用方
+	// Row 排版（贴纸 incoming 的时间在贴纸右下外侧）。
+	Inside bool
+	// InsetRight / InsetBottom 覆盖内侧内缩（默认 12/6）。圆形视频为把胶囊
+	// 完整收进圆内，改用更大的内缩。
+	InsetRight  float32
+	InsetBottom float32
+}
+
+// mediaTimeCapsule 渲染媒体上的时间胶囊：黑底 33%、全圆角、11 DIP 白字、
+// 默认内缩 12/6；outgoing 胶囊内「时间 + 状态勾」（勾为白色）。
+func mediaTimeCapsule(c *ui.Context, p mediaTimeCapsuleProps) {
+	if p.TimeLabel == "" {
+		return
+	}
+	box := ui.Box(c).Radius(9).Background(ui.RGBA(0, 0, 0, 0.33)).
+		Padding(2, 8).Label("媒体时间胶囊").Role(ui.RoleGroup)
+	if p.Inside {
+		right, bottom := float32(12), float32(6)
+		if p.InsetRight > 0 {
+			right = p.InsetRight
+		}
+		if p.InsetBottom > 0 {
+			bottom = p.InsetBottom
+		}
+		box.Absolute().Right(right).Bottom(bottom)
+	}
+	box.Children(func() {
+		ui.Row(c).Gap(4).Children(func() {
+			ui.Text(c, p.TimeLabel).FontSize(11).TextColor(white)
+			StatusTicks(c, StatusTicksProps{
+				Outgoing: p.Outgoing, Status: p.Status, Dark: p.Dark,
+				Inline: true, Color: white, Label: "状态勾",
+			})
+		})
+	})
+}
+
+// mediaBadge 渲染黑底 33% 的胶囊角标（时长 / GIF），11 DIP 白字。
+// 位置由调用方用 Absolute + Left/Top 指定。
+func mediaBadge(c *ui.Context, text, label string) ui.Element {
+	b := ui.Box(c).Radius(9).Background(ui.RGBA(0, 0, 0, 0.33)).
+		Padding(2, 8).Label(label).Role(ui.RoleGroup)
+	b.Children(func() {
+		ui.Text(c, text).FontSize(11).TextColor(white)
+	})
+	return b
+}
+
+// mediaDurationBadge 渲染 Background 型时长胶囊（service 底、圆角 6、内缩 8/2），
+// 用于圆形视频消息左下角（docs/034 §5.3）。
+func mediaDurationBadge(c *ui.Context, text string) ui.Element {
+	t := c.Theme()
+	b := ui.Box(c).Radius(6).Background(t.SurfaceHover).Padding(2, 8).
+		Label("角标：时长").Role(ui.RoleGroup)
+	b.Children(func() {
+		ui.Text(c, text).FontSize(11).TextColor(t.Text)
+	})
+	return b
+}
+
+// mediaPlayButton 渲染 44 DIP 中央播放圆钮（黑底 33% + 播放符）。
+func mediaPlayButton(c *ui.Context) {
+	ui.Box(c).Size(44, 44).Radius(22).Background(ui.RGBA(0, 0, 0, 0.33)).
+		AlignItems(ui.Center).Justify(ui.Center).Label("播放图标").Role(ui.RoleImage).
+		Children(func() {
+			ui.Text(c, "▶").FontSize(16).TextColor(white)
+		})
+}
+
+// mediaPlaceholder 渲染封面中央的占位文案（尺寸提示或类型兜底）。
+func mediaPlaceholder(c *ui.Context, hint string) {
+	ui.Column(c).AlignItems(ui.Center).Gap(4).Label("媒体封面").Role(ui.RoleImage).
+		Children(func() {
+			if hint != "" {
+				ui.Text(c, hint).FontSize(11).TextColor(mediaPlaceholderFG(c))
+			}
+		})
+}
+
+// mediaCoverSize 按宽高比与上限求封面显示宽：宽取 min(maxW, 430*ratio)，
+// 宽高未知按 4:3；高度交给 AspectRatio 随可用宽自适应，并收敛到 [100, 430]。
+func mediaCoverSize(m *view.MessageMedia, maxW, minW float32) (float32, float32) {
+	ratio := float32(4) / 3
+	if m != nil && m.Width > 0 && m.Height > 0 {
+		ratio = float32(m.Width) / float32(m.Height)
+	}
+	w := maxW
+	if h := w / ratio; h > mediaMaxWidth {
+		w = mediaMaxWidth * ratio
+	}
+	if w < minW {
+		w = minW
+	}
+	if w > maxW {
+		w = maxW
+	}
+	return w, ratio
+}
+
+// mediaCoverBox 渲染共享封面盒：固定显示宽（mediaCoverSize）、宽高比自适应、
+// 圆角按参数、灰底 + 居中占位。调用方在其 Children 内追加角标 / 播放钮 /
+// 时间胶囊。
+func mediaCoverBox(c *ui.Context, m *view.MessageMedia, maxW, minW float32, radius []float32, label string) ui.Element {
+	w, ratio := mediaCoverSize(m, maxW, minW)
+	box := ui.Box(c).Width(w).AspectRatio(ratio).MinHeight(100).MaxHeight(mediaMaxWidth).
+		MaxWidthPercent(100).Shrink(1).
+		Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center).
+		Clip().Label(label).Role(ui.RoleImage)
+	if len(radius) > 0 {
+		box.Radius(radius...)
+	}
+	return box
+}
+
+// mediaCoverHint 返回封面占位文案（缩略图尺寸 / 类型兜底）。
+func mediaCoverHint(m *view.MessageMedia, fallback string) string {
+	if hint := mediaThumbHint(m); hint != "" {
+		return hint
+	}
+	return fallback
+}
+
+// mediaCaption 渲染媒体消息的说明文字：padding 11/8、13 DIP、可选中。
+func mediaCaption(c *ui.Context, p MediaProps) {
+	if p.Caption == "" {
+		return
+	}
+	t := c.Theme()
+	col := p.CaptionColor
+	if col.A == 0 {
+		col = t.Text
+	}
+	ui.Box(c).Label("媒体说明文字").Padding(mediaCaptionPadY, mediaCaptionPadX).Children(func() {
+		ui.Text(c, p.Caption).FontSize(13).Selectable().TextColor(col)
+	})
+}
+
+// mediaPhotoCard 图片：封面占位 + 右下时间胶囊。radius 由调用方按是否在
+// 气泡内决定（无气泡四角 16；有 caption 时上圆下方）。
+func mediaPhotoCard(c *ui.Context, p MediaProps, radius []float32) {
+	m := p.Media
+	box := mediaCoverBox(c, m, mediaMaxWidth, 100, radius, "媒体卡片：图片")
+	box.Children(func() {
+		mediaPlaceholder(c, mediaCoverHint(m, "图片"))
+		mediaTimeCapsule(c, mediaTimeCapsuleProps{
+			TimeLabel: p.TimeLabel, Outgoing: p.Outgoing, Status: p.Status,
+			Dark: c.Theme().Dark, Inside: true,
+		})
+	})
+}
+
+// mediaGIFCard GIF：封面 + 中央播放圆钮 + 左上「GIF（+时长）」角标 + 右下时间胶囊。
+func mediaGIFCard(c *ui.Context, p MediaProps, radius []float32) {
+	m := p.Media
+	box := mediaCoverBox(c, m, mediaGifMaxWidth, 100, radius, "媒体卡片：GIF")
+	box.Children(func() {
+		ui.Column(c).AlignItems(ui.Center).Gap(6).Children(func() {
+			mediaPlayButton(c)
+			mediaPlaceholder(c, mediaCoverHint(m, "GIF"))
+		})
+		text := "GIF"
+		if d := formatDuration(mediaDuration(m)); d != "" {
+			text += " " + d
+		}
+		mediaBadge(c, text, "角标：GIF").Absolute().Left(12).Top(6)
+		mediaTimeCapsule(c, mediaTimeCapsuleProps{
+			TimeLabel: p.TimeLabel, Outgoing: p.Outgoing, Status: p.Status,
+			Dark: c.Theme().Dark, Inside: true,
+		})
+	})
+}
+
+// mediaVideoCard 视频：封面 + 中央播放圆钮 + 左上时长角标 + 右下时间胶囊。
+func mediaVideoCard(c *ui.Context, p MediaProps, radius []float32) {
+	m := p.Media
+	box := mediaCoverBox(c, m, mediaGifMaxWidth, 100, radius, "媒体卡片：视频")
+	box.Children(func() {
+		ui.Column(c).AlignItems(ui.Center).Gap(6).Children(func() {
+			mediaPlayButton(c)
+			mediaPlaceholder(c, mediaCoverHint(m, "视频"))
+		})
+		if d := formatDuration(mediaDuration(m)); d != "" {
+			mediaBadge(c, d, "角标：时长").Absolute().Left(12).Top(6)
+		}
+		mediaTimeCapsule(c, mediaTimeCapsuleProps{
+			TimeLabel: p.TimeLabel, Outgoing: p.Outgoing, Status: p.Status,
+			Dark: c.Theme().Dark, Inside: true,
+		})
+	})
+}
+
+// mediaVideoNoteCard 圆形视频消息：永远无气泡，圆形占位（P1 直径 160）+
+// 中央播放圆钮 + 顶部静音钮 + 左下时长（Background 型）+ 右下时间胶囊。
+// 圆形卡片不裁剪子元素，胶囊用较大内缩保证完整落在圆内。
+func mediaVideoNoteCard(c *ui.Context, p MediaProps) {
+	m := p.Media
+	circle := ui.Box(c).Size(mediaNoteSize, mediaNoteSize).Radius(mediaNoteSize / 2).
+		Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center).
+		Label("媒体卡片：视频消息").Role(ui.RoleImage)
+	circle.Children(func() {
+		mediaPlayButton(c)
+		// 顶部居中静音钮（25 DIP，P1 仅占位图形）。
+		ui.Box(c).Absolute().Top(6).Left((mediaNoteSize-25)/2).Size(25, 25).Radius(12.5).
+			Background(ui.RGBA(0, 0, 0, 0.33)).Label("静音图标").Role(ui.RoleImage)
+		if d := formatDuration(mediaDuration(m)); d != "" {
+			// 圆形容器：左下时长内缩加大，保证完整落在圆内。
+			mediaDurationBadge(c, d).Absolute().Left(24).Bottom(24)
+		}
+		mediaTimeCapsule(c, mediaTimeCapsuleProps{
+			TimeLabel: p.TimeLabel, Outgoing: p.Outgoing, Status: p.Status,
+			Dark: c.Theme().Dark, Inside: true, InsetRight: 24, InsetBottom: 24,
+		})
+	})
+}
+
+// mediaDuration 取媒体时长（秒），nil 安全。
+func mediaDuration(m *view.MessageMedia) int {
+	if m == nil {
+		return 0
+	}
+	return m.DurationSec
+}

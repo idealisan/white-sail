@@ -29,6 +29,13 @@ type StatusTicksProps struct {
 	Outgoing bool               // 仅自己发出的消息显示状态勾（016 修订）
 	Status   view.MessageStatus // 发送状态，决定 ✓✓ / ✓ / … / !
 	Dark     bool               // 由主题得（调用方传 c.Theme().Dark），决定勾的绿色深浅
+	// Inline 为 true 时不绝对定位到父容器右下，随调用方的 Row 排版
+	// （时间胶囊与气泡内 Default 型时间用，docs/034 §5.3）。
+	Inline bool
+	// Color 非透明时覆盖勾的颜色（时间胶囊里的勾为白色）；零值沿用绿/亮绿。
+	Color ui.Color
+	// Label 是无障碍名称，媒体消息传「状态勾」。
+	Label string
 }
 
 // TimeLabelProps 是 TimeLabel 组件的 props（019 §3.2）：11 DIP 时间文字。
@@ -54,4 +61,14 @@ type BubbleProps struct {
 	// 自动包裹（018-B 富媒体卡片气泡用）；零值保持现有「短消息包裹、长消息
 	// 吃满剩余宽度」的行为（见 Bubble 注释）。
 	FixedWidth float32
+	// Radius 非零时覆盖气泡圆角（文本气泡 10；媒体气泡传 16，docs/034 §5.2）。
+	Radius float32
+	// Flush 为媒体气泡：左右/上下 padding 归零，媒体满宽贴边，caption 的
+	// 内边距由 MediaBlock 自理（docs/034 §5.1）。
+	Flush bool
+	// HideTicks 为 true 时不画气泡右下角的状态勾（勾由媒体时间胶囊承载）。
+	HideTicks bool
+	// TimeLabel 非空时在气泡内右下渲染「时间 + 状态勾」（Default 型，
+	// 右 9 下 3，docs/034 §5.3），调用方不再渲染外置时间。
+	TimeLabel string
 }

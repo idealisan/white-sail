@@ -12,6 +12,9 @@ import (
 // 长消息时 MaxWidthPercent(100) + Shrink(1) 让气泡自动吃满 MessageItem 行内
 // 剩余宽度（头像/时间之外的全部），像图片一样随窗口变宽，不再浪费宽度。
 // 富媒体气泡（018-B）传 FixedWidth 固定总宽度，不走自动占宽。
+// 媒体气泡（docs/034 §5）：p.Flush 时 padding 归零、媒体满宽贴边、圆角 16；
+// p.TimeLabel 非空时在气泡内右下渲染「时间 + 状态勾」（Default 型）；
+// p.HideTicks 时不在气泡右下画勾（勾由媒体时间胶囊承载）。
 func Bubble(c *ui.Context, p BubbleProps) {
 	t := c.Theme()
 	bubbleBackground := t.Surface
@@ -25,15 +28,24 @@ func Bubble(c *ui.Context, p BubbleProps) {
 		textColor = t.AccentText
 	}
 
-	padR := bubblePadR(p.Outgoing)
-	bubble := ui.Column(c).Padding(9, padR, 9, 14).Radius(10)
+	radius := float32(10)
+	if p.Radius > 0 {
+		radius = p.Radius
+	}
+	bubble := ui.Column(c).Radius(radius)
+	if p.Flush {
+		bubble.Padding(0)
+	} else {
+		bubble.Padding(9, bubblePadR(p.Outgoing), 9, 14)
+	}
 	if p.FixedWidth > 0 {
 		bubble.Width(p.FixedWidth)
 	} else {
 		bubble.MaxWidthPercent(100).Shrink(1)
 	}
+	bubble.Label("气泡").Role(ui.RoleGroup)
 	bubble.Draw(func(painter *ui.Painter, r ui.Rect) {
-		shape := BubbleShape(r, 10, p.Outgoing)
+		shape := BubbleShape(r, radius, p.Outgoing)
 		painter.FillPath(shape, bubbleBackground)
 		painter.StrokePath(shape, 1, bubbleBorder)
 	})
@@ -43,7 +55,24 @@ func Bubble(c *ui.Context, p BubbleProps) {
 		} else {
 			ui.Text(c, p.Text).FontSize(13).Selectable().TextColor(textColor)
 		}
-		StatusTicks(c, StatusTicksProps{Outgoing: p.Outgoing, Status: p.Status, Dark: t.Dark})
+		switch {
+		case p.TimeLabel != "":
+			// Default 型（docs/034 §5.3）：气泡内右下「时间 + 状态勾」，无底色。
+			timeColor := t.TextMuted
+			if p.Outgoing {
+				timeColor = ui.RGBA(t.AccentText.R, t.AccentText.G, t.AccentText.B, 0.72)
+			}
+			ui.Row(c).Absolute().Right(9).Bottom(3).Gap(4).Label("消息时间").Children(func() {
+				ui.Text(c, p.TimeLabel).FontSize(11).TextColor(timeColor)
+				StatusTicks(c, StatusTicksProps{
+					Outgoing: p.Outgoing, Status: p.Status, Dark: t.Dark, Inline: true, Label: "状态勾",
+				})
+			})
+		case !p.HideTicks:
+			StatusTicks(c, StatusTicksProps{
+				Outgoing: p.Outgoing, Status: p.Status, Dark: t.Dark, Label: "状态勾",
+			})
+		}
 	})
 }
 

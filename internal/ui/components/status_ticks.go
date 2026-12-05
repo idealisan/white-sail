@@ -11,9 +11,10 @@ import (
 // 两个 Text，第二个负左 Margin -13 DIP：像素实测 11px「✓」的 box 宽（advance）
 // ≈11 DIP、勾墨水宽≈4 DIP、行 Gap=4，故 -13 后两勾中心距 = 11+4-13 = 2 DIP =
 // 勾宽的一半，即相互重叠 1/2。注意 Margin 是 CSS 顺序 (top,right,bottom,left)，
-// 负值要写在第四个参数。勾用浅绿色，深色主题换亮绿。
-// 位置固定在气泡内部右下角（Absolute Right 8 Bottom 5），由 Bubble 在其
-// Children 里调用；单独渲染时锚定到最近的父容器。
+// 负值要写在第四个参数。勾用浅绿色，深色主题换亮绿；p.Color 非透明时覆盖
+// （时间胶囊内为白色，docs/034 §5.3）。
+// 默认位置固定在气泡内部右下角（Absolute Right 8 Bottom 5），由 Bubble 在其
+// Children 里调用；p.Inline 时随调用方 Row 排版（时间胶囊 / Default 型时间）。
 func StatusTicks(c *ui.Context, p StatusTicksProps) {
 	if !p.Outgoing {
 		return
@@ -23,7 +24,17 @@ func StatusTicks(c *ui.Context, p StatusTicksProps) {
 	if p.Dark {
 		tick = ui.Hex("#4ade80") // 亮绿（深色主题）
 	}
-	ui.Row(c).Absolute().Right(8).Bottom(5).Gap(4).Children(func() {
+	if p.Color.A != 0 {
+		tick = p.Color
+	}
+	row := ui.Row(c).Gap(4)
+	if !p.Inline {
+		row.Absolute().Right(8).Bottom(5)
+	}
+	if p.Label != "" {
+		row.Label(p.Label)
+	}
+	row.Children(func() {
 		switch p.Status {
 		case view.MessageRead:
 			ui.Text(c, "✓").FontSize(11).TextColor(tick)
@@ -31,9 +42,17 @@ func StatusTicks(c *ui.Context, p StatusTicksProps) {
 		case view.MessageSent:
 			ui.Text(c, "✓").FontSize(11).TextColor(tick)
 		case view.MessageSending:
-			ui.Text(c, "…").FontSize(11).TextColor(t.TextMuted)
+			col := t.TextMuted
+			if p.Color.A != 0 {
+				col = p.Color
+			}
+			ui.Text(c, "…").FontSize(11).TextColor(col)
 		case view.MessageFailed:
-			ui.Text(c, "!").FontSize(11).TextColor(t.Danger)
+			col := t.Danger
+			if p.Color.A != 0 {
+				col = p.Color
+			}
+			ui.Text(c, "!").FontSize(11).TextColor(col)
 		}
 	})
 }

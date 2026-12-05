@@ -459,6 +459,68 @@ func PhotoMsg(w, h int) MsgOption {
 	return Media(&tg.MessageMediaPhoto{Photo: &tg.Photo{Sizes: []tg.PhotoSizeClass{&tg.PhotoSize{W: w, H: h}}}})
 }
 
+// documentMsg 构造带文档媒体的合成消息。
+func documentMsg(mime string, size int64, attrs ...tg.DocumentAttributeClass) MsgOption {
+	return Media(&tg.MessageMediaDocument{Document: &tg.Document{
+		ID: 1, MimeType: mime, Size: size, Attributes: attrs,
+	}})
+}
+
+// StickerMsg 构造贴纸消息（Sticker + ImageSize 属性）。
+func StickerMsg(w, h int) MsgOption {
+	return documentMsg("image/webp", 4096,
+		&tg.DocumentAttributeSticker{Alt: "🙂", Stickerset: &tg.InputStickerSetEmpty{}},
+		&tg.DocumentAttributeImageSize{W: w, H: h},
+	)
+}
+
+// GIFMsg 构造动图消息（Animated + ImageSize 属性）。
+func GIFMsg(w, h, duration int) MsgOption {
+	return documentMsg("image/gif", 81920,
+		&tg.DocumentAttributeAnimated{},
+		&tg.DocumentAttributeImageSize{W: w, H: h},
+		&tg.DocumentAttributeFilename{FileName: "合成动图.gif"},
+	)
+}
+
+// VideoMsg 构造视频消息（Video + Filename 属性）。
+func VideoMsg(w, h, duration int) MsgOption {
+	return documentMsg("video/mp4", 1<<20,
+		&tg.DocumentAttributeVideo{W: w, H: h, Duration: float64(duration)},
+		&tg.DocumentAttributeFilename{FileName: "合成视频.mp4"},
+	)
+}
+
+// VideoNoteMsg 构造圆形视频消息（RoundMessage 的 Video 属性）。
+func VideoNoteMsg(duration int) MsgOption {
+	return documentMsg("video/mp4", 1<<20,
+		&tg.DocumentAttributeVideo{RoundMessage: true, W: 240, H: 240, Duration: float64(duration)},
+	)
+}
+
+// VoiceMsg 构造语音消息（Voice 的 Audio 属性）。
+func VoiceMsg(duration int) MsgOption {
+	return documentMsg("audio/ogg", 40960,
+		&tg.DocumentAttributeAudio{Voice: true, Duration: duration},
+		&tg.DocumentAttributeFilename{FileName: "合成语音.ogg"},
+	)
+}
+
+// AudioMsg 构造音乐消息（带标题的 Audio 属性）。
+func AudioMsg(title string, duration int) MsgOption {
+	return documentMsg("audio/mpeg", 1<<20,
+		&tg.DocumentAttributeAudio{Duration: duration, Title: title},
+		&tg.DocumentAttributeFilename{FileName: "合成音乐.mp3"},
+	)
+}
+
+// FileMsg 构造普通文件消息（Filename 属性）。
+func FileMsg(name string, size int64) MsgOption {
+	return documentMsg("application/octet-stream", size,
+		&tg.DocumentAttributeFilename{FileName: name},
+	)
+}
+
 // NewMsg 用 option 构造合成消息（Msg 的增强版）。
 func NewMsg(id int, chatID int64, text string, unix int64, opts ...MsgOption) *tg.Message {
 	m := Msg(id, chatID, text, unix)

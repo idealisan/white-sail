@@ -10,12 +10,12 @@ import (
 	"github.com/idealisan/white-sail/internal/view"
 )
 
-// media.go 按 view.MessageRow.Kind 渲染富媒体内容块（018 任务 B / 019 §7）。
-// 真实缩略图下载是后续任务，当前一律用占位卡片（灰色块 + 图标 + ThumbHint 文案）。
+// media.go 按 view.MessageRow.Kind 渲染富媒体内容块（018 任务 B / 019 §7，
+// 034 P1 布局改造）。真实缩略图下载是后续任务，当前一律用占位卡片。
 // 组件为纯渲染函数，主题一律从 c.Theme() 取；全部数据来自 view 层，不复制结构。
 
-// mediaCardWidth 是富媒体内容块的固定宽度（DIP，018-B）：气泡总宽度再加
-// 左右 padding 由 MessageItem/Bubble 换算，媒体气泡不走文本气泡的自动占宽。
+// mediaCardWidth 是链接 / 兜底占位块的固定宽度（DIP，018-B）；八类媒体的
+// 尺寸体系见 media_cover.go（430/320/240/224/268）。
 const mediaCardWidth = 240
 
 // MediaProps 是富媒体内容块（气泡内媒体部分 + caption）的输入。
@@ -28,6 +28,11 @@ type MediaProps struct {
 	// CaptionColor 是说明文字颜色；零值（A=0）时回退主题正文色。
 	// 自己消息的气泡用主题强调色底，需传 AccentText 保证可读。
 	CaptionColor ui.Color
+	// TimeLabel / Outgoing / Status 供无气泡媒体与贴纸在媒体右下画时间胶囊
+	// （docs/034 §5.3 Image 型）；永远有气泡的条状卡不使用（时间在气泡内）。
+	TimeLabel string
+	Outgoing  bool
+	Status    view.MessageStatus
 }
 
 // isMediaKind 判断 Kind 是否为富媒体类型（零值 / KindText 走现有纯文本气泡）。
@@ -42,36 +47,56 @@ func isMediaKind(k view.MessageKind) bool {
 	return false
 }
 
-// MediaBlock 渲染媒体内容块：按 Kind 分支的媒体卡片 + 下方 caption。
-// 内容区宽度固定 mediaCardWidth，由外层 Bubble 的 FixedWidth 撑开气泡。
+// isCoverKind 判断是否为封面类媒体（图片 / GIF / 视频）：无 caption 时
+// 不渲染气泡，有 caption 时媒体满宽贴边包气泡（docs/034 §5.1）。
+func isCoverKind(k view.MessageKind) bool {
+	return k == view.KindPhoto || k == view.KindGIF || k == view.KindVideo
+}
+
+// isBarKind 判断是否为永远有气泡的条状媒体（语音 / 音乐 / 文件）。
+func isBarKind(k view.MessageKind) bool {
+	return k == view.KindVoice || k == view.KindAudio || k == view.KindFile
+}
+
+// mediaRadius 返回媒体块圆角：无 caption 四角 16；有 caption 时上圆下方，
+// 与气泡外角贴合（docs/034 §5.4.1）。
+func mediaRadius(caption string) []float32 {
+	if caption == "" {
+		return []float32{mediaRadiusLarge, mediaRadiusLarge, mediaRadiusLarge, mediaRadiusLarge}
+	}
+	return []float32{mediaRadiusLarge, mediaRadiusLarge, 0, 0}
+}
+
+// MediaBlock 渲染媒体内容块：按 Kind 分发到专用组件，下方渲染 caption。
+// 调用方（MessageItem）决定它放在气泡内还是直接放消息区。
 func MediaBlock(c *ui.Context, p MediaProps) {
-	t := c.Theme()
 	m := p.Media
 	if m == nil {
 		m = &view.MessageMedia{}
 	}
-	ui.Column(c).Width(mediaCardWidth).Gap(6).Children(func() {
+	radius := mediaRadius(p.Caption)
+	ui.Column(c).Gap(mediaCaptionSkip).Children(func() {
 		switch p.Kind {
 		case view.KindPhoto:
-			mediaPhotoPlaceholder(c, m)
-		case view.KindVideo, view.KindVideoNote:
-			mediaVideoPlaceholder(c, m)
-		case view.KindAudio, view.KindVoice:
-			mediaAudioBar(c, m)
+			mediaPhotoCard(c, p, radius)
+		case view.KindGIF:
+			mediaGIFCard(c, p, radius)
+		case view.KindVideo:
+			mediaVideoCard(c, p, radius)
+		case view.KindVideoNote:
+			mediaVideoNoteCard(c, p)
+		case view.KindVoice:
+			mediaVoiceBar(c, p)
+		case view.KindAudio:
+			mediaAudioBar(c, p)
 		case view.KindFile:
-			mediaFileRow(c, m)
+			mediaFileRow(c, p)
 		case view.KindLink:
 			mediaLinkCard(c, m)
 		default:
 			mediaGenericBlock(c, mediaKindLabel(p.Kind), mediaThumbHint(m))
 		}
-		if p.Caption != "" {
-			captionColor := p.CaptionColor
-			if captionColor.A == 0 {
-				captionColor = t.Text
-			}
-			ui.Text(c, p.Caption).FontSize(13).Selectable().TextColor(captionColor)
-		}
+		mediaCaption(c, p)
 	})
 }
 
@@ -126,10 +151,11 @@ func mediaKindLabel(k view.MessageKind) string {
 	}
 }
 
-// mediaGenericBlock 是其他媒体（贴纸/位置/投票等）的通用占位块。
+// mediaGenericBlock 是其他媒体（位置/投票等）的通用占位块。
 func mediaGenericBlock(c *ui.Context, label, hint string) {
 	ui.Box(c).Width(mediaCardWidth).Height(120).Radius(8).
 		Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center).
+		Label("媒体卡片：其他").Role(ui.RoleImage).
 		Children(func() {
 			ui.Column(c).AlignItems(ui.Center).Gap(4).Children(func() {
 				ui.Text(c, label).FontSize(15).FontWeight(600).TextColor(mediaPlaceholderFG(c))
@@ -140,99 +166,6 @@ func mediaGenericBlock(c *ui.Context, label, hint string) {
 		})
 }
 
-// mediaCoverHeight 按媒体宽高比计算占位块高度：宽固定 mediaCardWidth，
-// 高按比例换算并收敛到 [120, 320] DIP；宽高未知时用 4:3（180 DIP）。
-func mediaCoverHeight(m *view.MessageMedia) float32 {
-	if m.Width > 0 && m.Height > 0 {
-		h := float32(mediaCardWidth) * float32(m.Height) / float32(m.Width)
-		if h < 120 {
-			h = 120
-		}
-		if h > 320 {
-			h = 320
-		}
-		return h
-	}
-	return 180
-}
-
-// mediaPhotoPlaceholder 图片占位块：灰色块中央 📷 + ThumbHint。
-func mediaPhotoPlaceholder(c *ui.Context, m *view.MessageMedia) {
-	ui.Box(c).Size(mediaCardWidth, mediaCoverHeight(m)).Radius(8).
-		Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center).
-		Children(func() {
-			ui.Column(c).AlignItems(ui.Center).Gap(4).Children(func() {
-				ui.Text(c, "📷").FontSize(30).TextColor(mediaPlaceholderFG(c))
-				if hint := mediaThumbHint(m); hint != "" {
-					ui.Text(c, hint).FontSize(11).TextColor(mediaPlaceholderFG(c))
-				}
-			})
-		})
-}
-
-// mediaVideoPlaceholder 视频占位块：同图片占位 + 居中 ▶ + 右下角时长角标。
-func mediaVideoPlaceholder(c *ui.Context, m *view.MessageMedia) {
-	ui.Box(c).Size(mediaCardWidth, mediaCoverHeight(m)).Radius(8).
-		Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center).
-		Children(func() {
-			ui.Column(c).AlignItems(ui.Center).Gap(4).Children(func() {
-				ui.Text(c, "▶").FontSize(30).TextColor(mediaPlaceholderFG(c))
-				if hint := mediaThumbHint(m); hint != "" {
-					ui.Text(c, hint).FontSize(11).TextColor(mediaPlaceholderFG(c))
-				}
-			})
-			if d := formatDuration(m.DurationSec); d != "" {
-				ui.Box(c).Absolute().Right(6).Bottom(6).Radius(4).
-					Background(ui.RGBA(0, 0, 0, 0.55)).Padding(2, 6).
-					Children(func() {
-						ui.Text(c, d).FontSize(10).TextColor(white)
-					})
-			}
-		})
-}
-
-// mediaAudioBar 音频条：圆角卡片内「▶ 时长」播放钮 + 文件名 + 大小。
-func mediaAudioBar(c *ui.Context, m *view.MessageMedia) {
-	t := c.Theme()
-	name := m.FileName
-	if name == "" {
-		name = "音频"
-	}
-	ui.Box(c).Width(mediaCardWidth).Radius(10).Background(t.SurfaceHover).
-		Padding(8, 10).Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-			ui.Box(c).Size(36, 36).Radius(18).Background(t.Accent).
-				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, "▶").FontSize(14).TextColor(white)
-			})
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, name).FontSize(13).TextColor(t.Text)
-				if sub := mediaSubline(m); sub != "" {
-					ui.Text(c, sub).FontSize(11).TextColor(t.TextMuted)
-				}
-			})
-		})
-	})
-}
-
-// mediaFileRow 文件行：📄 + 文件名 + 人类化大小。
-func mediaFileRow(c *ui.Context, m *view.MessageMedia) {
-	t := c.Theme()
-	name := m.FileName
-	if name == "" {
-		name = "文件"
-	}
-	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-		ui.Text(c, "📄").FontSize(24).TextColor(t.Text)
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, name).FontSize(13).TextColor(t.Text)
-			if s := formatSize(m.SizeBytes); s != "" {
-				ui.Text(c, s).FontSize(11).TextColor(t.TextMuted)
-			}
-		})
-	})
-}
-
 // mediaLinkCard 链接预览卡片：可选封面占位 + 标题（加粗）+ 描述（次色）+ URL 域名小字。
 func mediaLinkCard(c *ui.Context, m *view.MessageMedia) {
 	t := c.Theme()
@@ -241,33 +174,34 @@ func mediaLinkCard(c *ui.Context, m *view.MessageMedia) {
 		title = "链接"
 	}
 	ui.Box(c).Width(mediaCardWidth).Radius(10).Background(t.SurfaceHover).
-		Padding(10, 12).Children(func() {
-		ui.Column(c).Gap(4).Children(func() {
-			if m.ThumbHint != "" {
-				ui.Box(c).Size(mediaCardWidth-24, 80).Radius(6).
-					Background(mediaPlaceholderBG(c)).
-					AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-					ui.Text(c, m.ThumbHint).FontSize(11).TextColor(mediaPlaceholderFG(c))
-				})
-			}
-			ui.Text(c, truncateRunes(title, 60)).FontSize(13).FontWeight(600).TextColor(t.Text)
-			if m.Description != "" {
-				ui.Text(c, truncateRunes(m.Description, 120)).FontSize(12).TextColor(t.TextMuted)
-			}
-			if d := urlDomain(m.URL); d != "" {
-				ui.Text(c, d).FontSize(11).TextColor(t.Accent)
-			}
+		Padding(10, 12).Label("媒体卡片：链接").Role(ui.RoleGroup).
+		Children(func() {
+			ui.Column(c).Gap(4).Children(func() {
+				if m.ThumbHint != "" {
+					ui.Box(c).Size(mediaCardWidth-24, 80).Radius(6).
+						Background(mediaPlaceholderBG(c)).
+						AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+						ui.Text(c, m.ThumbHint).FontSize(11).TextColor(mediaPlaceholderFG(c))
+					})
+				}
+				ui.Text(c, truncateRunes(title, 60)).FontSize(13).FontWeight(600).TextColor(t.Text)
+				if m.Description != "" {
+					ui.Text(c, truncateRunes(m.Description, 120)).FontSize(12).TextColor(t.TextMuted)
+				}
+				if d := urlDomain(m.URL); d != "" {
+					ui.Text(c, d).FontSize(11).TextColor(t.Accent)
+				}
+			})
 		})
-	})
 }
 
 // mediaSubline 音频条副行：「时长 · 大小」，缺哪项省哪项。
 func mediaSubline(m *view.MessageMedia) string {
 	parts := make([]string, 0, 2)
-	if d := formatDuration(m.DurationSec); d != "" {
+	if d := formatDuration(mediaDuration(m)); d != "" {
 		parts = append(parts, d)
 	}
-	if s := formatSize(m.SizeBytes); s != "" {
+	if s := formatSize(mediaSize(m)); s != "" {
 		parts = append(parts, s)
 	}
 	return strings.Join(parts, " · ")

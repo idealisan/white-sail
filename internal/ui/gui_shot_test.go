@@ -130,9 +130,12 @@ func TestRenderScreens(t *testing.T) {
 		{name: "gui-20-variety-dark", st: variety, dark: true, w: 1280, h: 800},
 		{name: "gui-21-longtext-light", st: longText, w: 1280, h: 1200},
 		{name: "gui-22-longtext-dark", st: longText, dark: true, w: 1280, h: 1200},
-		// 富媒体样例：photo(带 caption) / audio / video / file / link / other 各一条（合成数据，018-B）。
-		{name: "gui-23-media-light", st: media, w: 1280, h: 900},
-		{name: "gui-24-media-dark", st: media, dark: true, w: 1280, h: 900},
+		// 富媒体样例：八类媒体 + link / other 各一条（合成数据，034 P1 §7.1 L4）。
+		{name: "gui-23-media-light", st: media, w: 1280, h: 1700},
+		{name: "gui-24-media-dark", st: media, dark: true, w: 1280, h: 1700},
+		// 窄窗口保险：媒体在 800×600 下不溢出、不遮挡。
+		{name: "gui-25-media-narrow-light", st: media, w: 800, h: 600},
+		{name: "gui-26-media-narrow-dark", st: media, dark: true, w: 800, h: 600},
 	}
 
 	for _, c := range cases {
@@ -262,7 +265,7 @@ func shotProjectedStates(t *testing.T) (State, map[int64]State, shotChatIDs) {
 		t.Fatalf("投影后会话标题缺失: %+v", first.Chats)
 	}
 	mediaMsgs := states[ids.media].Messages
-	wantKinds := []string{"photo", "audio", "video", "file", "link", "other"}
+	wantKinds := []string{"photo", "gif", "video", "video_note", "voice", "audio", "file", "sticker", "link", "other"}
 	if len(mediaMsgs) != len(wantKinds) {
 		t.Fatalf("富媒体消息数 = %d, want %d", len(mediaMsgs), len(wantKinds))
 	}
@@ -415,58 +418,43 @@ func shotLongMessages(chatID int64, now time.Time) []*tg.Message {
 	return []*tg.Message{a, b}
 }
 
-// shotMediaMessages 生成富媒体样例 tg.Message（全部合成数据，018-B / 019 §7）：
-// photo（带 caption）、audio、video、file、link、other 各一条，incoming/outgoing 混合。
+// shotMediaMessages 生成富媒体样例 tg.Message（全部合成数据，034 P1 §7.1）：
+// 八类媒体（图片 / GIF / 视频 / 视频消息 / 语音 / 音乐 / 文件 / 贴纸）各一条，
+// 另加 link / other 作为非 P1 类型的回归样例；incoming/outgoing 混合。
 // 缩略图未下载，媒体元数据经 app 投影为 ThumbHint 占位文案。
 func shotMediaMessages(chatID int64, now time.Time) []*tg.Message {
-	photo := testutil.Msg(9200, chatID, "周末爬山拍的照片 🏔️ 海拔 2400 米", shotTime(now, 0, 10, 20))
-	photo.FromID = &tg.PeerUser{UserID: chatID}
-	photo.Media = &tg.MessageMediaPhoto{Photo: &tg.Photo{
-		Sizes: []tg.PhotoSizeClass{&tg.PhotoSize{W: 1280, H: 960}},
-	}}
+	in := testutil.From(chatID)
+	msgs := []*tg.Message{
+		testutil.NewMsg(9200, chatID, "周末爬山拍的照片，海拔 2400 米", shotTime(now, 0, 10, 20),
+			in, testutil.PhotoMsg(1280, 960)),
+		testutil.NewMsg(9201, chatID, "", shotTime(now, 0, 10, 21),
+			testutil.Outgoing, testutil.GIFMsg(320, 180, 15)),
+		testutil.NewMsg(9202, chatID, "徒步路线视频", shotTime(now, 0, 10, 22),
+			in, testutil.VideoMsg(640, 360, 95)),
+		testutil.NewMsg(9203, chatID, "", shotTime(now, 0, 10, 23),
+			testutil.Outgoing, testutil.VideoNoteMsg(15)),
+		testutil.NewMsg(9204, chatID, "", shotTime(now, 0, 10, 24),
+			testutil.Outgoing, testutil.VoiceMsg(42)),
+		testutil.NewMsg(9205, chatID, "", shotTime(now, 0, 10, 25),
+			in, testutil.AudioMsg("合成歌曲", 204)),
+		testutil.NewMsg(9206, chatID, "季度报告，请查收", shotTime(now, 0, 10, 26),
+			testutil.Outgoing, testutil.FileMsg("白帆需求文档-v3.docx", 1258291)),
+		testutil.NewMsg(9207, chatID, "", shotTime(now, 0, 10, 27),
+			in, testutil.StickerMsg(200, 200)),
+	}
 
-	audio := testutil.Msg(9201, chatID, "", shotTime(now, 0, 10, 21))
-	audio.Out = true
-	audio.Media = &tg.MessageMediaDocument{Document: &tg.Document{
-		MimeType: "audio/ogg", Size: 83412,
-		Attributes: []tg.DocumentAttributeClass{
-			&tg.DocumentAttributeAudio{Duration: 42, Title: "语音消息.ogg"},
-		},
-	}}
-
-	video := testutil.Msg(9202, chatID, "徒步路线视频", shotTime(now, 0, 10, 22))
-	video.FromID = &tg.PeerUser{UserID: chatID}
-	video.Media = &tg.MessageMediaDocument{Document: &tg.Document{
-		MimeType: "video/mp4", Size: 5767168,
-		Attributes: []tg.DocumentAttributeClass{
-			&tg.DocumentAttributeVideo{Duration: 95, W: 640, H: 360},
-			&tg.DocumentAttributeFilename{FileName: "hike-clip.mp4"},
-		},
-	}}
-
-	file := testutil.Msg(9203, chatID, "", shotTime(now, 0, 10, 24))
-	file.Out = true
-	file.Media = &tg.MessageMediaDocument{Document: &tg.Document{
-		MimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-		Size:     1258291,
-		Attributes: []tg.DocumentAttributeClass{
-			&tg.DocumentAttributeFilename{FileName: "白帆需求文档-v3.docx"},
-		},
-	}}
-
-	link := testutil.Msg(9204, chatID, "", shotTime(now, 0, 10, 25))
+	link := testutil.Msg(9208, chatID, "", shotTime(now, 0, 10, 28))
 	link.FromID = &tg.PeerUser{UserID: chatID}
 	link.Media = &tg.MessageMediaWebPage{Webpage: &tg.WebPage{
 		URL:         "https://example.com/blog/white-sail-0.3-media",
 		Title:       "White Sail 0.3 发布：富媒体消息上线",
 		Description: "新版本支持图片、视频、音频、文件与链接预览，全部本地渲染，不上传任何服务器，欢迎体验并反馈问题。",
 	}}
-
-	other := testutil.Msg(9205, chatID, "", shotTime(now, 0, 10, 26))
+	other := testutil.Msg(9209, chatID, "", shotTime(now, 0, 10, 29))
 	other.Out = true
 	other.Media = &tg.MessageMediaUnsupported{}
 
-	return []*tg.Message{photo, audio, video, file, link, other}
+	return append(msgs, link, other)
 }
 
 // cnRepeat 生成约 n 个汉字的合成长文（重复同一段落到目标字数）。
