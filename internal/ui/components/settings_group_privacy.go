@@ -193,9 +193,32 @@ func privacyVisibilityCard(c *ui.Context, p SettingGroupProps) {
 		{name: "saved-music", title: "收藏的音乐", subtitle: "谁可以看到我收藏的音乐", key: "privacy_saved_music", def: "contacts"},
 		{name: "groups", title: "群组邀请", subtitle: "谁可以邀请我加入群组", key: "privacy_groups_invites", def: "contacts"},
 	}
+	// 每项规则用「条目 + 选择弹层」呈现：点击打开选择，选中即生效并关闭，
+	// 比裸 Segmented 即时写多一步明确交互（对照原版 EditPrivacyBox 的规则选择）。
+	labels := []string{"所有人", "联系人", "无人"}
+	values := []string{"all", "contacts", "none"}
 	for _, it := range items {
+		it := it
 		settingsCard(c, func() {
-			privacyEnumItem(c, p, it.key, it.title, it.subtitle, it.name, it.def, privacyVisibilityOptions())
+			anchor := ui.Column(c).Fill()
+			open := PickDialogOpen(anchor, "privacy-rule-"+it.name)
+			current := p.Get(it.key, it.def)
+			currentLabel := "所有人"
+			for i, v := range values {
+				if v == current {
+					currentLabel = labels[i]
+				}
+			}
+			anchor.Children(func() {
+				SettingItem(c, SettingItemProps{
+					Title: it.title, Subtitle: it.subtitle,
+					Label: "privacy-item-" + it.name, Trailing: currentLabel + " ›",
+					OnClick: func() { *open = true },
+				})
+			})
+			PickDialog(c, open, it.title+"可见范围", labels, func(i int) {
+				p.Set(it.key, values[i])
+			})
 		})
 	}
 }

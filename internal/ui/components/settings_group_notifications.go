@@ -168,14 +168,50 @@ func notifyGlobalCard(c *ui.Context, p SettingGroupProps) {
 	})
 }
 
-// notifyContentCard 通知内容：发送者姓名与消息预览，内容依赖姓名开启。
+// notifyContentCard 通知内容：发送者姓名与消息预览。
+// 联动规则（对照原版 SetupNotifyViewOptions）：关闭「显示发送者姓名」时强制关闭
+// 「显示消息内容」；开启「显示消息内容」时自动开启「显示发送者姓名」。
 func notifyContentCard(c *ui.Context, p SettingGroupProps) {
+	showName := groupBool(p, keyNotifyShowName, true)
+	showText := groupBool(p, keyNotifyShowText, true)
+	// 保证渲染时的不可能状态被纠正：文本依赖姓名。
+	if showText && !showName {
+		showName = true
+	}
+	// 姓名关闭时内容必须关闭。
+	if !showName {
+		showText = false
+	}
 	settingsCard(c, func() {
-		notifyBoolItem(c, p, keyNotifyShowName,
-			"显示发送者姓名", "在通知中显示是谁发的消息", "show-name", true)
+		SettingItem(c, SettingItemProps{
+			Title: "显示发送者姓名", Subtitle: "在通知中显示是谁发的消息",
+			Label: "notify-item-show-name",
+			Control: func(c *ui.Context) {
+				if ui.Switch(c, &showName).Label("notify-switch-show-name").Changed() {
+					p.Set(keyNotifyShowName, strconv.FormatBool(showName))
+					if !showName {
+						// 关姓名 → 关内容。
+						showText = false
+						p.Set(keyNotifyShowText, "false")
+					}
+				}
+			},
+		})
 		settingsCardDivider(c, 150)
-		notifyBoolItem(c, p, keyNotifyShowText,
-			"显示消息内容", "在通知中显示消息预览", "show-text", true)
+		SettingItem(c, SettingItemProps{
+			Title: "显示消息内容", Subtitle: "在通知中显示消息预览",
+			Label: "notify-item-show-text",
+			Control: func(c *ui.Context) {
+				if ui.Switch(c, &showText).Label("notify-switch-show-text").Changed() {
+					p.Set(keyNotifyShowText, strconv.FormatBool(showText))
+					if showText {
+						// 开内容 → 开姓名。
+						showName = true
+						p.Set(keyNotifyShowName, "true")
+					}
+				}
+			},
+		})
 	})
 }
 
