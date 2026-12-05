@@ -51,7 +51,7 @@
 
 <table>
   <tr><th style="width:130px">文档编号</th><td>026</td></tr>
-  <tr><th>状态</th><td>方案设计，待评审（本页通过后才动代码）</td></tr>
+  <tr><th>状态</th><td>已实施（2026-12-05，S1 ~ S6 全部落地，见 §12 实施记录）</td></tr>
   <tr><th>日期</th><td>2026-12-04</td></tr>
   <tr><th>调研依据</th><td><code>gotd/td@v0.167.1</code>（与 <code>go.mod</code> 一致），实测 TL 编解码可往返 120 字节</td></tr>
   <tr><th>前置</th><td>025 富化需求；v1/v2 文档已被本页取代</td></tr>
@@ -477,6 +477,22 @@ type FileEntry struct {
     <tr><td>S6</td><td>群聊发送者解析（基于缓存的 <code>tg.User</code>）</td><td>合成群聊截图</td></tr>
   </tbody>
 </table>
+
+<h3 style="margin-top:22px">12.1 实施记录（2026-12-05）</h3>
+<table>
+  <thead><tr><th style="width:8%">阶段</th><th style="width:10%">状态</th><th>落地内容 / 对应提交主题</th></tr></thead>
+  <tbody>
+    <tr><td>S1</td><td>已完成</td><td>建表与 TL 读写；补齐 <code>user_full</code> / <code>chat_full</code> / <code>channel_full</code> 与 <code>SaveChannels</code> / <code>FindChannel</code>；文件缓存改为临时文件 + 改名原子写，并按实际长度复核 16 KB 阈值</td></tr>
+    <tr><td>S2</td><td>已完成</td><td>主库删除旧 <code>messages</code> 与 <code>users</code> 表（升级时直接 DROP）；新增 <code>drafts</code> / <code>outbox</code> 表结构</td></tr>
+    <tr><td>S3</td><td>已完成</td><td><code>loadHistory</code> / 分页 / <code>convert</code> 均为缓存优先的 <code>tg.Message</code> 投影</td></tr>
+    <tr><td>S4</td><td>已完成</td><td>头像与消息缩略图统一走 <code>file</code> 表；新增 <code>internal/thumbnail</code> 档位选择与单飞去重；<code>telegram.Client</code> 增加 <code>PhotoID</code> / <code>Thumbnail</code>；<code>view.MessageMedia</code> 增加 <code>ThumbPath</code>，UI 在封面类媒体上铺缩略图</td></tr>
+    <tr><td>S5</td><td>已完成</td><td><code>OverLimit</code> / <code>Evict</code> / <code>Clear</code> / <code>StartupMaintenance</code> 接入生产；设置页新增「存储与缓存」（当前占用、清理缓存、上限滑动条）；<code>cache_limit_bytes</code> 持久化到主库</td></tr>
+    <tr><td>S6</td><td>已完成</td><td><code>ensureSenders</code> 先查缓存 <code>tg.User</code> 再走网络，结果回写缓存</td></tr>
+  </tbody>
+</table>
+<p class="mono-small">与本章原文的差异（已按实现调整）：设置页「存储与缓存」放在「通用」分组，与「外观」「通知」并列；
+头像缓存 ID 为 <code>photo:&lt;peerID&gt;:a</code>；渲染层引用的图片先写到 <code>data/cache/render/</code>（可丢弃，清缓存时重建）。</p>
+<p class="mono-small">未做（有意延后）：<code>outbox</code> / <code>drafts</code> 目前只建表，发送失败消息的重启恢复与草稿持久化属于独立功能，本次不接入。</p>
 <p class="mono-small">每阶段先出 <code>TMP/verify/</code> 合成截图，确认后再提交。</p>
 
 <!-- ================================================================== -->
@@ -497,12 +513,14 @@ type FileEntry struct {
   </tbody>
 </table>
 
-<h2>14. 待你确认</h2>
+<h2>14. 已确认项</h2>
 <ol>
-  <li>主库直接删除旧 <code>messages</code> 表（不迁移历史），你认可吗？</li>
-  <li>缓存库文件命名用 <code>cache/cache.db</code>，可以吗？</li>
-  <li>设置页新分节叫「存储与缓存」，可以吗？</li>
+  <li>主库直接删除旧 <code>messages</code> 表（不迁移历史）——已实施</li>
+  <li>缓存库文件命名用 <code>cache/cache.db</code>——已实施</li>
+  <li>设置页新分节叫「存储与缓存」——已实施</li>
 </ol>
+<p class="mono-small">验收回归测试位于 <code>internal/cache/acceptance_test.go</code>（AC-C1 / AC-C5 / AC-C9）与
+<code>internal/cache/cache_test.go</code>（AC-C2 / C3 / C6 / C7）、<code>internal/store/store_test.go</code>（AC-C4 / C8）。</p>
 
 <footer>White Sail · 文档 026 最终版 · 缓存模型基于 gotd/td@v0.167.1 · 变更时同步更新本页</footer>
 </div>
