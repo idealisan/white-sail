@@ -126,6 +126,16 @@ func AdvancedGroupSection(c *ui.Context, p SettingGroupProps) {
 		advancedTextRow(c, p, keyAdvancedDownloadPath, "下载路径",
 			"接收文件的保存目录", "download-path", "默认下载目录", "输入下载目录")
 		settingsCardDivider(c, 142)
+		SettingItem(c, SettingItemProps{
+			Title: "打开下载目录", Subtitle: "在文件管理器中显示下载文件夹",
+			Label: "advanced-item-open-download", Trailing: "打开 ›",
+			OnClick: func() {
+				if p.OnOpenDownloadPath != nil {
+					p.OnOpenDownloadPath(p.Get(keyAdvancedDownloadPath, ""))
+				}
+			},
+		})
+		settingsCardDivider(c, 142)
 		advancedSwitchRow(c, p, keyAdvancedAskDownloadPath, "下载前询问路径",
 			"每次保存文件前确认目录", "ask-path", false)
 		settingsCardDivider(c, 142)

@@ -23,6 +23,7 @@ import (
 
 	"github.com/idealisan/white-sail/internal/cache"
 	"github.com/idealisan/white-sail/internal/domain"
+	"github.com/idealisan/white-sail/internal/osapi"
 	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/view"
@@ -43,6 +44,8 @@ type Deps struct {
 	DataDir   string
 	NewClient ClientFactory
 	Version   string
+	// OS 是操作系统能力实现（系统设置 / 钥匙串 / 系统通知）。为空时退回 osapi.Default()。
+	OS osapi.Service
 }
 
 // pendingMsg 是本地乐观消息：tg.Message 原始结构 + 本地发送状态。
@@ -64,6 +67,7 @@ type App struct {
 	dataDir   string
 	newClient ClientFactory
 	settings  domain.Settings
+	os        osapi.Service
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -119,6 +123,10 @@ func New(deps Deps) (*App, error) {
 	if version == "" {
 		version = defaultVersion
 	}
+	osService := deps.OS
+	if osService == nil {
+		osService = osapi.Default()
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 
 	a := &App{
@@ -127,6 +135,7 @@ func New(deps Deps) (*App, error) {
 		dataDir:      deps.DataDir,
 		newClient:    factory,
 		settings:     settings,
+		os:           osService,
 		ctx:          ctx,
 		cancel:       cancel,
 		lastMessages: make(map[int64]*tg.Message),

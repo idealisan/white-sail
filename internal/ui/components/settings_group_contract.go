@@ -10,6 +10,8 @@
 //   - 含用户隐私的值（如密码）不得写入
 package components
 
+import "github.com/idealisan/white-sail/internal/view"
+
 // SettingGroupProps 传给每个分组组件的统一参数。
 type SettingGroupProps struct {
 	// Get 读取设置值，key 不存在时返回 defaultValue。
@@ -20,6 +22,23 @@ type SettingGroupProps struct {
 	Values map[string]string
 	// OpenSubPage 打开叶子子页面（docs/033），由团队组件的入口条目调用。
 	OpenSubPage func(id string)
+
+	// 账号级设置（真实接入网络层 / 操作系统层）。
+	Account view.AccountSettingsView
+
+	OnPrivacyLevel       func(key, level string)
+	OnPrivacyRefresh     func()
+	OnSessionsRefresh    func()
+	OnTerminateSession   func(hash int64)
+	OnSetCloudPassword   func(newPassword, oldPassword, hint string)
+	OnSetSensitive       func(enabled bool)
+	OnSavePasscode       func(secret string)
+	OnVerifyPasscode     func(secret string) bool
+	OnDisablePasscode    func()
+	OnOpenAudioSettings  func()
+	OnOpenNotifySettings func()
+	OnTestNotification   func()
+	OnOpenDownloadPath   func(path string)
 }
 
 // settingGroupProps 把 SettingsContentProps 的转换适配为分组组件契约。
@@ -48,6 +67,21 @@ func settingGroupProps(p SettingsContentProps) SettingGroupProps {
 		Set:         func(k, v string) func() { set(k, v); return nil },
 		Values:      p.SettingValues,
 		OpenSubPage: openSub,
+
+		Account:              p.Account,
+		OnPrivacyLevel:       p.OnPrivacyLevel,
+		OnPrivacyRefresh:     p.OnPrivacyRefresh,
+		OnSessionsRefresh:    p.OnSessionsRefresh,
+		OnTerminateSession:   p.OnTerminateSession,
+		OnSetCloudPassword:   p.OnSetCloudPassword,
+		OnSetSensitive:       p.OnSetSensitive,
+		OnSavePasscode:       p.OnSavePasscode,
+		OnVerifyPasscode:     p.OnVerifyPasscode,
+		OnDisablePasscode:    p.OnDisablePasscode,
+		OnOpenAudioSettings:  p.OnOpenAudioSettings,
+		OnOpenNotifySettings: p.OnOpenNotifySettings,
+		OnTestNotification:   p.OnTestNotification,
+		OnOpenDownloadPath:   p.OnOpenDownloadPath,
 	}
 }
 

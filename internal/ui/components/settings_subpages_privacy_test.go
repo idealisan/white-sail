@@ -4,6 +4,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/idealisan/white-sail/internal/view"
 )
 
 // 隐私子页面测试：每个 id 渲染对应条目，且敏感输入不写入设置存储。
@@ -36,13 +38,13 @@ func TestPrivacySubPagesRenderItems(t *testing.T) {
 			texts: []string{"断开所有连接", "已登录的网站"},
 		},
 		{
+			// 会话列表来自账号真实数据；空列表时只有本机行、刷新行与自动终止枚举。
 			id: subPrivacySessions,
 			labels: []string{
-				"info-entry-privacy-page-sessions-current", "info-entry-privacy-page-sessions-terminate-all",
-				"info-entry-privacy-page-sessions-incomplete", "info-entry-privacy-page-sessions-other",
+				"privacy-sessions-current", "privacy-sessions-refresh",
 				"privacy-choice-sessions-auto-end",
 			},
-			texts: []string{"当前会话", "终止其他所有会话", "未完成的登录", "其他会话", "不活跃则自动终止"},
+			texts: []string{"当前会话", "刷新会话列表", "不活跃则自动终止"},
 		},
 		{
 			id: subPrivacyTTL,
@@ -98,7 +100,6 @@ func TestPrivacySubPageEntriesWriteSetting(t *testing.T) {
 	}{
 		{subPrivacyBlocked, "info-entry-privacy-page-blocked-add", "info-ok"},
 		{subPrivacyWebsites, "info-entry-privacy-page-websites-disconnect-all", "info-ok"},
-		{subPrivacySessions, "info-entry-privacy-page-sessions-terminate-all", "info-ok"},
 		{subPrivacyTTL, "info-entry-privacy-page-ttl-apply-existing", "info-ok"},
 		{subPrivacyPasskeys, "info-entry-privacy-page-passkeys-create", "info-ok"},
 	}
@@ -187,7 +188,9 @@ func TestLocalPasscodeDialogMismatch(t *testing.T) {
 
 // 本地密码：弹层两次输入一致 → 关闭弹层并进入管理页（出现修改密码入口）。
 func TestLocalPasscodeDialogCreates(t *testing.T) {
-	p, _ := privacyTestProps()
+	p, values := privacyTestProps()
+	// 模拟 app 层：钥匙串写入成功后把启用标记写进设置，驱动页面切到管理态。
+	p.OnSavePasscode = func(secret string) { values[keyPrivacyPasscode] = "on" }
 	tester := privacySubPageTester(t, subPrivacyLocalPass, p)
 	tester.Frame()
 	if err := tester.Click("privacy-local-enable"); err != nil {
@@ -208,5 +211,61 @@ func TestLocalPasscodeDialogCreates(t *testing.T) {
 	}
 	if _, ok := tester.Find("privacy-input-local-check"); ok {
 		t.Fatalf("创建成功后弹层应关闭")
+	}
+}
+
+// 会话列表：渲染网络层返回的真实会话，点击其它设备条目弹出确认层（不弹示例说明）。
+func TestPrivacySessionsRenderRealList(t *testing.T) {
+	p, _ := privacyTestProps()
+	p.Account.Sessions = []view.SessionRow{
+		{Hash: 7, Current: true, AppName: "白帆", Platform: "macOS", Location: "本地", Active: "2026-01-01 10:00"},
+		{Hash: 11, AppName: "白帆", Platform: "iOS", Location: "上海", IP: "10.0.0.2"},
+	}
+	terminated := int64(-1)
+	p.OnTerminateSession = func(hash int64) { terminated = hash }
+	tester := privacySubPageTester(t, subPrivacySessions, p)
+	tester.Frame()
+	for _, label := range []string{"privacy-sessions-current", "privacy-session-item-11", "privacy-sessions-terminate-all"} {
+		if _, ok := tester.Find(label); !ok {
+			t.Fatalf("会话子页缺少 %q，实际: %v", label, tester.Texts())
+		}
+	}
+	if err := tester.Click("privacy-session-item-11"); err != nil {
+		t.Fatalf("点击其它设备会话失败: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("confirm-ok"); err != nil {
+		t.Fatalf("确认终止会话失败: %v", err)
+	}
+	if terminated != 11 {
+		t.Fatalf("OnTerminateSession 收到 %d，期望 11", terminated)
+	}
+}
+
+// 本地密码：创建成功后由回调写入钥匙串，不再写进设置存储。
+func TestLocalPasscodeUsesKeychainCallback(t *testing.T) {
+	p, values := privacyTestProps()
+	saved := ""
+	p.OnSavePasscode = func(secret string) { saved = secret }
+	tester := privacySubPageTester(t, subPrivacyLocalPass, p)
+	tester.Frame()
+	if err := tester.Click("privacy-local-enable"); err != nil {
+		t.Fatalf("点击启用入口失败: %v", err)
+	}
+	tester.Frame()
+	tester.Click("pwd-input-local-create")
+	tester.Type("abc123")
+	tester.Click("pwd-input-local-check")
+	tester.Type("abc123")
+	tester.Frame()
+	if err := tester.Click("pwd-submit"); err != nil {
+		t.Fatalf("点击创建失败: %v", err)
+	}
+	tester.Frame()
+	if saved != "abc123" {
+		t.Fatalf("应把密码交给钥匙串回调，实际 %q", saved)
+	}
+	if v := values[keyPrivacyPasscode]; v != "" {
+		t.Fatalf("密码不得写入设置存储，实际 %q", v)
 	}
 }

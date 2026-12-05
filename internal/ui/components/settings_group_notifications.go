@@ -141,6 +141,7 @@ func NotificationsGroupSection(c *ui.Context, p SettingGroupProps) {
 	notifyEventsCallsCard(c, p)
 	notifyBadgeCard(c, p)
 	notifySystemCard(c, p)
+	notifyOSCard(c, p)
 }
 
 // notifyMultiAccountCard 多账号：显示来自所有账号的通知。
@@ -285,6 +286,32 @@ func notifySystemCard(c *ui.Context, p SettingGroupProps) {
 		settingsCardDivider(c, 150)
 		notifyIntItem(c, p, keyNotifyCount,
 			"同时显示数量", "最多同时显示的通知数", "count", 3, 1, 5)
+	})
+}
+
+// notifyOSCard 系统集成：打开本应用的系统通知设置、发送测试通知。
+// 两项都调用操作系统能力（osapi），失败由 app 层给出提示。
+func notifyOSCard(c *ui.Context, p SettingGroupProps) {
+	settingsCard(c, func() {
+		SettingItem(c, SettingItemProps{
+			Title: "打开系统通知设置", Subtitle: "在系统设置中管理本应用的通知权限",
+			Label: "notify-item-open-settings", Trailing: "›",
+			OnClick: func() {
+				if p.OnOpenNotifySettings != nil {
+					p.OnOpenNotifySettings()
+				}
+			},
+		})
+		settingsCardDivider(c, 150)
+		SettingItem(c, SettingItemProps{
+			Title: "发送测试通知", Subtitle: "确认系统通知已授权并正常工作",
+			Label: "notify-item-test", Trailing: "发送 ›",
+			OnClick: func() {
+				if p.OnTestNotification != nil {
+					p.OnTestNotification()
+				}
+			},
+		})
 	})
 }
 

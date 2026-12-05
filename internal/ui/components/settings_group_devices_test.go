@@ -9,6 +9,8 @@ import (
 // 设备与通话分组：覆盖 docs/033 第⑥节各类条目，开关/选择/入口点击后经 p.Set 回写。
 func TestDevicesGroupSectionRendersAndSets(t *testing.T) {
 	p, _, records := newGroupProps()
+	openedAudio := false
+	p.OnOpenAudioSettings = func() { openedAudio = true }
 	tester := renderGroup(t, func(c *ui.Context, p SettingGroupProps) {
 		DevicesGroupSection(c, p)
 	}, p)
@@ -19,7 +21,7 @@ func TestDevicesGroupSectionRendersAndSets(t *testing.T) {
 		"devices-item-same-for-calls", "devices-switch-same-for-calls",
 		"devices-item-camera", "devices-select-camera",
 		"devices-item-accept-calls", "devices-switch-accept-calls",
-		"info-entry-devices-open-audio",
+		"devices-open-audio",
 	}
 	for _, label := range wantLabels {
 		if _, ok := tester.Find(label); !ok {
@@ -35,13 +37,13 @@ func TestDevicesGroupSectionRendersAndSets(t *testing.T) {
 	if err := tester.Click("devices-switch-accept-calls"); err != nil {
 		t.Fatalf("点击接听通话开关失败: %v", err)
 	}
-	// 点击「打开系统音频设置」入口，弹出说明弹层（不再写标记值）。
-	if err := tester.Click("info-entry-devices-open-audio"); err != nil {
+	// 点击「打开系统音频设置」入口，调用操作系统能力回调。
+	if err := tester.Click("devices-open-audio"); err != nil {
 		t.Fatalf("点击系统音频设置入口失败: %v", err)
 	}
 	tester.Frame()
-	if _, ok := tester.Find("info-ok"); !ok {
-		t.Fatalf("点击系统音频设置应弹出说明弹层")
+	if !openedAudio {
+		t.Fatalf("点击系统音频设置应调用 OnOpenAudioSettings")
 	}
 
 	want := []settingKV{

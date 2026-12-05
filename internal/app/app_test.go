@@ -440,6 +440,33 @@ func (f *fakeClient) Close() error {
 	return nil
 }
 
+// 账号级设置的 fake 实现：返回零值，供不关注网络细节的测试满足接口。
+func (f *fakeClient) SetPrivacy(context.Context, telegram.PrivacyKey, telegram.PrivacyLevel) error {
+	return nil
+}
+func (f *fakeClient) GetPrivacy(context.Context, telegram.PrivacyKey) (telegram.PrivacyLevel, error) {
+	return telegram.PrivacyContacts, nil
+}
+func (f *fakeClient) ListSessions(context.Context) ([]telegram.SessionInfo, error) { return nil, nil }
+func (f *fakeClient) ResetSession(context.Context, int64) error                    { return nil }
+func (f *fakeClient) ResetOtherSessions(context.Context) (int, error)              { return 0, nil }
+func (f *fakeClient) PasswordState(context.Context) (telegram.PasswordState, error) {
+	return telegram.PasswordState{}, nil
+}
+func (f *fakeClient) SetCloudPassword(context.Context, string, string, string) error { return nil }
+func (f *fakeClient) DisableCloudPassword(context.Context, string) error             { return nil }
+func (f *fakeClient) ContentSettings(context.Context) (telegram.ContentSettings, error) {
+	return telegram.ContentSettings{}, nil
+}
+func (f *fakeClient) SetSensitiveContent(context.Context, bool) error { return nil }
+func (f *fakeClient) GlobalNotifications(context.Context) (telegram.GlobalNotifications, error) {
+	return telegram.GlobalNotifications{}, nil
+}
+func (f *fakeClient) SetGlobalNotifications(context.Context, telegram.GlobalNotifications) error {
+	return nil
+}
+func (f *fakeClient) ConfirmedPhone(context.Context) (string, error) { return "+10000000000", nil }
+
 func clientFactory(c *fakeClient) ClientFactory {
 	return func(opts telegram.Options) (telegram.Client, error) {
 		c.mu.Lock()

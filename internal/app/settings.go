@@ -61,6 +61,14 @@ func (a *App) OnOpenSettingsSubPage(id string) {
 		s.SettingsSubPage = id
 		s.Error = ""
 	})
+	// 隐私子页需要账号数据：会话列表进入即拉取，其余子页刷新只读状态。
+	switch {
+	case strings.HasPrefix(id, "privacy-"):
+		if id == "privacy-sessions" {
+			a.OnSessionsRefresh()
+		}
+		a.OnRefreshAccountSettings()
+	}
 	slog.Info("app open settings subpage", "action", "app.settings_subpage_open", "id", id)
 }
 
@@ -233,6 +241,10 @@ func (a *App) OnSettingsSection(section view.SettingsSection) {
 		s.SettingsSection = section
 		s.Error = ""
 	})
+	// 隐私与安全分组一进入就读账号真实值（隐私规则 / 会话 / 两步验证）。
+	if section == view.SettingsPrivacy {
+		a.OnRefreshAccountSettings()
+	}
 	slog.Info("app select settings section", "action", "app.settings_section",
 		"section", section)
 }

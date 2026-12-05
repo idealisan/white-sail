@@ -251,6 +251,48 @@ type ProxyTestResult struct {
 	Reason    string
 }
 
+// AccountSettingsView 是设置页账号级设置的只读投影，全部来自网络层真实返回。
+type AccountSettingsView struct {
+	// PrivacyLevels 是各条隐私可见范围（key: privacy_phone 等 → all/contacts/none）。
+	PrivacyLevels map[string]string
+	// PrivacyBusy 是正在提交的隐私规则 key（用于禁用控件并显示进行中）。
+	PrivacyBusy string
+	// Sessions 是活跃会话列表（不含任何消息内容）。
+	Sessions []SessionRow
+	// SessionsBusy 表示正在拉取 / 终止会话。
+	SessionsBusy bool
+	// CloudPassword 是两步验证的只读状态。
+	CloudPassword CloudPasswordView
+	// SensitiveContent 是账号敏感内容开关。
+	SensitiveContent bool
+	// Capabilities 是各系统能力的可用性（audio_settings / notifications / keychain）。
+	Capabilities map[string]CapabilityView
+}
+
+// SessionRow 是一条活跃会话的可展示信息。
+type SessionRow struct {
+	Hash     int64
+	Current  bool
+	Device   string
+	Platform string
+	AppName  string
+	Location string
+	IP       string
+	Active   string // 最近活跃时间（已格式化，可空）
+}
+
+// CloudPasswordView 是两步验证的服务端只读状态。
+type CloudPasswordView struct {
+	Enabled bool
+	Hint    string
+}
+
+// CapabilityView 描述一个系统能力是否可用；不可用时 Reason 给出原因。
+type CapabilityView struct {
+	Available bool
+	Reason    string
+}
+
 // State 是视图渲染所需的全部应用状态快照。此类型不含任何客户端引用，
 // 由 app 层从领域状态与 SQLite 缓存组装后传给 Renderer.SetState。
 type State struct {
@@ -299,6 +341,11 @@ type State struct {
 	// SettingValues 是 docs/033 各设置扩展项的当前值（key → 原始字符串）。
 	// 由 app 从 store 投影而来；UI 通过 OnSettingChanged 回写。
 	SettingValues map[string]string
+
+	// 账号级设置（真实接入 Telegram 网络层）。
+	// PrivacyRules 记录各条隐私可见范围的当前生效值；SessionList 是活跃会话；
+	// CloudPassword 是两步验证只读状态；Features 是系统能力可用性。
+	AccountSettings AccountSettingsView
 
 	// 代理展示字段。密码绝不进入 State，只在视图本地草稿中存在（AC-22）。
 	ProxyEnabled bool
@@ -354,6 +401,36 @@ type EventHandler interface {
 	// OnTestProxy 用表单草稿中的代理测试到 Telegram 服务器的连通性（015 AC-52）。
 	// pass 同样只来自视图本地草稿，绝不入 State 结果字段与日志。
 	OnTestProxy(proxyType, addr, port, user, pass string)
+
+	// ---- 账号级设置（真实接入网络层 / 操作系统层）----
+	// OnPrivacyLevelChanged 把某条隐私规则的可见范围写回 Telegram 账号。
+	OnPrivacyLevelChanged(key, level string)
+	// OnPrivacyRefresh 主动拉取全部隐私规则当前值。
+	OnPrivacyRefresh()
+	// OnSessionsRefresh 拉取活跃会话列表。
+	OnSessionsRefresh()
+	// OnTerminateSession 终止指定会话；hash 为 0 表示其它全部会话。
+	OnTerminateSession(hash int64)
+	// OnSetCloudPassword 设置两步验证密码（newPassword 空表示关闭）。
+	OnSetCloudPassword(newPassword, oldPassword, hint string)
+	// OnSetSensitiveContent 切换账号敏感内容开关。
+	OnSetSensitiveContent(enabled bool)
+	// OnRefreshAccountSettings 拉取所有账号级只读状态（会话 / 2FA / 内容开关）。
+	OnRefreshAccountSettings()
+	// OnSaveLocalPasscode 把本地密码写入系统钥匙串（由 UI 层调用，secret 不入日志）。
+	OnSaveLocalPasscode(secret string)
+	// OnVerifyLocalPasscode 校验本地密码。
+	OnVerifyLocalPasscode(secret string) bool
+	// OnDisableLocalPasscode 删除本机保存的本地密码。
+	OnDisableLocalPasscode()
+	// OnOpenSystemAudioSettings 打开系统声音设置（调用操作系统能力）。
+	OnOpenSystemAudioSettings()
+	// OnOpenNotificationsSettings 打开本应用系统通知设置。
+	OnOpenNotificationsSettings()
+	// OnTestNotification 发送一条测试通知，验证系统通知已授权。
+	OnTestNotification()
+	// OnOpenDownloadPath 在文件管理器中打开下载目录。
+	OnOpenDownloadPath(path string)
 }
 
 // Callbacks 是 EventHandler 的函数字段适配器：未设置的字段被忽略，
@@ -394,6 +471,21 @@ type Callbacks struct {
 	OnProxyCancelEditFn      func()
 	OnSaveProxyFn            func(id, proxyType, addr, port, user, pass string)
 	OnTestProxyFn            func(proxyType, addr, port, user, pass string)
+
+	OnPrivacyLevelChangedFn       func(key, level string)
+	OnPrivacyRefreshFn            func()
+	OnSessionsRefreshFn           func()
+	OnTerminateSessionFn          func(hash int64)
+	OnSetCloudPasswordFn          func(newPassword, oldPassword, hint string)
+	OnSetSensitiveContentFn       func(enabled bool)
+	OnRefreshAccountSettingsFn    func()
+	OnSaveLocalPasscodeFn         func(secret string)
+	OnVerifyLocalPasscodeFn       func(secret string) bool
+	OnDisableLocalPasscodeFn      func()
+	OnOpenSystemAudioSettingsFn   func()
+	OnOpenNotificationsSettingsFn func()
+	OnTestNotificationFn          func()
+	OnOpenDownloadPathFn          func(path string)
 }
 
 func (c Callbacks) OnSubmitCredentials(apiID, apiHash string) {
@@ -573,5 +665,77 @@ func (c Callbacks) OnSaveProxy(id, proxyType, addr, port, user, pass string) {
 func (c Callbacks) OnTestProxy(proxyType, addr, port, user, pass string) {
 	if c.OnTestProxyFn != nil {
 		c.OnTestProxyFn(proxyType, addr, port, user, pass)
+	}
+}
+
+func (c Callbacks) OnPrivacyLevelChanged(key, level string) {
+	if c.OnPrivacyLevelChangedFn != nil {
+		c.OnPrivacyLevelChangedFn(key, level)
+	}
+}
+func (c Callbacks) OnPrivacyRefresh() {
+	if c.OnPrivacyRefreshFn != nil {
+		c.OnPrivacyRefreshFn()
+	}
+}
+func (c Callbacks) OnSessionsRefresh() {
+	if c.OnSessionsRefreshFn != nil {
+		c.OnSessionsRefreshFn()
+	}
+}
+func (c Callbacks) OnTerminateSession(hash int64) {
+	if c.OnTerminateSessionFn != nil {
+		c.OnTerminateSessionFn(hash)
+	}
+}
+func (c Callbacks) OnSetCloudPassword(newPassword, oldPassword, hint string) {
+	if c.OnSetCloudPasswordFn != nil {
+		c.OnSetCloudPasswordFn(newPassword, oldPassword, hint)
+	}
+}
+func (c Callbacks) OnSetSensitiveContent(enabled bool) {
+	if c.OnSetSensitiveContentFn != nil {
+		c.OnSetSensitiveContentFn(enabled)
+	}
+}
+func (c Callbacks) OnRefreshAccountSettings() {
+	if c.OnRefreshAccountSettingsFn != nil {
+		c.OnRefreshAccountSettingsFn()
+	}
+}
+func (c Callbacks) OnSaveLocalPasscode(secret string) {
+	if c.OnSaveLocalPasscodeFn != nil {
+		c.OnSaveLocalPasscodeFn(secret)
+	}
+}
+func (c Callbacks) OnVerifyLocalPasscode(secret string) bool {
+	if c.OnVerifyLocalPasscodeFn != nil {
+		return c.OnVerifyLocalPasscodeFn(secret)
+	}
+	return false
+}
+func (c Callbacks) OnDisableLocalPasscode() {
+	if c.OnDisableLocalPasscodeFn != nil {
+		c.OnDisableLocalPasscodeFn()
+	}
+}
+func (c Callbacks) OnOpenSystemAudioSettings() {
+	if c.OnOpenSystemAudioSettingsFn != nil {
+		c.OnOpenSystemAudioSettingsFn()
+	}
+}
+func (c Callbacks) OnOpenNotificationsSettings() {
+	if c.OnOpenNotificationsSettingsFn != nil {
+		c.OnOpenNotificationsSettingsFn()
+	}
+}
+func (c Callbacks) OnTestNotification() {
+	if c.OnTestNotificationFn != nil {
+		c.OnTestNotificationFn()
+	}
+}
+func (c Callbacks) OnOpenDownloadPath(path string) {
+	if c.OnOpenDownloadPathFn != nil {
+		c.OnOpenDownloadPathFn(path)
 	}
 }

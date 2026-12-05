@@ -61,6 +61,22 @@ type Client interface {
 	HistoryAround(ctx context.Context, chatID int64, offsetID int64, limit int) ([]*tg.Message, error)
 	SendText(ctx context.Context, chatID int64, text string) (*tg.Message, error)
 	OnUpdate(func(chatID int64, m *tg.Message))
+
+	// 账号级设置（AC: 设置项真实接入网络层）。
+	SetPrivacy(ctx context.Context, key PrivacyKey, level PrivacyLevel) error
+	GetPrivacy(ctx context.Context, key PrivacyKey) (PrivacyLevel, error)
+	ListSessions(ctx context.Context) ([]SessionInfo, error)
+	ResetSession(ctx context.Context, hash int64) error
+	ResetOtherSessions(ctx context.Context) (int, error)
+	PasswordState(ctx context.Context) (PasswordState, error)
+	SetCloudPassword(ctx context.Context, newPassword, oldPassword, hint string) error
+	DisableCloudPassword(ctx context.Context, oldPassword string) error
+	ContentSettings(ctx context.Context) (ContentSettings, error)
+	SetSensitiveContent(ctx context.Context, enabled bool) error
+	GlobalNotifications(ctx context.Context) (GlobalNotifications, error)
+	SetGlobalNotifications(ctx context.Context, n GlobalNotifications) error
+	ConfirmedPhone(ctx context.Context) (string, error)
+
 	Close() error
 }
 

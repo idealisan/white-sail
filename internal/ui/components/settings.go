@@ -187,6 +187,24 @@ type SettingsContentProps struct {
 	SubPage       string          // 当前子页面 id，空为分组主页
 	CloseSubPage  func()          // 返回分组主页
 
+	// 账号级设置（真实接入网络层 / 操作系统层）。
+	Account view.AccountSettingsView
+
+	// 账号级操作回调。
+	OnPrivacyLevel       func(key, level string)
+	OnPrivacyRefresh     func()
+	OnSessionsRefresh    func()
+	OnTerminateSession   func(hash int64)
+	OnSetCloudPassword   func(newPassword, oldPassword, hint string)
+	OnSetSensitive       func(enabled bool)
+	OnSavePasscode       func(secret string)
+	OnVerifyPasscode     func(secret string) bool
+	OnDisablePasscode    func()
+	OnOpenAudioSettings  func()
+	OnOpenNotifySettings func()
+	OnTestNotification   func()
+	OnOpenDownloadPath   func(path string)
+
 	// 账号分节
 	AccountPhone, AccountPhoneFull      string
 	AccountUsername, AccountDisplayName string

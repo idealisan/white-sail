@@ -202,12 +202,19 @@ func privacyVisibilityCard(c *ui.Context, p SettingGroupProps) {
 		settingsCard(c, func() {
 			anchor := ui.Column(c).Fill()
 			open := PickDialogOpen(anchor, "privacy-rule-"+it.name)
+			// 优先用网络层返回的生效值；离线 / 未登录时回落到本地缓存或默认。
 			current := p.Get(it.key, it.def)
+			if v, ok := p.Account.PrivacyLevels[it.key]; ok && v != "" {
+				current = v
+			}
 			currentLabel := "所有人"
 			for i, v := range values {
 				if v == current {
 					currentLabel = labels[i]
 				}
+			}
+			if p.Account.PrivacyBusy == it.key {
+				currentLabel = "保存中…"
 			}
 			anchor.Children(func() {
 				SettingItem(c, SettingItemProps{
@@ -217,7 +224,12 @@ func privacyVisibilityCard(c *ui.Context, p SettingGroupProps) {
 				})
 			})
 			PickDialog(c, open, it.title+"可见范围", labels, func(i int) {
-				p.Set(it.key, values[i])
+				level := values[i]
+				if p.OnPrivacyLevel != nil {
+					p.OnPrivacyLevel(it.key, level)
+					return
+				}
+				p.Set(it.key, level)
 			})
 		})
 	}

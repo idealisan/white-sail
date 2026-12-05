@@ -82,8 +82,166 @@ type Client struct {
 	HistoryAroundFn func(chatID int64, offsetID int64, limit int) ([]*tg.Message, error)
 	SendTextFn      func(chatID int64, text string) (*tg.Message, error)
 
+	// 账号级设置的合成返回值与记录（AC: 设置项真实接入网络层）。
+	PrivacyResult               map[telegram.PrivacyKey]telegram.PrivacyLevel
+	PrivacyCalls                []PrivacyCall
+	PrivacyErr                  error
+	SessionsResult              []telegram.SessionInfo
+	SessionsErr                 error
+	ResetSessionCalls           []int64
+	ResetSessionErr             error
+	PasswordStateResult         telegram.PasswordState
+	PasswordStateErr            error
+	SetCloudPasswordCalls       []CloudPasswordCall
+	SetCloudPasswordErr         error
+	DisableCloudPasswordCalls   []string
+	ContentSettingsResult       telegram.ContentSettings
+	ContentSettingsErr          error
+	SetSensitiveCalls           []bool
+	GlobalNotificationsResult   telegram.GlobalNotifications
+	GlobalNotificationsErr      error
+	SetGlobalNotificationsCalls []telegram.GlobalNotifications
+
 	callback   func(int64, *tg.Message)
 	StartBlock chan struct{}
+}
+
+// PrivacyCall 记录一次 SetPrivacy 调用。
+type PrivacyCall struct {
+	Key   telegram.PrivacyKey
+	Level telegram.PrivacyLevel
+}
+
+// CloudPasswordCall 记录一次 SetCloudPassword 调用的非敏感元数据（不保存密码）。
+type CloudPasswordCall struct {
+	NewLen int
+	OldLen int
+	Hint   string
+}
+
+// SetPrivacy 记录设置值并保存到内存，模拟服务端已生效（合成数据）。
+func (c *Client) SetPrivacy(_ context.Context, key telegram.PrivacyKey, level telegram.PrivacyLevel) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.PrivacyErr != nil {
+		return c.PrivacyErr
+	}
+	if c.PrivacyResult == nil {
+		c.PrivacyResult = map[telegram.PrivacyKey]telegram.PrivacyLevel{}
+	}
+	c.PrivacyResult[key] = level
+	c.PrivacyCalls = append(c.PrivacyCalls, PrivacyCall{Key: key, Level: level})
+	return nil
+}
+
+func (c *Client) GetPrivacy(_ context.Context, key telegram.PrivacyKey) (telegram.PrivacyLevel, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if l, ok := c.PrivacyResult[key]; ok {
+		return l, nil
+	}
+	return telegram.PrivacyContacts, nil
+}
+
+func (c *Client) ListSessions(context.Context) ([]telegram.SessionInfo, error) {
+	return c.SessionsResult, c.SessionsErr
+}
+
+func (c *Client) ResetSession(_ context.Context, hash int64) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ResetSessionErr != nil {
+		return c.ResetSessionErr
+	}
+	c.ResetSessionCalls = append(c.ResetSessionCalls, hash)
+	kept := c.SessionsResult[:0]
+	for _, s := range c.SessionsResult {
+		if s.Hash != hash {
+			kept = append(kept, s)
+		}
+	}
+	c.SessionsResult = kept
+	return nil
+}
+
+func (c *Client) ResetOtherSessions(ctx context.Context) (int, error) {
+	sessions, err := c.ListSessions(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, s := range sessions {
+		if s.Current {
+			continue
+		}
+		if err := c.ResetSession(ctx, s.Hash); err == nil {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (c *Client) PasswordState(context.Context) (telegram.PasswordState, error) {
+	return c.PasswordStateResult, c.PasswordStateErr
+}
+
+func (c *Client) SetCloudPassword(_ context.Context, newPassword, oldPassword, hint string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.SetCloudPasswordErr != nil {
+		return c.SetCloudPasswordErr
+	}
+	c.SetCloudPasswordCalls = append(c.SetCloudPasswordCalls, CloudPasswordCall{
+		NewLen: len(newPassword), OldLen: len(oldPassword), Hint: hint,
+	})
+	c.PasswordStateResult.Enabled = newPassword != ""
+	return nil
+}
+
+func (c *Client) DisableCloudPassword(_ context.Context, oldPassword string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.SetCloudPasswordErr != nil {
+		return c.SetCloudPasswordErr
+	}
+	c.DisableCloudPasswordCalls = append(c.DisableCloudPasswordCalls, oldPassword)
+	c.PasswordStateResult.Enabled = false
+	return nil
+}
+
+func (c *Client) ContentSettings(context.Context) (telegram.ContentSettings, error) {
+	return c.ContentSettingsResult, c.ContentSettingsErr
+}
+
+func (c *Client) SetSensitiveContent(_ context.Context, enabled bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ContentSettingsErr != nil {
+		return c.ContentSettingsErr
+	}
+	c.SetSensitiveCalls = append(c.SetSensitiveCalls, enabled)
+	c.ContentSettingsResult.SensitiveEnabled = enabled
+	return nil
+}
+
+func (c *Client) GlobalNotifications(context.Context) (telegram.GlobalNotifications, error) {
+	return c.GlobalNotificationsResult, c.GlobalNotificationsErr
+}
+
+func (c *Client) SetGlobalNotifications(_ context.Context, n telegram.GlobalNotifications) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.GlobalNotificationsErr != nil {
+		return c.GlobalNotificationsErr
+	}
+	c.SetGlobalNotificationsCalls = append(c.SetGlobalNotificationsCalls, n)
+	c.GlobalNotificationsResult = n
+	return nil
+}
+
+// ConfirmedPhone 返回合成的已登录手机号，便于新设备登录流程测试。
+func (c *Client) ConfirmedPhone(context.Context) (string, error) {
+	return "+10000000000", nil
 }
 
 func (c *Client) Auth() telegram.AuthFlow {

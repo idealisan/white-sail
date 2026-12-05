@@ -65,6 +65,57 @@ func (a *App) settingsContent(c *ui.Context, stacked bool) {
 			a.handler.OnOpenSettingsSubPage(id)
 		},
 
+		Account: s.AccountSettings,
+		OnPrivacyLevel: func(key, level string) {
+			logAction("settings_privacy_level", "key", key, "level", level)
+			a.handler.OnPrivacyLevelChanged(key, level)
+		},
+		OnPrivacyRefresh: func() {
+			logAction("settings_privacy_refresh")
+			a.handler.OnPrivacyRefresh()
+		},
+		OnSessionsRefresh: func() {
+			logAction("settings_sessions_refresh")
+			a.handler.OnSessionsRefresh()
+		},
+		OnTerminateSession: func(hash int64) {
+			logAction("settings_terminate_session", "all", hash == 0)
+			a.handler.OnTerminateSession(hash)
+		},
+		OnSetCloudPassword: func(newPassword, oldPassword, hint string) {
+			logAction("settings_cloud_password", "new_len", len(newPassword))
+			a.handler.OnSetCloudPassword(newPassword, oldPassword, hint)
+		},
+		OnSetSensitive: func(enabled bool) {
+			logAction("settings_sensitive", "enabled", enabled)
+			a.handler.OnSetSensitiveContent(enabled)
+		},
+		OnSavePasscode: func(secret string) {
+			logAction("settings_save_passcode", "len", len(secret))
+			a.handler.OnSaveLocalPasscode(secret)
+		},
+		OnVerifyPasscode: a.handler.OnVerifyLocalPasscode,
+		OnDisablePasscode: func() {
+			logAction("settings_disable_passcode")
+			a.handler.OnDisableLocalPasscode()
+		},
+		OnOpenAudioSettings: func() {
+			logAction("settings_open_audio")
+			a.handler.OnOpenSystemAudioSettings()
+		},
+		OnOpenNotifySettings: func() {
+			logAction("settings_open_notify")
+			a.handler.OnOpenNotificationsSettings()
+		},
+		OnTestNotification: func() {
+			logAction("settings_test_notification")
+			a.handler.OnTestNotification()
+		},
+		OnOpenDownloadPath: func(path string) {
+			logAction("settings_open_download_path")
+			a.handler.OnOpenDownloadPath(path)
+		},
+
 		AccountPhone: s.Account.Phone, AccountPhoneFull: s.Account.PhoneFull,
 		AccountUsername: s.Account.Username, AccountDisplayName: s.Account.DisplayName,
 		ShowPhone: a.d.showPhone,

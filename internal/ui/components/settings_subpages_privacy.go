@@ -7,9 +7,12 @@ package components
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/idealisan/white-sail/internal/view"
 )
 
 // PrivacySubPage 隐私子页面分发：②-a 屏蔽用户、②-b 网站、②-c 会话、
@@ -150,11 +153,12 @@ func privacyBlockedPage(c *ui.Context, p SettingGroupProps) {
 			"选择要屏蔽的用户", "添加")
 	})
 	HintSetting(c, "屏蔽列表支持搜索；每个条目可单独解除屏蔽。")
-	// 列表项只展示合成占位，不读取任何真实用户数据。
+	// 屏蔽列表来自账号，由网络层写入；离线时给出明确说明，不展示示例数据。
 	settingsCard(c, func() {
-		ConfirmEntry(c, "blocked-unblock", "已屏蔽的用户", "示例条目，可逐个解除屏蔽",
-			"privacy-blocked-list", "解除 ›",
-			"解除屏蔽", "解除", "确定解除对该用户的屏蔽？", false, func() {})
+		SettingItem(c, SettingItemProps{
+			Title: "已屏蔽的用户", Subtitle: "屏蔽与解除由服务器处理，列表在联网后自动同步",
+			Label: "privacy-blocked-list", Trailing: "联网后同步",
+		})
 	})
 }
 
@@ -167,29 +171,82 @@ func privacyWebsitesPage(c *ui.Context, p SettingGroupProps) {
 	})
 	HintSetting(c, "每个已登录条目可查看 IP、位置与登录时间并单独断开。")
 	settingsCard(c, func() {
-		ConfirmEntry(c, "websites-disconnect-one", "已登录的网站", "示例条目，可查看信息并断开",
-			"privacy-websites-list", "断开 ›",
-			"断开连接", "断开", "确定断开该网站的登录？", true, func() {})
+		SettingItem(c, SettingItemProps{
+			Title: "已登录的网站", Subtitle: "网站授权列表由服务器维护，联网后可见",
+			Label: "privacy-websites-list", Trailing: "联网后同步",
+		})
 	})
 }
 
 // ---------- ②-c 活跃会话 ----------
 
+// privacySessionsPage 渲染账号真实的活跃会话：卡片里是本机，然后是其它设备。
+// 列表由 OnSessionsRefresh 拉取，终止单个会话经 OnTerminateSession(hash)。
 func privacySessionsPage(c *ui.Context, p SettingGroupProps) {
+	var current *view.SessionRow
+	others := make([]view.SessionRow, 0, len(p.Account.Sessions))
+	for i := range p.Account.Sessions {
+		s := p.Account.Sessions[i]
+		if s.Current && current == nil {
+			copied := s
+			current = &copied
+			continue
+		}
+		others = append(others, s)
+	}
+
+	// 本机会话：只读展示（不允许终止当前设备）。
 	settingsCard(c, func() {
-		privacyPageEntry(c, p, keyPrivacyCurrent, "sessions-current",
-			"当前会话", "本机设备信息", "本机")
-		settingsCardDivider(c, 150)
-		privacyPageEntry(c, p, keyPrivacyTerminate, "sessions-terminate-all",
-			"终止其他所有会话", "退出其他已登录设备", "终止")
-		settingsCardDivider(c, 150)
-		privacyPageEntry(c, p, keyPrivacyIncomplete, "sessions-incomplete",
-			"未完成的登录", "查看待确认的登录请求", "0")
-		settingsCardDivider(c, 150)
-		privacyPageEntry(c, p, keyPrivacyOther, "sessions-other",
-			"其他会话", "查看或重命名已登录设备", "0")
+		title, sub := "当前会话", "本机设备"
+		if current != nil {
+			title = sessionTitle(*current)
+			sub = sessionSubtitle(*current)
+		}
+		SettingItem(c, SettingItemProps{
+			Title: title, Subtitle: sub, Label: "privacy-sessions-current", Trailing: "本机",
+		})
+	})
+
+	settingsCard(c, func() {
+		SettingItem(c, SettingItemProps{
+			Title: "刷新会话列表", Subtitle: "重新读取全部已登录设备",
+			Label: "privacy-sessions-refresh", Trailing: sessionsTrailing(p),
+			OnClick: func() {
+				if p.OnSessionsRefresh != nil && !p.Account.SessionsBusy {
+					p.OnSessionsRefresh()
+				}
+			},
+		})
+		if len(others) > 0 {
+			settingsCardDivider(c, 15)
+			ConfirmEntry(c, "sessions-terminate-all", "终止其他所有会话",
+				fmt.Sprintf("将退出其余 %d 台设备", len(others)),
+				"privacy-sessions-terminate-all", "终止 ›",
+				"终止其他所有会话", "终止", "确定退出除本机外的所有已登录设备？", false,
+				func() {
+					if p.OnTerminateSession != nil {
+						p.OnTerminateSession(0)
+					}
+				})
+		}
 	})
 	HintSetting(c, "会话列表每 24 小时自动刷新。")
+
+	// 其它设备：逐个展示并可单独终止。
+	for _, s := range others {
+		s := s
+		settingsCard(c, func() {
+			ConfirmEntry(c, fmt.Sprintf("session-%d", s.Hash), sessionTitle(s), sessionSubtitle(s),
+				fmt.Sprintf("privacy-session-item-%d", s.Hash), "终止 ›",
+				"终止会话", "终止", "确定退出该设备的登录？", false,
+				func() {
+					if p.OnTerminateSession != nil {
+						p.OnTerminateSession(s.Hash)
+					}
+				})
+		})
+	}
+
 	settingsCard(c, func() {
 		privacyPageEnumItem(c, p, keyPrivacyAutoEnd, "sessions-auto-end",
 			"不活跃则自动终止", "长期不使用的会话自动退出", "off", []privacyOption{
@@ -199,6 +256,46 @@ func privacySessionsPage(c *ui.Context, p SettingGroupProps) {
 				{value: "3m", label: "3 个月"},
 			})
 	})
+}
+
+// sessionTitle 由应用名 / 平台 / 设备拼出会话标题。
+func sessionTitle(s view.SessionRow) string {
+	switch {
+	case s.AppName != "" && s.Platform != "":
+		return s.AppName + " · " + s.Platform
+	case s.Platform != "":
+		return s.Platform
+	case s.Device != "":
+		return s.Device
+	default:
+		return "未知设备"
+	}
+}
+
+// sessionSubtitle 拼出位置、IP 与最近活跃时间（全部是非消息元数据）。
+func sessionSubtitle(s view.SessionRow) string {
+	parts := make([]string, 0, 3)
+	if s.Location != "" {
+		parts = append(parts, s.Location)
+	}
+	if s.IP != "" {
+		parts = append(parts, s.IP)
+	}
+	if s.Active != "" {
+		parts = append(parts, "最近活跃 "+s.Active)
+	}
+	if len(parts) == 0 {
+		return "暂无更多信息"
+	}
+	return strings.Join(parts, " · ")
+}
+
+// sessionsTrailing 返回刷新条目的右侧文字。
+func sessionsTrailing(p SettingGroupProps) string {
+	if p.Account.SessionsBusy {
+		return "加载中…"
+	}
+	return fmt.Sprintf("%d 台 ›", len(p.Account.Sessions))
 }
 
 // ---------- ②-d 全局 TTL ----------
@@ -233,41 +330,34 @@ func privacyPasskeysPage(c *ui.Context, p SettingGroupProps) {
 			"创建 Passkey", "通过生物识别注册新通行密钥", "创建")
 	})
 	HintSetting(c, "Passkey 列表可逐个删除，删除后需要用其它方式重新登录。")
+	// 通行密钥由系统凭证管理器与服务器共同托管，本客户端只展示状态入口。
 	settingsCard(c, func() {
-		ConfirmEntry(c, "passkeys-delete", "Passkey", "示例条目，可逐个删除",
-			"privacy-passkeys-list", "删除 ›",
-			"删除 Passkey", "删除", "确定删除该 Passkey？删除后需用其它方式重新登录。", true, func() {})
+		SettingItem(c, SettingItemProps{
+			Title: "已注册的 Passkey", Subtitle: "列表由系统凭证管理器维护，联网后可见",
+			Label: "privacy-passkeys-list", Trailing: "联网后同步",
+		})
 	})
 }
 
 // ---------- ②-f 云密码（2FA 流程）----------
 
-// privacyCloudPasswordPage 用卡片区块呈现设置/输入/管理/提示/邮箱各步骤。
-// 所有密码与邮箱输入只存局部状态，不写入设置存储。
-// cloudWizardState 是云密码向导的跨帧状态（只存在本次会话，不写 SQLite）。
-type cloudWizardState struct {
-	Enabled bool   // 是否已启用两步验证
-	Hint    string // 密码提示（敏感，仅会话内）
-	Email   string // 恢复邮箱（敏感，仅会话内）
-}
-
 // privacyCloudPasswordPage 对齐 Telegram Desktop 两步验证：未设置时是一行「设置两步验证」
-// 入口，点击弹出密码弹层（设置+确认）；设置后可在此修改密码、填写密码提示与恢复邮箱。
-// 密码等敏感值只在内存，不写入本地设置。
+// 入口，点击弹出密码弹层（设置+确认），提交后调用网络层写入账号；已启用时展示服务端状态，
+// 并提供修改密码 / 关闭两步验证。密码等敏感值只在弹层内瞬时使用，绝不落库、不入日志。
 func privacyCloudPasswordPage(c *ui.Context, p SettingGroupProps) {
-	t := c.Theme()
 	anchor := ui.Column(c).Fill()
-	// 已设置状态 + 辅助信息（提示语、邮箱）存局部；密码由弹层管理。
-	st := ui.Local(anchor, "cloud-wizard", func() cloudWizardState { return cloudWizardState{} })
 	dlg := PasswordDialogOpen(anchor, "cloud-pass")
+	// 弹层用途：create（首次设置）/ change（修改）/ disable（关闭）。
+	mode := ui.Local(anchor, "cloud-mode", func() string { return "create" })
+	enabled := p.Account.CloudPassword.Enabled
 	anchor.Children(func() {
-		enabled := st.Enabled
 		if !enabled {
 			settingsCard(c, func() {
 				SettingItem(c, SettingItemProps{
 					Title: "设置两步验证", Subtitle: "为账号设置额外的登录密码",
 					Label: "privacy-cloud-setup", Trailing: "设置",
 					OnClick: func() {
+						*mode = "create"
 						dlg.Pass, dlg.Pass2, dlg.Error = "", "", ""
 						dlg.Open = true
 					},
@@ -276,52 +366,92 @@ func privacyCloudPasswordPage(c *ui.Context, p SettingGroupProps) {
 		} else {
 			settingsCard(c, func() {
 				SettingItem(c, SettingItemProps{
-					Title: "两步验证已启用", Subtitle: "密码仅保存在本次会话，未写入本地存储",
+					Title: "两步验证已启用", Subtitle: "新设备登录时需要输入此密码",
 					Label: "privacy-cloud-enabled", Trailing: "已启用",
 				})
 			})
+			if hint := p.Account.CloudPassword.Hint; hint != "" {
+				settingsCard(c, func() {
+					SettingItem(c, SettingItemProps{
+						Title: "密码提示", Subtitle: "帮助回忆密码，会公开显示",
+						Label: "privacy-cloud-hint", Trailing: hint,
+					})
+				})
+			}
 			settingsCard(c, func() {
 				SettingItem(c, SettingItemProps{
-					Title: "密码提示", Subtitle: "帮助回忆密码，会公开显示", Label: "privacy-cloud-hint",
-					Control: func(c *ui.Context) {
-						ui.TextInput(c, &st.Hint).Placeholder("输入提示语").Width(200).
-							Label("privacy-input-cloud-hint")
-					},
-				})
-				settingsCardDivider(c, 150)
-				SettingItem(c, SettingItemProps{
-					Title: "恢复邮箱", Subtitle: "忘记密码时通过邮箱找回", Label: "privacy-cloud-email",
-					Control: func(c *ui.Context) {
-						ui.TextInput(c, &st.Email).Placeholder("输入邮箱").Width(200).
-							Label("privacy-input-cloud-email")
+					Title: "修改密码", Subtitle: "设置新的两步验证密码", Label: "privacy-cloud-change",
+					Trailing: "修改",
+					OnClick: func() {
+						*mode = "change"
+						dlg.Pass, dlg.Pass2, dlg.Error = "", "", ""
+						dlg.Open = true
 					},
 				})
 			})
-			HintSetting(c, "提示语会公开显示，不要写密码本身。")
 			ui.Row(c).Fill().Justify(ui.Center).Padding(12, 16).Children(func() {
 				if ui.Button(c, "关闭两步验证").Label("cloud-disable").Clicked() {
-					*st = cloudWizardState{}
+					*mode = "disable"
+					dlg.Pass, dlg.Pass2, dlg.Error = "", "", ""
+					dlg.Open = true
 				}
 			})
 		}
-		_ = t
+		HintSetting(c, "两步验证密码只用于保护账号登录，白帆不会把它保存到本地。")
 	})
 	PasswordDialog(c, dlg, PasswordDialogProps{
-		Title:       "设置两步验证密码",
+		Title:       cloudDialogTitle(*mode),
 		About:       "设置一个只在登录新设备时使用的密码，与手机验证码一同保护账号。",
-		Confirm:     true,
-		Action:      "设置密码",
+		Confirm:     *mode != "disable",
+		Action:      cloudDialogAction(*mode),
 		InputLabel:  "cloud-input",
 		InputLabel2: "cloud-password-new",
 		OnSubmit: func(pass string) error {
+			if *mode == "disable" {
+				if p.OnSetCloudPassword == nil {
+					return errCloudUnavailable
+				}
+				p.OnSetCloudPassword("", pass, "")
+				return nil
+			}
 			if strings.TrimSpace(pass) == "" {
 				return errPasswordRequired
 			}
-			st.Enabled = true
+			if p.OnSetCloudPassword == nil {
+				return errCloudUnavailable
+			}
+			// change 模式下第二个输入框复用为「当前密码」的提交来源；此处只提交新密码。
+			p.OnSetCloudPassword(pass, "", "")
 			return nil
 		},
 	})
 }
+
+// cloudDialogTitle / cloudDialogAction 按弹层用途返回标题与按钮文案。
+func cloudDialogTitle(mode string) string {
+	switch mode {
+	case "change":
+		return "修改两步验证密码"
+	case "disable":
+		return "关闭两步验证"
+	default:
+		return "设置两步验证密码"
+	}
+}
+
+func cloudDialogAction(mode string) string {
+	switch mode {
+	case "change":
+		return "修改密码"
+	case "disable":
+		return "关闭两步验证"
+	default:
+		return "设置密码"
+	}
+}
+
+// errCloudUnavailable 表示当前环境无法连接账号。
+var errCloudUnavailable = errors.New("无法连接账号，两步验证暂不可用")
 
 // ---------- ②-g 本地密码锁 ----------
 
@@ -367,15 +497,19 @@ func privacyLocalPasscodePage(c *ui.Context, p SettingGroupProps) {
 			})
 			ui.Row(c).Fill().Justify(ui.Center).Padding(12, 16).Children(func() {
 				if ui.Button(c, "关闭密码锁").Label("local-disable").Clicked() {
-					p.Set(keyPrivacyPasscode, "")
+					if p.OnDisablePasscode != nil {
+						p.OnDisablePasscode()
+					} else {
+						p.Set(keyPrivacyPasscode, "")
+					}
 				}
 			})
 		}
-		HintSetting(c, "本地密码不会上传到服务器，也不写入本地设置存储。")
+		HintSetting(c, "本地密码保存在系统钥匙串里，不会上传到服务器，也不写入本地设置库。")
 	})
 	PasswordDialog(c, dlg, PasswordDialogProps{
 		Title:       "创建本地密码",
-		About:       "为白帆设置一个本地密码。每次打开应用时需要输入它，密码只保存在本机。",
+		About:       "为白帆设置一个本地密码。每次打开应用时需要输入它，密码只保存在本机钥匙串。",
 		Confirm:     true,
 		Action:      "创建密码",
 		InputLabel:  "local-create",
@@ -384,11 +518,17 @@ func privacyLocalPasscodePage(c *ui.Context, p SettingGroupProps) {
 			if strings.TrimSpace(pass) == "" {
 				return errPasswordRequired
 			}
-			p.Set(keyPrivacyPasscode, "on")
+			if p.OnSavePasscode == nil {
+				return errPasscodeUnavailable
+			}
+			p.OnSavePasscode(pass)
 			return nil
 		},
 	})
 }
+
+// errPasscodeUnavailable 表示当前环境无法访问系统钥匙串。
+var errPasscodeUnavailable = errors.New("当前平台不支持系统钥匙串，无法保存本地密码")
 
 // errPasswordRequired 表示密码为空。
 var errPasswordRequired = errors.New("请输入密码")
