@@ -1,8 +1,9 @@
 package ui
 
-// 整窗口设置页渲染走查（docs/031/032）：用真实 App 渲染链路（New(state) → view），
-// 填入模拟数据，把设置页各分节在三档桌面窗口下渲染成 PNG。
-// 不是单独控件，而是 code base 实际跑出来的整个窗口效果。
+// 整窗口设置页渲染走查（docs/031/032）：不再手拼 State，而是用 telegram mock
+// 构造真实依赖，经 domain app 投影出 State，通过 OnSettingsSection handler 切换
+// 菜单项，再渲染真实 App 的整窗口效果。这样截图里的 section/菜单/第三栏内容
+// 全部来自真实链路，能暴露"切了菜单内容却没跟着切"一类问题。
 // 运行：WS_SETTINGS_FULL=TMP/settings-full go test ./internal/ui -run TestSettingsFullWindow -count=1
 import (
 	"image/png"
@@ -12,7 +13,20 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	domapp "github.com/idealisan/white-sail/internal/app"
+	"github.com/idealisan/white-sail/internal/testutil"
 )
+
+// newSettingsMockApp 用合成依赖建立真实 app（mock 驱动）：store 放合成凭据，
+// 不接触真实会话/消息。返回 domain app（带事件 handler）与 ui app。
+func newSettingsMockApp(t *testing.T) (*domapp.App, *App) {
+	t.Helper()
+	st := &testutil.Store{SettingsValue: mockSettings()}
+	ca := testutil.NewCache()
+	cli := &testutil.Client{}
+	return newMockApp(t, st, ca, cli)
+}
 
 func TestSettingsFullWindow(t *testing.T) {
 	out := os.Getenv("WS_SETTINGS_FULL")
@@ -21,23 +35,6 @@ func TestSettingsFullWindow(t *testing.T) {
 	}
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		t.Fatal(err)
-	}
-
-	// 模拟数据：与 code base 的 State 结构一致，全为合成数据。
-	base := State{
-		Screen:               ScreenSettings,
-		Theme:                ThemeLight,
-		Connection:           ConnectionOnline,
-		Account:              Account{Phone: "+86 **** **** 1234", PhoneFull: "+86 138 0013 8000", Username: "whitesail_demo", DisplayName: "白帆演示", AvatarColor: 0x4A90D9},
-		NotificationsEnabled: true,
-		APIID:                "12345678",
-		APIHash:              "0123456789abcdef0123456789abcdef",
-		Version:              "v0.2.0",
-		ProxyEnabled:         true,
-		Proxies: []ProxyRow{
-			{ID: "p1", Type: "socks5", Addr: "127.0.0.1", Port: "10808", Selected: true},
-			{ID: "p2", Type: "http", Addr: "10.0.0.8", Port: "7890"},
-		},
 	}
 
 	sections := []struct {
@@ -73,9 +70,12 @@ func TestSettingsFullWindow(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, s := range sections {
-			st := base
-			st.SettingsSection = s.section
-			app := New(st, Callbacks{})
+			// 每个 section 用独立 mock app，经真实 handler 进入设置页并切换菜单，
+			// 再投影出 State 后渲染。
+			domApp, _ := newSettingsMockApp(t)
+			domApp.OnNavigate(ScreenSettings)
+			domApp.OnSettingsSection(s.section)
+			app := New(domApp.State(), domApp)
 			tester := ui.NewTesterWith(app.view, tier.w, tier.h, ui.TesterOptions{})
 			tester.SetScale(2)
 			tester.Frame()
@@ -95,10 +95,11 @@ func TestSettingsFullWindow(t *testing.T) {
 		}
 	}
 
-	// 凭据编辑弹层展开态（真实 App 链路，点击 api_id 箭头行）。
-	st := base
-	st.SettingsSection = SettingsCredentials
-	app := New(st, Callbacks{})
+	// 凭据编辑弹层展开态（真实链路：切到凭据 section，点击 api_id 行）。
+	domApp, _ := newSettingsMockApp(t)
+	domApp.OnNavigate(ScreenSettings)
+	domApp.OnSettingsSection(SettingsCredentials)
+	app := New(domApp.State(), domApp)
 	tester := ui.NewTesterWith(app.view, 1280, 800, ui.TesterOptions{})
 	tester.SetScale(2)
 	tester.Frame()

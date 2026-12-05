@@ -1,7 +1,10 @@
 package ui
 
-// 设置叶子子页面整窗口渲染走查（docs/033）：遍历每个叶子节点，用真实 App
-// 链路（New(state.SettingsSubPage=id) → view）渲染成 PNG，覆盖到路径树的叶子。
+// 设置叶子子页面整窗口渲染走查（docs/033）：遍历每个叶子节点，用 telegram mock
+// 构造真实依赖，经 domain app 投影出 State，再通过真实 handler 链路
+// （OnSettingsSection 切所属分组 → OnOpenSettingsSubPage 打开子页）渲染成 PNG。
+// 这样菜单高亮与第三栏子页内容都来自真实事件驱动的 State，能暴露"子页内容却
+// 高亮错菜单"一类问题。
 // 输出按宽度/分组分目录：<out>/<宽度>/<分组>/<叶子>.png
 // 运行：WS_SETTINGS_FULL=<dir> go test ./internal/ui -run TestSettingsSubPageShots -count=1
 import (
@@ -20,6 +23,13 @@ func TestSettingsSubPageShots(t *testing.T) {
 		t.Skip("WS_SETTINGS_FULL 未设置")
 	}
 
+	// 分组目录 → 所属设置 section（子页菜单应高亮该分组，而非固定账号）。
+	groupSection := map[string]SettingsSection{
+		"notifications": SettingsNotifications,
+		"privacy":       SettingsPrivacy,
+		"chat":          SettingsChat,
+		"advanced":      SettingsAdvanced,
+	}
 	// 叶子节点：分组目录 / 子页 id / 显示名。
 	leaves := []struct {
 		group, id, name string
@@ -50,14 +60,12 @@ func TestSettingsSubPageShots(t *testing.T) {
 
 	for _, tier := range tiers {
 		for _, leaf := range leaves {
-			st := State{
-				Screen:          ScreenSettings,
-				Theme:           ThemeLight,
-				SettingsSection: SettingsAccount,
-				SettingsSubPage: leaf.id,
-				Version:         "v0.2.0",
-			}
-			app := New(st, Callbacks{})
+			// 真实 handler 链路：进入设置页 → 切到所属分组 → 打开子页。
+			domApp, _ := newSettingsMockApp(t)
+			domApp.OnNavigate(ScreenSettings)
+			domApp.OnSettingsSection(groupSection[leaf.group])
+			domApp.OnOpenSettingsSubPage(leaf.id)
+			app := New(domApp.State(), domApp)
 			tester := ui.NewTesterWith(app.view, tier.w, tier.h, ui.TesterOptions{})
 			tester.SetScale(2)
 			tester.Frame()
