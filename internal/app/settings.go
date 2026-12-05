@@ -124,6 +124,10 @@ func (a *App) OnSettingsSection(section view.SettingsSection) {
 	})
 	slog.Info("app select settings section", "action", "app.settings_section",
 		"section", section)
+	if section == view.SettingsStorage {
+		// 打开分节时刷新占用，避免显示过期的体积。
+		a.refreshCacheSize()
+	}
 }
 
 // OnOpenChatInfo 打开覆盖第三列的会话详情层（AC-33）。

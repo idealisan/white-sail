@@ -16,6 +16,31 @@ type Settings struct {
 	APIHash              string
 	ProxyEnabled         bool
 	ProxyList            []ProxyEntry
+	// CacheLimitBytes 是缓存容量上限（cache.db + cache/files/ 合计）。
+	// 0 表示沿用默认值 CacheDefaultLimitBytes（docs/026 §7.1）。
+	CacheLimitBytes int64
+}
+
+// 缓存上限的取值范围与默认值（docs/026 §7.1 / §8.2）：100 MB ~ 5 GB，默认 500 MB。
+const (
+	CacheDefaultLimitBytes = 500 << 20
+	CacheMinLimitBytes     = 100 << 20
+	CacheMaxLimitBytes     = 5 << 30
+)
+
+// CacheLimit 返回实际生效的缓存上限：未设置或越界时收敛到合法范围。
+func (s Settings) CacheLimit() int64 {
+	limit := s.CacheLimitBytes
+	if limit <= 0 {
+		return CacheDefaultLimitBytes
+	}
+	if limit < CacheMinLimitBytes {
+		return CacheMinLimitBytes
+	}
+	if limit > CacheMaxLimitBytes {
+		return CacheMaxLimitBytes
+	}
+	return limit
 }
 
 // ProxyEntry 是一个用户自备的代理条目。Pass 属于敏感信息，禁止写入日志与视图状态。

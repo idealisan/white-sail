@@ -100,6 +100,12 @@ func TestRenderScreens(t *testing.T) {
 	settingsProxy.Screen = ScreenSettings
 	settingsProxy.SettingsSection = SettingsProxy
 
+	settingsStorage := base
+	settingsStorage.Screen = ScreenSettings
+	settingsStorage.SettingsSection = SettingsStorage
+	settingsStorage.CacheBytes = 312 << 20
+	settingsStorage.CacheLimitBytes = 500 << 20
+
 	cases := []struct {
 		name  string
 		st    State
@@ -113,6 +119,8 @@ func TestRenderScreens(t *testing.T) {
 		{name: "gui-04-contacts", st: withShotScreen(base, ScreenContacts), w: 1280, h: 800},
 		{name: "gui-05-settings-account", st: settingsAccount, w: 1280, h: 800},
 		{name: "gui-06-settings-proxy", st: settingsProxy, w: 1280, h: 800},
+		{name: "gui-27-settings-storage", st: settingsStorage, w: 1280, h: 800},
+		{name: "gui-28-settings-storage-dark", st: settingsStorage, dark: true, w: 1280, h: 800},
 		{name: "gui-07-proxy-panel", st: proxyPanel, w: 1000, h: 700},
 		{name: "gui-08-proxy-edit", st: proxyEdit, w: 1000, h: 760},
 		{name: "gui-17-proxy-test-result", st: proxyTest, w: 1000, h: 760},

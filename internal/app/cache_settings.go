@@ -1,0 +1,100 @@
+package app
+
+// cache_settings.go 是「存储与缓存」分节的 app 侧逻辑（docs/026 §7、§8）：
+//   - 启动时统计一次占用；打开设置分节时刷新；
+//   - 上限写入主库 state 表（cache_limit_bytes），修改后立即检查是否需要淘汰；
+//   - 「清理缓存」清空 cache.db 与 files/，保留主库。
+
+import (
+	"log/slog"
+	"time"
+
+	"github.com/idealisan/white-sail/internal/view"
+)
+
+// OnCacheLimitChanged 保存缓存上限并按新上限做一次淘汰。
+func (a *App) OnCacheLimitChanged(limitBytes int64) {
+	settings := a.settings
+	settings.CacheLimitBytes = limitBytes
+	if err := a.st.SaveSettings(settings); err != nil {
+		a.fail("app.cache_limit", err, "保存缓存上限失败")
+		return
+	}
+	a.mu.Lock()
+	a.settings = settings
+	a.mu.Unlock()
+	limit := settings.CacheLimit()
+	a.setState(func(s *view.State) { s.CacheLimitBytes = limit })
+	slog.Info("缓存上限已更新", "action", "app.cache_limit", "limit_bytes", limit)
+	a.enforceCacheLimit()
+	a.refreshCacheSize()
+}
+
+// OnClearCache 清空可丢弃的缓存内容（docs/026 §10）。
+func (a *App) OnClearCache() {
+	start := time.Now()
+	if err := a.cache.Clear(a.ctx); err != nil {
+		slog.Warn("清空缓存失败", "action", "app.clear_cache", "err", err)
+	}
+	// 内存里的头像路径也失效了，清掉让下次重新下载。
+	a.mu.Lock()
+	a.avatars = make(map[int64]string)
+	a.mu.Unlock()
+	slog.Info("缓存已清理", "action", "app.clear_cache",
+		"duration_ms", time.Since(start).Milliseconds())
+	a.refreshCacheSize()
+	// 当前会话重新从网络拉取，避免界面停留在已删除的消息上。
+	a.mu.RLock()
+	chatID := a.state.SelectedChatID
+	a.mu.RUnlock()
+	if chatID != 0 {
+		a.refreshMessages(chatID)
+	}
+}
+
+// refreshCacheSize 统计缓存占用并推给视图。
+func (a *App) refreshCacheSize() {
+	total, err := a.cache.Size(a.ctx)
+	if err != nil {
+		slog.Warn("统计缓存占用失败", "action", "app.cache_size", "err", err)
+		return
+	}
+	a.mu.RLock()
+	limit := a.settings.CacheLimit()
+	a.mu.RUnlock()
+	a.setState(func(s *view.State) {
+		s.CacheBytes = total
+		s.CacheLimitBytes = limit
+	})
+}
+
+// enforceCacheLimit 超过上限时按 last_access 淘汰到 90%（docs/026 §7.3）。
+func (a *App) enforceCacheLimit() {
+	a.mu.RLock()
+	limit := a.settings.CacheLimit()
+	a.mu.RUnlock()
+	over, err := a.cache.OverLimit(a.ctx, limit)
+	if err != nil {
+		slog.Warn("检查缓存上限失败", "action", "app.cache_evict", "err", err)
+		return
+	}
+	if !over {
+		return
+	}
+	start := time.Now()
+	after, err := a.cache.Evict(a.ctx, limit)
+	if err != nil {
+		slog.Warn("缓存淘汰失败", "action", "app.cache_evict", "err", err)
+		return
+	}
+	slog.Info("缓存超限已淘汰", "action", "app.cache_evict", "limit_bytes", limit,
+		"total_bytes", after, "duration_ms", time.Since(start).Milliseconds())
+}
+
+// startCacheMaintenance 在启动时统计占用并检查是否需要淘汰（异步，不阻塞首屏）。
+func (a *App) startCacheMaintenance() {
+	go func() {
+		a.enforceCacheLimit()
+		a.refreshCacheSize()
+	}()
+}

@@ -39,7 +39,7 @@ func (a *App) settingsMenuItem(c *ui.Context, label string, item, active Setting
 func (a *App) currentSettingsSection() SettingsSection {
 	switch a.state.SettingsSection {
 	case SettingsAppearance, SettingsNotifications, SettingsCredentials,
-		SettingsProxy, SettingsAbout:
+		SettingsProxy, SettingsStorage, SettingsAbout:
 		return a.state.SettingsSection
 	default:
 		return SettingsAccount
@@ -81,6 +81,17 @@ func (a *App) settingsContent(c *ui.Context, stacked bool) {
 
 		// 代理区与登录前面板共用同一套 proxySection（015 AC-44），这里只包装。
 		ProxySection: a.proxySection,
+
+		CacheBytes:      s.CacheBytes,
+		CacheLimitBytes: s.CacheLimitBytes,
+		OnCacheLimitChanged: func(limitBytes int64) {
+			logAction("settings_cache_limit", "limit_bytes", limitBytes)
+			a.handler.OnCacheLimitChanged(limitBytes)
+		},
+		OnClearCache: func() {
+			logAction("settings_clear_cache")
+			a.handler.OnClearCache()
+		},
 
 		Version: s.Version,
 	})

@@ -276,6 +276,16 @@ func (c *fakeCache) Size(context.Context) (int64, error) { return 0, nil }
 
 func (c *fakeCache) Evict(context.Context, int64) (int64, error) { return 0, nil }
 
+func (c *fakeCache) OverLimit(context.Context, int64) (bool, error) { return false, nil }
+
+func (c *fakeCache) Clear(context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.messages = make(map[int64][]*tg.Message)
+	c.files = make(map[string][]byte)
+	return nil
+}
+
 func (c *fakeCache) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

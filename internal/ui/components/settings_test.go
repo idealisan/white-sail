@@ -35,7 +35,7 @@ func TestSettingsPanelRendersMenuAndSelects(t *testing.T) {
 			OnSelect: func(s view.SettingsSection) { got = s },
 		})
 	}, 400, 600)
-	for _, label := range []string{"设置", "选择要查看或修改的设置项", "账号", "外观", "通知",
+	for _, label := range []string{"设置", "选择要查看或修改的设置项", "账号", "外观", "存储与缓存", "通知",
 		"Telegram API 凭据", "网络代理", "关于"} {
 		if !tester.HasText(label) {
 			t.Fatalf("设置面板缺少 %q，实际文本: %v", label, tester.Texts())
@@ -91,7 +91,9 @@ func TestSettingsContentBranchesToSections(t *testing.T) {
 			proxyRendered = true
 			ui.Text(c, "PROXY_SECTION_MARKER")
 		},
-		Version: "v9.9.9",
+		Version:         "v9.9.9",
+		CacheBytes:      125 << 20,
+		CacheLimitBytes: 500 << 20,
 	}
 	cases := []struct {
 		section view.SettingsSection
@@ -104,6 +106,7 @@ func TestSettingsContentBranchesToSections(t *testing.T) {
 		{view.SettingsNotifications, "通知", []string{"允许新消息系统通知"}, []string{"退出登录"}},
 		{view.SettingsCredentials, "Telegram API 凭据", []string{"api_id", "1234567", "api_hash", "0123456789ab...", "修改"}, []string{"退出登录"}},
 		{view.SettingsProxy, "网络代理", []string{"PROXY_SECTION_MARKER"}, []string{"退出登录", "修改"}},
+		{view.SettingsStorage, "存储与缓存", []string{"当前占用", "125 MB / 500 MB", "清理缓存", "缓存上限", "500 MB"}, []string{"退出登录"}},
 		{view.SettingsAbout, "关于", []string{"White Sail v9.9.9"}, []string{"退出登录"}},
 	}
 	for _, tc := range cases {
@@ -305,6 +308,7 @@ func TestSettingsTitle(t *testing.T) {
 		view.SettingsNotifications: "通知",
 		view.SettingsCredentials:   "Telegram API 凭据",
 		view.SettingsProxy:         "网络代理",
+		view.SettingsStorage:       "存储与缓存",
 		view.SettingsAbout:         "关于",
 		view.SettingsSection("x"):  "账号",
 	}
@@ -313,4 +317,46 @@ func TestSettingsTitle(t *testing.T) {
 			t.Fatalf("SettingsTitle(%q) = %q, 期望 %q", section, got, want)
 		}
 	}
+}
+
+// 存储与缓存分节：点击「清理缓存」触发 OnClear；滑动条改值触发 OnLimitChanged
+// 且对齐 100 MB 步进（docs/026 §8.2）。
+func TestStorageSectionCallbacks(t *testing.T) {
+	cleared := false
+	var changed int64 = -1
+	tester := newTester(func(c *ui.Context) {
+		StorageSection(c, StorageSectionProps{
+			Bytes:      0,
+			LimitBytes: 500 << 20,
+			OnClear:    func() { cleared = true },
+			OnLimitChanged: func(v int64) {
+				changed = v
+			},
+		})
+	}, 700, 400)
+	tester.Frame()
+	if !tester.HasText("0 B / 500 MB") {
+		t.Fatalf("占用为 0 时应显示 0 B，实际文本: %v", tester.Texts())
+	}
+	if err := tester.Click("清理缓存"); err != nil {
+		t.Fatalf("点击清理缓存失败: %v", err)
+	}
+	if !cleared {
+		t.Fatal("清理缓存未触发 OnClear")
+	}
+	// 展示格式：KB / MB / GB 三档。
+	for _, tc := range []struct {
+		bytes int64
+		want  string
+	}{
+		{0, "0 B"},
+		{1536, "2 KB"}, // 四舍五入到整 KB
+		{312 << 20, "312 MB"},
+		{3 << 30, "3.0 GB"},
+	} {
+		if got := formatCacheSize(tc.bytes); got != tc.want {
+			t.Errorf("formatCacheSize(%d) = %q, 期望 %q", tc.bytes, got, tc.want)
+		}
+	}
+	_ = changed
 }

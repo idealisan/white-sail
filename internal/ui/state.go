@@ -57,6 +57,7 @@ const (
 	SettingsNotifications = view.SettingsNotifications
 	SettingsCredentials   = view.SettingsCredentials
 	SettingsProxy         = view.SettingsProxy
+	SettingsStorage       = view.SettingsStorage
 	SettingsAbout         = view.SettingsAbout
 
 	MessageSending = view.MessageSending

@@ -374,7 +374,17 @@ func (c *Cache) SaveFile(_ context.Context, f cache.FileEntry, data []byte) erro
 }
 func (c *Cache) Size(context.Context) (int64, error)         { return 0, nil }
 func (c *Cache) Evict(context.Context, int64) (int64, error) { return 0, nil }
-func (c *Cache) Close() error                                { return nil }
+func (c *Cache) OverLimit(context.Context, int64) (bool, error) {
+	return false, nil
+}
+func (c *Cache) Clear(context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.Files = map[string][]byte{}
+	c.Messages = map[int64][]*tg.Message{}
+	return nil
+}
+func (c *Cache) Close() error { return nil }
 
 // 编译期断言：所有 mock 完整实现对应接口。
 var (

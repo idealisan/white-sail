@@ -6,6 +6,7 @@
 package components
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -28,6 +29,8 @@ var SettingsMenuEntries = []SettingsMenuEntry{
 		Glyph: "人", GlyphColor: ui.RGB(52, 120, 246)},
 	{Label: "外观", Section: view.SettingsAppearance, Group: "通用",
 		Glyph: "日", GlyphColor: ui.RGB(245, 158, 11)},
+	{Label: "存储与缓存", Section: view.SettingsStorage, Group: "通用",
+		Glyph: "存", GlyphColor: ui.RGB(88, 86, 214)},
 	{Label: "通知", Section: view.SettingsNotifications, Group: "通用",
 		Glyph: "铃", GlyphColor: ui.RGB(228, 75, 66)},
 	{Label: "Telegram API 凭据", Section: view.SettingsCredentials, Group: "高级",
@@ -139,6 +142,8 @@ func SettingsTitle(section view.SettingsSection) string {
 		return "Telegram API 凭据"
 	case view.SettingsProxy:
 		return "网络代理"
+	case view.SettingsStorage:
+		return "存储与缓存"
 	case view.SettingsAbout:
 		return "关于"
 	default:
@@ -171,6 +176,12 @@ type SettingsContentProps struct {
 	// 代理分节：渲染器由上层注入，与登录前代理面板共用同一实现（015 AC-44）
 	ProxySection func(c *ui.Context)
 
+	// 存储与缓存分节（docs/026 §8）：Bytes 为当前占用，LimitBytes 为 0 时用默认上限。
+	CacheBytes          int64
+	CacheLimitBytes     int64
+	OnCacheLimitChanged func(limitBytes int64)
+	OnClearCache        func()
+
 	// 关于分节
 	Version string
 }
@@ -200,6 +211,11 @@ func SettingsContent(c *ui.Context, p SettingsContentProps) {
 				})
 			case view.SettingsProxy:
 				SettingsProxySection(c, p.ProxySection)
+			case view.SettingsStorage:
+				StorageSection(c, StorageSectionProps{
+					Bytes: p.CacheBytes, LimitBytes: p.CacheLimitBytes,
+					OnLimitChanged: p.OnCacheLimitChanged, OnClear: p.OnClearCache,
+				})
 			case view.SettingsAbout:
 				AboutSection(c, AboutSectionProps{Version: p.Version})
 			default:
@@ -377,6 +393,90 @@ func AboutSection(c *ui.Context, p AboutSectionProps) {
 		settingsCardDivider(c, 142)
 		settingsValueRow(c, "界面", "mygo 原生 UI", nil)
 	})
+}
+
+// StorageSectionProps 是「存储与缓存」分节的 props（docs/026 §8.2）。
+type StorageSectionProps struct {
+	// Bytes 是缓存当前占用（cache.db + files/ 合计）。
+	Bytes int64
+	// LimitBytes 是用户设定的上限；0 表示默认 500 MB。
+	LimitBytes int64
+	// OnLimitChanged 在拖动结束后上抛新上限（字节，已对齐 100 MB 步进）。
+	OnLimitChanged func(limitBytes int64)
+	// OnClear 是「清理缓存」按钮的回调。
+	OnClear func()
+}
+
+// 缓存上限滑动条的取值范围与步进（docs/026 §8.2）：100 MB ~ 5 GB，步进 100 MB。
+const (
+	storageStepMB  = 100
+	storageMinMB   = 100
+	storageMaxMB   = 5000
+	storageDefault = 500
+)
+
+// StorageSection 渲染「存储与缓存」分节：当前占用 + 清理按钮，上限滑动条。
+func StorageSection(c *ui.Context, p StorageSectionProps) {
+	t := c.Theme()
+	limit := p.LimitBytes
+	if limit <= 0 {
+		limit = storageDefault << 20
+	}
+	usage := formatCacheSize(p.Bytes) + " / " + formatCacheSize(limit)
+	// 滑动条的值放持有型变量：整行重新构建时以当前上限初始化（不受 Text 覆盖影响）。
+	limitMB := float64(limit >> 20)
+	labelValue := formatCacheSize(int64(limitMB) << 20)
+	settingsCard(c, func() {
+		ui.Row(c).MinHeight(48).Padding(10, 16).AlignItems(ui.Center).Gap(16).Children(func() {
+			ui.Text(c, "当前占用").FontSize(14).TextColor(t.Text).Width(110)
+			ui.Text(c, usage).FontSize(14).TextColor(t.TextMuted).Grow(1).MaxLines(1)
+			clearCacheButton(c, p.OnClear)
+		})
+		settingsCardDivider(c, 142)
+		ui.Row(c).MinHeight(56).Padding(10, 16).AlignItems(ui.Center).Gap(16).Children(func() {
+			ui.Text(c, "缓存上限").FontSize(14).TextColor(t.Text).Width(110)
+			slider := ui.StepSlider(c, &limitMB, storageMinMB, storageMaxMB, storageStepMB).
+				Grow(1).Label("缓存上限数值")
+			ui.Text(c, labelValue).FontSize(13).TextColor(t.TextMuted).Width(72)
+			slider.OnChange(func() {
+				labelValue = formatCacheSize(int64(limitMB) << 20)
+				if p.OnLimitChanged != nil {
+					p.OnLimitChanged(int64(limitMB) << 20)
+				}
+			})
+		})
+	})
+	ui.Text(c, "缓存可随时删除，删除后会自动从服务器重新下载。").
+		FontSize(12).TextColor(t.TextMuted)
+	ui.Text(c, "缓存上限范围 100 MB ~ 5 GB；超出后自动淘汰最久未访问的内容。").
+		FontSize(12).TextColor(t.TextMuted)
+}
+
+// clearCacheButton 是「清理缓存」按钮，带无障碍标签便于截图与测试定位。
+func clearCacheButton(c *ui.Context, onClear func()) {
+	if ui.Button(c, "清理缓存").Label("清理缓存").Clicked() && onClear != nil {
+		onClear()
+	}
+}
+
+// formatCacheSize 把字节数格式化成「312 MB / 1.2 GB」这类展示文本。
+func formatCacheSize(bytes int64) string {
+	if bytes < 0 {
+		bytes = 0
+	}
+	const unit = 1024
+	if bytes < unit {
+		return fmt.Sprintf("%d B", bytes)
+	}
+	kb := float64(bytes) / unit
+	if kb < unit {
+		return fmt.Sprintf("%.0f KB", kb)
+	}
+	mb := kb / unit
+	if mb < unit {
+		return fmt.Sprintf("%.0f MB", mb)
+	}
+	return fmt.Sprintf("%.1f GB", mb/unit)
 }
 
 // settingsCard 是 iOS 设置页式分组卡片：一行行信息，底部用细分隔线切分。

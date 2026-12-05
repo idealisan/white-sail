@@ -27,8 +27,9 @@ const (
 	keyAPIHash           = "api_hash"
 	keyProxyEnabled      = "proxy_enabled"
 	keyProxyList         = "proxy_list"
+	keyCacheLimit        = "cache_limit_bytes"
 	defaultTheme         = "light"
-	settingsKeyCount     = 6
+	settingsKeyCount     = 7
 	defaultBusyTimeoutMS = 5000
 )
 
@@ -265,6 +266,15 @@ func (s *sqliteStore) Settings() (settings domain.Settings, err error) {
 				list = []domain.ProxyEntry{}
 			}
 			settings.ProxyList = list
+		case keyCacheLimit:
+			// 旧库没有该项时保持 0，由 domain.Settings.CacheLimit 回落到默认上限。
+			limit, parseErr := strconv.ParseInt(value, 10, 64)
+			if parseErr != nil {
+				// 坏值不阻断启动：记录后按默认上限处理（AC-C8）。
+				slog.Default().Warn("缓存上限格式错误，使用默认值", "action", actionSettings, "key", key, "err", parseErr)
+				continue
+			}
+			settings.CacheLimitBytes = limit
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -305,6 +315,7 @@ func (s *sqliteStore) SaveSettings(settings domain.Settings) (err error) {
 		{keyAPIHash, settings.APIHash},
 		{keyProxyEnabled, strconv.FormatBool(settings.ProxyEnabled)},
 		{keyProxyList, string(proxyJSON)},
+		{keyCacheLimit, strconv.FormatInt(settings.CacheLimit(), 10)},
 	}
 	for _, entry := range entries {
 		if _, err := stmt.Exec(entry[0], entry[1]); err != nil {

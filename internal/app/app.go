@@ -142,6 +142,7 @@ func New(deps Deps) (*App, error) {
 	_, sessionErr := os.Stat(sessionPath)
 	hasSession := sessionErr == nil
 	a.state = initialState(settings, version, hasSession)
+	a.startCacheMaintenance()
 	slog.Info("app initialized", "action", "app.New", "screen", a.state.Screen,
 		"duration_ms", time.Since(start).Milliseconds())
 	proxyAttrs := append([]any{"action", "app.New", "resolver", proxyResolverLabel(settings)},
@@ -160,6 +161,7 @@ func initialState(settings domain.Settings, version string, hasSession bool) vie
 		SettingsSection:      view.SettingsAccount,
 		NotificationsEnabled: settings.NotificationsEnabled,
 		Version:              version,
+		CacheLimitBytes:      settings.CacheLimit(),
 		APIID:                strconv.FormatInt(settings.APIID, 10),
 		APIHash:              maskSecret(settings.APIHash),
 		ProxyEnabled:         settings.ProxyEnabled,

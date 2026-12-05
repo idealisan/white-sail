@@ -84,6 +84,7 @@ const (
 	SettingsNotifications SettingsSection = "notifications"
 	SettingsCredentials   SettingsSection = "credentials"
 	SettingsProxy         SettingsSection = "proxy"
+	SettingsStorage       SettingsSection = "storage"
 	SettingsAbout         SettingsSection = "about"
 )
 
@@ -286,6 +287,10 @@ type State struct {
 	SettingsSection      SettingsSection
 	NotificationsEnabled bool
 	Version              string
+	// 存储与缓存（docs/026 §8）：CacheBytes 是当前占用，CacheLimitBytes 是
+	// 用户设定的上限（0 表示默认 500 MB）。
+	CacheBytes      int64
+	CacheLimitBytes int64
 
 	// 代理展示字段。密码绝不进入 State，只在视图本地草稿中存在（AC-22）。
 	ProxyEnabled bool
@@ -317,6 +322,8 @@ type EventHandler interface {
 	OnFilter(filter ChatFilter)
 	OnThemeChanged(theme ThemeMode)
 	OnNotificationsChanged(enabled bool)
+	OnCacheLimitChanged(limitBytes int64)
+	OnClearCache()
 	OnEditCredentials()
 	OnLogout()
 	OnNavigate(screen Screen)
@@ -356,6 +363,8 @@ type Callbacks struct {
 	OnFilterFn               func(filter ChatFilter)
 	OnThemeChangedFn         func(theme ThemeMode)
 	OnNotificationsChangedFn func(enabled bool)
+	OnCacheLimitChangedFn    func(limitBytes int64)
+	OnClearCacheFn           func()
 	OnEditCredentialsFn      func()
 	OnLogoutFn               func()
 	OnNavigateFn             func(screen Screen)
@@ -459,6 +468,16 @@ func (c Callbacks) OnThemeChanged(theme ThemeMode) {
 func (c Callbacks) OnNotificationsChanged(enabled bool) {
 	if c.OnNotificationsChangedFn != nil {
 		c.OnNotificationsChangedFn(enabled)
+	}
+}
+func (c Callbacks) OnCacheLimitChanged(limitBytes int64) {
+	if c.OnCacheLimitChangedFn != nil {
+		c.OnCacheLimitChangedFn(limitBytes)
+	}
+}
+func (c Callbacks) OnClearCache() {
+	if c.OnClearCacheFn != nil {
+		c.OnClearCacheFn()
 	}
 }
 func (c Callbacks) OnEditCredentials() {

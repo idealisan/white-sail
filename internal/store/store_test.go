@@ -134,6 +134,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 		APIID:                123456,
 		APIHash:              "0123456789abcdef",
 		ProxyList:            []domain.ProxyEntry{},
+		CacheLimitBytes:      domain.CacheDefaultLimitBytes,
 	}
 	if err := s.SaveSettings(want); err != nil {
 		t.Fatalf("保存设置失败: %v", err)
@@ -185,6 +186,7 @@ func TestProxySettingsRoundTrip(t *testing.T) {
 			{ID: "p1", Type: "socks5", Addr: "127.0.0.1", Port: "10808", User: "u1", Pass: "secret1", Selected: true},
 			{ID: "p2", Type: "http", Addr: "proxy.example.com", Port: "8080", Selected: false},
 		},
+		CacheLimitBytes: domain.CacheMaxLimitBytes,
 	}
 	if err := s.SaveSettings(want); err != nil {
 		t.Fatalf("保存代理设置失败: %v", err)
@@ -285,5 +287,45 @@ func TestChatsRoundTripAndOrdering(t *testing.T) {
 	}
 	if chats[0] != updated {
 		t.Fatalf("upsert 结果不符: got %+v, want %+v", chats[0], updated)
+	}
+}
+
+// TestCacheLimitPersist 验证缓存上限写入 state 表并在重启后读回（AC-C8）；
+// 未设置时回落到默认 500 MB，越界值收敛到合法范围。
+func TestCacheLimitPersist(t *testing.T) {
+	s, path := openTestStore(t)
+	got, err := s.Settings()
+	if err != nil {
+		t.Fatalf("读取默认设置失败: %v", err)
+	}
+	if got.CacheLimitBytes != 0 || got.CacheLimit() != domain.CacheDefaultLimitBytes {
+		t.Fatalf("默认缓存上限应为 500 MB: raw=%d effective=%d", got.CacheLimitBytes, got.CacheLimit())
+	}
+	want := domain.Settings{Theme: "light", NotificationsEnabled: true,
+		ProxyList: []domain.ProxyEntry{}, CacheLimitBytes: 1024 << 20}
+	if err := s.SaveSettings(want); err != nil {
+		t.Fatalf("保存设置失败: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("关闭数据库失败: %v", err)
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatalf("重新打开数据库失败: %v", err)
+	}
+	defer s2.Close()
+	got, err = s2.Settings()
+	if err != nil {
+		t.Fatalf("重新读取设置失败: %v", err)
+	}
+	if got.CacheLimit() != 1024<<20 {
+		t.Fatalf("缓存上限未持久化: got=%d", got.CacheLimit())
+	}
+	// 越界值收敛。
+	if v := (domain.Settings{CacheLimitBytes: 1 << 20}).CacheLimit(); v != domain.CacheMinLimitBytes {
+		t.Errorf("低于下限应收敛到 100 MB: %d", v)
+	}
+	if v := (domain.Settings{CacheLimitBytes: 99 << 30}).CacheLimit(); v != domain.CacheMaxLimitBytes {
+		t.Errorf("高于上限应收敛到 5 GB: %d", v)
 	}
 }
