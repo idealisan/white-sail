@@ -521,6 +521,18 @@ type FileEntry struct {
 <code>internal/ui/thumbnail_test.go</code>（<code>CacheEpoch</code> 作废解码缓存）。</p>
 <p class="mono-small">每阶段先出 <code>TMP/verify/</code> 合成截图，确认后再提交。</p>
 
+<h3 style="margin-top:18px">12.4 加载消息不自动滚动与内存窗口化（2026-12-05）</h3>
+<p>用户实测反馈两点：一是回看历史、加载以前 / 以后的消息时画面会被拉走；二是长会话滚远之后，前面看过的消息组件与数据仍留在内存里。这一轮按「做减法」处理。</p>
+<table>
+  <thead><tr><th style="width:22%">规则</th><th>实现</th></tr></thead>
+  <tbody>
+    <tr><td>加载消息时 UI 绝不自动滚动（AC）</td><td>消息列表本就用消息 ID（<code>Key</code>）按 item 锚定：新消息插到视口外时，用户当前看到的那条会被 mygo 保持在原屏幕位置。删掉原先「加载更早后主动 <code>ScrollTo(0, ui.Start)</code> 滚到新内容处」的一段；<code>messages()</code> 里到顶 / 到底只触发 <code>OnLoadEarlier</code> / <code>OnLoadNewer</code>，不调用任何 <code>ScrollTo</code> / <code>ScrollToEnd</code></td></tr>
+    <tr><td>视口外较远的消息从内存释放（AC）</td><td>界面侧 <code>maybeTrimHistory</code> 把当前视口行号上报，app 侧 <code>TrimHistory</code> 只保留 <code>[first-30, last+20]</code> 一段（视口上方 30 行、下方 20 行），窗口不足 40 行不回收。被删的消息仍在缓存库，滚回边界时由 <code>OnLoadEarlier</code> / <code>OnLoadNewer</code> 取回；回收后置 <code>hasMore</code> / <code>hasMoreNewer</code> 并刷新界面</td></tr>
+    <tr><td>view 层接口</td><td><code>EventHandler.TrimHistory(chatID, first, last)</code> 与 <code>Callbacks.OnTrimHistoryFn</code>，与既有加载接口并列</td></tr>
+  </tbody>
+</table>
+<p class="mono-small">约定：<code>history</code> 与 <code>State.Messages</code> 同为时间升序，视口行号即 <code>history</code> 下标；裁剪为纯内存操作，同步执行，避免异步刷新与下一帧判断错位。回归测试：<code>internal/ui/scroll_anchor_test.go</code>（加载更早后锚点消息位置不变、视口外消息被释放）。</p>
+
 <!-- ================================================================== -->
 <h2 id="s13">13. 验收标准</h2>
 <table>

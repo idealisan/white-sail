@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"log/slog"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -390,8 +389,15 @@ func connectionLabel(s ConnectionState) string {
 	}
 }
 
-// messages 渲染消息虚拟列表（列表渲染委托给 components.MessageList，019 §5-2）；
-// 向上滚动到头部自动加载更早消息（AC-04）。
+// messages 渲染消息虚拟列表（列表渲染委托给 components.MessageList，019 §5-2）。
+//
+// 滚动策略（2026-12-05 用户要求）：到顶 / 到底只触发加载，加载完绝不自己
+// 滚动。列表用 Key（消息 ID）按 item 锚定，加载更早 / 更晚消息时，用户当前
+// 看到的那条消息会被 mygo 保持在原来的屏幕位置，因此画面自然停在原处，
+// 新内容插在视口外，等用户主动滚过去才看到。
+//
+// 视口之外较远的消息由 maybeTrimHistory 交回 app 释放（窗口化），滚回边界时
+// 再按需加载。
 func (a *App) messages(c *ui.Context) {
 	// 加载态：按服务端已读位置打开会话、首屏尚未就绪时，只显示加载提示，
 	// 不渲染任何旧数据，避免「先闪最新页再跳回」。
@@ -451,18 +457,44 @@ func (a *App) messages(c *ui.Context) {
 			a.needRestore = false
 		}
 	}
-	// 加载更早消息后列表变长：若触发时视图在顶部，滚回新加载内容处，
-	// 否则新消息插在屏幕外，用户以为没加载。
-	if a.prevChatID == a.state.SelectedChatID && len(a.state.Messages) > a.prevMsgCount &&
-		a.messageScroll.Y <= messageLoadEarlierDIPs && a.prevMsgCount > 0 {
-		a.messageList.ScrollTo(0, ui.Start)
-		slog.Debug("scrolled to newly loaded earlier messages", "action", "messages_load_earlier",
-			"chat_id", a.state.SelectedChatID, "added", len(a.state.Messages)-a.prevMsgCount)
-	}
-	a.prevMsgCount = len(a.state.Messages)
-	a.prevChatID = a.state.SelectedChatID
+	// 加载更早 / 更晚消息后不主动滚动：列表按消息 ID（Key）锚定，用户正在
+	// 看的那条会自动留在原处，新内容只出现在视口外。这里不调用任何
+	// ScrollTo / ScrollToEnd，避免把画面拽走（AC: 加载消息时 UI 绝不自动滚动）。
 	a.maybeLoadEarlier()
 	a.maybeLoadNewer()
+	// 视口外较远的消息交给 app 从内存释放；回收后 app 会推送新的窗口给界面。
+	a.maybeTrimHistory()
+}
+
+// maybeTrimHistory 把视口之外、离得够远的消息交回 app 释放：只留视口上下各
+// 若干行，滚出画面的消息组件与数据不再占内存，滚回去时再按需加载。视口尚未
+// 布局、或刚打开会话还没滚动过时先不回收，避免把首屏整页拆散、反复触发。
+func (a *App) maybeTrimHistory() {
+	if !a.scrolledOnce {
+		return
+	}
+	first, last := a.messageList.Visible()
+	if last < first || len(a.state.Messages) == 0 {
+		return
+	}
+	chatID := a.state.SelectedChatID
+	if chatID == 0 {
+		return
+	}
+	// 列表还不足最小窗口、或视口上方 / 下方离边界还很近时不必回收：
+	// 前者没有可释放的「较远」消息，后者马上就要用到。
+	if len(a.state.Messages) <= historyMinWindow {
+		return
+	}
+	if first <= historyTrimAbove || last >= len(a.state.Messages)-historyTrimBelow {
+		return
+	}
+	// 视口下面马上要继续加载更晚消息时先不回收，避免和加载互相拆台。
+	if a.state.HasMoreNewer && last >= len(a.state.Messages)-2 {
+		return
+	}
+	// 纯内存裁剪，同步完成即可：避免异步刷新与下一帧判断错位、反复触发。
+	a.handler.TrimHistory(chatID, first, last)
 }
 
 // readPositionOf 返回会话的服务端已读消息 ID；0 表示无记录。

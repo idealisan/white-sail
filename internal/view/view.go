@@ -336,6 +336,9 @@ type EventHandler interface {
 	OnDiscardSend(chatID int64, messageID int64)
 	OnLoadEarlier(chatID int64)
 	OnLoadNewer(chatID int64)
+	// TrimHistory 上报当前视口的行范围，供 app 释放视口之外较远的消息
+	// （2026-12-05：列表只保留视口上下各若干行，滚回去时再按需加载）。
+	TrimHistory(chatID int64, first, last int)
 	OnSearch(query string)
 	OnFilter(filter ChatFilter)
 	OnThemeChanged(theme ThemeMode)
@@ -380,6 +383,7 @@ type Callbacks struct {
 	OnDiscardSendFn          func(chatID int64, messageID int64)
 	OnLoadEarlierFn          func(chatID int64)
 	OnLoadNewerFn            func(chatID int64)
+	OnTrimHistoryFn          func(chatID int64, first, last int)
 	OnSearchFn               func(query string)
 	OnFilterFn               func(filter ChatFilter)
 	OnThemeChangedFn         func(theme ThemeMode)
@@ -486,6 +490,15 @@ func (c Callbacks) OnLoadNewer(chatID int64) {
 		c.OnLoadNewerFn(chatID)
 	}
 }
+
+// TrimHistory 通知上层按视口回收消息：只保留视口上下各若干行，
+// 其余从内存释放，滚回去时再按需加载。
+func (c Callbacks) TrimHistory(chatID int64, first, last int) {
+	if c.OnTrimHistoryFn != nil {
+		c.OnTrimHistoryFn(chatID, first, last)
+	}
+}
+
 func (c Callbacks) OnSearch(query string) {
 	if c.OnSearchFn != nil {
 		c.OnSearchFn(query)

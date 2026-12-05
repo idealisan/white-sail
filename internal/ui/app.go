@@ -16,6 +16,17 @@ var _ view.Renderer = (*App)(nil)
 // messageLoadEarlierDIPs 是消息列表顶部触发加载更早消息的距离。
 const messageLoadEarlierDIPs = 120
 
+// 界面侧触发窗口回收的边界，与 app 侧历史窗口保持一致（docs/026）。
+const (
+	// historyMinWindow 是最小保留窗口，再小就不回收。
+	historyMinWindow = 40
+	// historyTrimAbove 是视口上方保留的行数：视口上方的历史不足这么多行时
+	// 不回收（还在往上翻，马上要用到）。
+	historyTrimAbove = 30
+	// historyTrimBelow 是视口下方保留的行数：视口下方不足这么多行时不回收。
+	historyTrimBelow = 20
+)
+
 // drafts 是视图本地的临时输入状态，不属于应用状态。把它们放在 App 而不是
 // State 里，可以让上层替换 State 快照时不丢失用户正在输入的内容。
 type drafts struct {
@@ -69,10 +80,6 @@ type App struct {
 	scrolledOnce bool
 	// loadedChatID 记录当前消息列表对应的会话，切换会话时复位触发表记。
 	loadedChatID int64
-	// prevMsgCount / prevChatID 用于检测「加载更早消息导致列表变长」，
-	// 变长后主动滚到顶部，让用户看到刚加载的历史。
-	prevMsgCount int
-	prevChatID   int64
 	// readAnchorID 是当前会话的 Telegram 服务端已读消息 ID（read_inbox_max_id），
 	// 打开会话时停在这条，而不是最新一条。0 表示跟随最新。
 	readAnchorID int64
