@@ -149,12 +149,7 @@ func (a *App) chatPane(c *ui.Context, width float32) {
 		},
 		AvatarSource: a.avatarSource,
 		OnSelectChat: func(id int64) {
-			logAction("chat_select", "chat_id", id)
-			a.handler.OnSelectChat(id)
-			// 窄屏下选中会话后第三列作为覆盖页滑入（AC-38 / AC-39）。
-			if a.d.mode == modeNarrow {
-				a.d.stackContent = true
-			}
+			a.selectChat(id)
 		},
 	})
 }
@@ -167,14 +162,28 @@ func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 		Selected:     chat.ID == a.state.SelectedChatID,
 		AvatarSource: a.avatarSource,
 		OnSelect: func() {
-			logAction("chat_select", "chat_id", chat.ID)
-			a.handler.OnSelectChat(chat.ID)
-			// 窄屏下选中会话后第三列作为覆盖页滑入（AC-38 / AC-39）。
-			if a.d.mode == modeNarrow {
-				a.d.stackContent = true
-			}
+			a.selectChat(chat.ID)
 		},
 	})
+}
+
+// selectChat 处理会话切换：先把当前会话的输入草稿交给 app 持久化，
+// 再切换选中会话（app 会回填目标会话的草稿，docs/026 §3），
+// 窄屏下第三列作为覆盖页滑入（AC-38 / AC-39）。
+func (a *App) selectChat(id int64) {
+	logAction("chat_select", "chat_id", id)
+	if from := a.state.SelectedChatID; from != 0 && from != id {
+		a.handler.OnDraftChanged(from, a.d.message)
+	}
+	a.d.message = ""
+	// 置 0 表示等待下一次状态同步回填目标会话草稿。
+	a.d.draftChatID = 0
+	a.handler.OnSelectChat(id)
+	// app 会把目标会话的 DraftText 随状态推回来（绑定窗口时经主线程队列，
+	// 此处读到的可能仍是上一次快照），因此等下一次状态同步时再回填，见 view()。
+	if a.d.mode == modeNarrow {
+		a.d.stackContent = true
+	}
 }
 
 func formatCount(n int) string {
@@ -404,6 +413,14 @@ func (a *App) messages(c *ui.Context) {
 		FindChat:        a.findChat,
 		AvatarSource:    a.avatarSource,
 		ThumbnailSource: a.thumbnailSource,
+		OnRetry: func(messageID int64) {
+			logAction("message_retry", "chat_id", a.state.SelectedChatID)
+			a.handler.OnRetrySend(a.state.SelectedChatID, messageID)
+		},
+		OnDiscard: func(messageID int64) {
+			logAction("message_discard", "chat_id", a.state.SelectedChatID)
+			a.handler.OnDiscardSend(a.state.SelectedChatID, messageID)
+		},
 	})
 	if a.loadedChatID != a.state.SelectedChatID {
 		// 切换会话：复位滚动触发表记，并按服务端已读位置决定停靠点。
@@ -578,6 +595,14 @@ func (a *App) composer(c *ui.Context) {
 			logAction("message_send", "chat_id", a.state.SelectedChatID, "text_len", len(text))
 			a.handler.OnSendText(a.state.SelectedChatID, text)
 			a.d.message = ""
+			// 发送后输入框已清空，下一次同步时按空草稿回填。
+			a.d.draftChatID = a.state.SelectedChatID
+			a.handler.OnDraftChanged(a.state.SelectedChatID, "")
+		},
+		OnDraft: func(text string) {
+			// 文本变化即持久化（空文本等于删除草稿），已回填的输入框不再被同步覆盖。
+			a.d.draftChatID = a.state.SelectedChatID
+			a.handler.OnDraftChanged(a.state.SelectedChatID, text)
 		},
 	})
 }

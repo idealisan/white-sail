@@ -297,6 +297,10 @@ type State struct {
 	CacheBytes      int64
 	CacheLimitBytes int64
 
+	// DraftText 是当前选中会话的输入草稿（docs/026 §3）：由 app 从主库回填，
+	// 视图在切换会话与退出前把它交回 app 保存。仅存文本，不含发送状态。
+	DraftText string
+
 	// 代理展示字段。密码绝不进入 State，只在视图本地草稿中存在（AC-22）。
 	ProxyEnabled bool
 	Proxies      []ProxyRow
@@ -321,6 +325,12 @@ type EventHandler interface {
 	OnOpenChatInfo()
 	OnCloseChatInfo()
 	OnSendText(chatID int64, text string)
+	// OnDraftChanged 在输入框文本变化（含清空）时上报，供 app 持久化草稿。
+	OnDraftChanged(chatID int64, text string)
+	// OnRetrySend 重发一条发送失败的本地消息。
+	OnRetrySend(chatID int64, messageID int64)
+	// OnDiscardSend 丢弃一条发送失败的本地消息。
+	OnDiscardSend(chatID int64, messageID int64)
 	OnLoadEarlier(chatID int64)
 	OnLoadNewer(chatID int64)
 	OnSearch(query string)
@@ -362,6 +372,9 @@ type Callbacks struct {
 	OnOpenChatInfoFn         func()
 	OnCloseChatInfoFn        func()
 	OnSendTextFn             func(chatID int64, text string)
+	OnDraftChangedFn         func(chatID int64, text string)
+	OnRetrySendFn            func(chatID int64, messageID int64)
+	OnDiscardSendFn          func(chatID int64, messageID int64)
 	OnLoadEarlierFn          func(chatID int64)
 	OnLoadNewerFn            func(chatID int64)
 	OnSearchFn               func(query string)
@@ -413,6 +426,21 @@ func (c Callbacks) OnSubmitPassword(password string) {
 func (c Callbacks) OnLoginBack() {
 	if c.OnLoginBackFn != nil {
 		c.OnLoginBackFn()
+	}
+}
+func (c Callbacks) OnDraftChanged(chatID int64, text string) {
+	if c.OnDraftChangedFn != nil {
+		c.OnDraftChangedFn(chatID, text)
+	}
+}
+func (c Callbacks) OnRetrySend(chatID int64, messageID int64) {
+	if c.OnRetrySendFn != nil {
+		c.OnRetrySendFn(chatID, messageID)
+	}
+}
+func (c Callbacks) OnDiscardSend(chatID int64, messageID int64) {
+	if c.OnDiscardSendFn != nil {
+		c.OnDiscardSendFn(chatID, messageID)
 	}
 }
 func (c Callbacks) OnSelectChat(id int64) {

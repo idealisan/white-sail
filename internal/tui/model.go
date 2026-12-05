@@ -66,6 +66,7 @@ type Model struct {
 	navIndex     int
 	focus        focusArea
 	chatCursor   int
+	draftChatID  int64 // 输入框当前回填的是哪个会话的草稿
 	filter       view.ChatFilter
 	credField    int
 	searchActive bool
@@ -348,6 +349,11 @@ func (m *Model) applyState(s view.State) tea.Cmd {
 			m.proxyPass.SetValue("")
 		}
 	}
+	// 会话切换时回填目标会话草稿（docs/026 §3）；同一会话的状态刷新不覆盖输入。
+	if s.SelectedChatID != m.draftChatID {
+		m.draftChatID = s.SelectedChatID
+		m.message.SetValue(s.DraftText)
+	}
 	// 编辑态以状态快照为准，草稿只在编辑条目变化时刷新。
 	m.proxyEdit = s.ProxyEditing != nil
 	if !m.proxyEdit {
@@ -554,7 +560,12 @@ func (m *Model) handleMainKey(msg tea.KeyMsg) tea.Cmd {
 			} else if m.chatCursor < len(m.state.Chats) {
 				chat := m.state.Chats[m.chatCursor]
 				slog.Info("tui chat selected", "action", "tui.chat", "chat_id", chat.ID)
+				// 切换会话前保存当前会话草稿，切换后回填目标草稿（docs/026 §3）。
+				if from := m.state.SelectedChatID; from != 0 && from != chat.ID {
+					m.handler.OnDraftChanged(from, m.message.Value())
+				}
 				m.handler.OnSelectChat(chat.ID)
+				m.message.SetValue(m.state.DraftText)
 			}
 		case "1":
 			m.filter = view.FilterAll
@@ -589,6 +600,18 @@ func (m *Model) handleMainKey(msg tea.KeyMsg) tea.Cmd {
 			slog.Info("tui load earlier", "action", "tui.message", "chat_id", m.state.SelectedChatID)
 			m.handler.OnLoadEarlier(m.state.SelectedChatID)
 			return nil
+		case "ctrl+r":
+			if id, ok := lastFailedID(m.state.Messages); ok {
+				slog.Info("tui message retry", "action", "tui.message", "chat_id", m.state.SelectedChatID)
+				m.handler.OnRetrySend(m.state.SelectedChatID, id)
+			}
+			return nil
+		case "ctrl+d":
+			if id, ok := lastFailedID(m.state.Messages); ok {
+				slog.Info("tui message discard", "action", "tui.message", "chat_id", m.state.SelectedChatID)
+				m.handler.OnDiscardSend(m.state.SelectedChatID, id)
+			}
+			return nil
 		case "enter":
 			text := m.message.Value()
 			if text == "" {
@@ -598,6 +621,7 @@ func (m *Model) handleMainKey(msg tea.KeyMsg) tea.Cmd {
 				"length", len([]rune(text)))
 			m.handler.OnSendText(m.state.SelectedChatID, text)
 			m.message.SetValue("")
+			m.handler.OnDraftChanged(m.state.SelectedChatID, "")
 			return nil
 		}
 		return m.updateActiveKey(msg)
@@ -788,4 +812,14 @@ func proxyTypeIndex(t string) int {
 		}
 	}
 	return 0
+}
+
+// lastFailedID 返回最后一条发送失败消息的 ID（TUI 的重试 / 丢弃针对它）。
+func lastFailedID(msgs []view.MessageRow) (int64, bool) {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Status == view.MessageFailed {
+			return msgs[i].ID, true
+		}
+	}
+	return 0, false
 }

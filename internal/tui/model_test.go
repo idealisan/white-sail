@@ -668,3 +668,38 @@ func TestSettingsSectionKeys(t *testing.T) {
 		t.Fatalf("Up 应从 about 切回 proxy: %v", got)
 	}
 }
+
+// 切换会话与发送时草稿经 OnDraftChanged 上报（docs/026 §3）。
+func TestMainDraftPersistedOnSwitchAndSend(t *testing.T) {
+	var gotChat int64
+	var gotText string
+	h := view.Callbacks{
+		OnDraftChangedFn: func(id int64, text string) {
+			gotChat, gotText = id, text
+		},
+	}
+	state := view.State{
+		Screen:         view.ScreenMain,
+		SelectedChatID: 11,
+		Chats: []view.ChatRow{
+			{ID: 11, Title: "甲"},
+			{ID: 22, Title: "乙"},
+		},
+	}
+	m := New(state, h)
+	m.focus = focusChats
+	m.chatCursor = 1 // 准备切到会话 22
+	m.message.SetValue("未发出的草稿")
+	send(m, special(tea.KeyEnter))
+	if gotChat != 11 || gotText != "未发出的草稿" {
+		t.Fatalf("切换会话前应保存草稿: chat=%d text=%q", gotChat, gotText)
+	}
+
+	m.focus = focusMessages
+	m.message.Focus()
+	m.message.SetValue("")
+	send(m, runes("发一条"), special(tea.KeyEnter))
+	if gotChat != 11 || gotText != "" {
+		t.Fatalf("发送后应清空草稿: chat=%d text=%q", gotChat, gotText)
+	}
+}

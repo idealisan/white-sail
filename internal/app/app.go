@@ -50,6 +50,8 @@ type Deps struct {
 type pendingMsg struct {
 	msg    *tg.Message
 	status view.MessageStatus
+	// localID 是主库 outbox 的行 ID（0 表示没有落库）：失败后可跨重启恢复与重试。
+	localID int64
 }
 
 // App 持有可变状态与所有客户端引用；对视图暴露事件处理器，
@@ -147,6 +149,7 @@ func New(deps Deps) (*App, error) {
 	}, a.checkCacheAfterWrite)
 	a.state = initialState(settings, version, hasSession)
 	a.startCacheMaintenance()
+	a.restoreOutbox()
 	slog.Info("app initialized", "action", "app.New", "screen", a.state.Screen,
 		"duration_ms", time.Since(start).Milliseconds())
 	proxyAttrs := append([]any{"action", "app.New", "resolver", proxyResolverLabel(settings)},

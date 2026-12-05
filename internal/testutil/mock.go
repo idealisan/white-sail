@@ -209,6 +209,9 @@ type Store struct {
 	mu            sync.Mutex
 	SettingsValue domain.Settings
 	ChatRecords   []store.ChatRecord
+	// DraftMap / OutboxList 模拟主库的草稿与未发消息（docs/026 §3）。
+	DraftMap   map[int64]string
+	OutboxList []store.OutboxMessage
 }
 
 func (s *Store) Settings() (domain.Settings, error) {
@@ -244,6 +247,72 @@ func (s *Store) SaveChats(in []store.ChatRecord) error {
 			s.ChatRecords = append(s.ChatRecords, c)
 		}
 	}
+	return nil
+}
+func (s *Store) Drafts() ([]store.Draft, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]store.Draft, 0, len(s.DraftMap))
+	for id, text := range s.DraftMap {
+		out = append(out, store.Draft{ChatID: id, Text: text})
+	}
+	return out, nil
+}
+func (s *Store) SaveDraft(chatID int64, text string, _ int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.DraftMap == nil {
+		s.DraftMap = make(map[int64]string)
+	}
+	if text == "" {
+		delete(s.DraftMap, chatID)
+		return nil
+	}
+	s.DraftMap[chatID] = text
+	return nil
+}
+func (s *Store) DeleteDraft(chatID int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.DraftMap, chatID)
+	return nil
+}
+func (s *Store) Outbox() ([]store.OutboxMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]store.OutboxMessage, len(s.OutboxList))
+	for i, m := range s.OutboxList {
+		if m.Status == "" || m.Status == store.OutboxSending {
+			m.Status = store.OutboxFailed
+		}
+		out[i] = m
+	}
+	s.OutboxList = out
+	return out, nil
+}
+func (s *Store) SaveOutbox(m store.OutboxMessage) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.OutboxList {
+		if m.LocalID != 0 && s.OutboxList[i].LocalID == m.LocalID {
+			s.OutboxList[i] = m
+			return m.LocalID, nil
+		}
+	}
+	m.LocalID = int64(len(s.OutboxList) + 1)
+	s.OutboxList = append(s.OutboxList, m)
+	return m.LocalID, nil
+}
+func (s *Store) DeleteOutbox(localID int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.OutboxList[:0]
+	for _, m := range s.OutboxList {
+		if m.LocalID != localID {
+			out = append(out, m)
+		}
+	}
+	s.OutboxList = out
 	return nil
 }
 func (s *Store) Close() error { return nil }

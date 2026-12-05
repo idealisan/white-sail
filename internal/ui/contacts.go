@@ -55,7 +55,7 @@ func (a *App) contactDetail(c *ui.Context, stacked bool) {
 		},
 		OnSendMessage: func(id int64) {
 			logAction("contact_message", "chat_id", id)
-			a.handler.OnSelectChat(id)
+			a.selectChat(id)
 			a.handler.OnNavigate(ScreenMain)
 		},
 	})

@@ -14,6 +14,8 @@ type InputPanelProps struct {
 	Value *string
 	// OnSend 在点击发送或回车时触发（已去空格、非空）；清空草稿由调用方在回调里做。
 	OnSend func(text string)
+	// OnDraft 在输入文本变化时触发（含清空），供调用方持久化草稿。
+	OnDraft func(text string)
 }
 
 // InputPanel 渲染底部输入区：多行输入与发送按钮（019 §5-4）。
@@ -30,6 +32,9 @@ func InputPanel(c *ui.Context, p InputPanelProps) {
 		// 输入框同样 Padding 上下 5/7，文字纵向居中（同搜索框，2026-12-04 修订）。
 		in := ui.TextInput(c, value).Placeholder("输入消息...").Grow(1).Height(40).
 			Padding(5, 10, 7, 10).Label("消息")
+		if in.Changed() && p.OnDraft != nil {
+			p.OnDraft(*value)
+		}
 		// 发送键为圆角矩形，箭头用 SVG 绘制（方案 A：线性圆头，线宽 2），
 		// 不再使用字符；无障碍名称仍为「发送」。
 		// Padding 左右 12（默认 14）：按钮内容区宽 44-24=20，恰好放下 20px 箭头；

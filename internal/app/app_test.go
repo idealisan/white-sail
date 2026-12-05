@@ -52,6 +52,8 @@ type fakeStore struct {
 	settings domain.Settings
 	chats    []store.ChatRecord
 	closed   bool
+	drafts   map[int64]string
+	outbox   []store.OutboxMessage
 }
 
 func newFakeStore() *fakeStore {
@@ -316,6 +318,78 @@ func (c *fakeCache) Close() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.closed = true
+	return nil
+}
+
+func (s *fakeStore) Drafts() ([]store.Draft, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]store.Draft, 0, len(s.drafts))
+	for id, text := range s.drafts {
+		out = append(out, store.Draft{ChatID: id, Text: text})
+	}
+	return out, nil
+}
+
+func (s *fakeStore) SaveDraft(chatID int64, text string, _ int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.drafts == nil {
+		s.drafts = make(map[int64]string)
+	}
+	if text == "" {
+		delete(s.drafts, chatID)
+		return nil
+	}
+	s.drafts[chatID] = text
+	return nil
+}
+
+func (s *fakeStore) DeleteDraft(chatID int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.drafts, chatID)
+	return nil
+}
+
+func (s *fakeStore) Outbox() ([]store.OutboxMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]store.OutboxMessage, len(s.outbox))
+	for i, m := range s.outbox {
+		if m.Status != store.OutboxFailed {
+			m.Status = store.OutboxFailed
+		}
+		out[i] = m
+	}
+	s.outbox = out
+	return out, nil
+}
+
+func (s *fakeStore) SaveOutbox(m store.OutboxMessage) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.outbox {
+		if m.LocalID != 0 && s.outbox[i].LocalID == m.LocalID {
+			s.outbox[i] = m
+			return m.LocalID, nil
+		}
+	}
+	m.LocalID = int64(len(s.outbox) + 1)
+	s.outbox = append(s.outbox, m)
+	return m.LocalID, nil
+}
+
+func (s *fakeStore) DeleteOutbox(localID int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.outbox[:0]
+	for _, m := range s.outbox {
+		if m.LocalID != localID {
+			out = append(out, m)
+		}
+	}
+	s.outbox = out
 	return nil
 }
 

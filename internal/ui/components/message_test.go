@@ -155,3 +155,27 @@ func TestGroupMessageShowsSenderAvatar(t *testing.T) {
 		t.Fatalf("群聊消息应显示发送者头像首字，实际文本: %v", tester.Texts())
 	}
 }
+
+// 发送失败的消息（docs/026 §3 outbox）在气泡下方提供「重试 / 丢弃」。
+func TestMessageListFailedActions(t *testing.T) {
+	msgs := []view.MessageRow{
+		{ID: 3, ChatID: 1, Text: "未发出", TimeLabel: "13:02", Outgoing: true, Status: view.MessageFailed},
+	}
+	tester := renderComponent(func(c *ui.Context) {
+		MessageList(c, MessageListProps{
+			Msgs:      msgs,
+			OnRetry:   func(int64) {},
+			OnDiscard: func(int64) {},
+		})
+	}, false)
+	if !tester.HasText("重试") || !tester.HasText("丢弃") {
+		t.Fatalf("失败消息应显示重试与丢弃: %v", tester.Texts())
+	}
+	// 未设置回调时不渲染操作行。
+	tester = renderComponent(func(c *ui.Context) {
+		MessageList(c, MessageListProps{Msgs: msgs})
+	}, false)
+	if tester.HasText("重试") || tester.HasText("丢弃") {
+		t.Fatalf("没有回调时不应渲染失败操作: %v", tester.Texts())
+	}
+}

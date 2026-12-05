@@ -69,6 +69,18 @@ type Store interface {
 	Chats() ([]ChatRecord, error)
 	// SaveChats 按 id upsert 会话（事务）。
 	SaveChats([]ChatRecord) error
+	// Drafts 返回全部输入草稿。
+	Drafts() ([]Draft, error)
+	// SaveDraft 写入草稿（空文本等于删除）。
+	SaveDraft(chatID int64, text string, updatedAt int64) error
+	// DeleteDraft 删除会话草稿。
+	DeleteDraft(chatID int64) error
+	// Outbox 返回全部未发消息；遗留的 sending 状态会转为 failed。
+	Outbox() ([]OutboxMessage, error)
+	// SaveOutbox 写入未发消息，LocalID 为 0 时插入并返回新 ID。
+	SaveOutbox(OutboxMessage) (int64, error)
+	// DeleteOutbox 删除一条未发消息。
+	DeleteOutbox(localID int64) error
 	Close() error
 }
 

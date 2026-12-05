@@ -510,10 +510,15 @@ func (a *App) refreshMessages(chatID int64) {
 // OnSelectChat 先渲染缓存，再异步拉取服务端历史并刷新（AC-04）。
 func (a *App) OnSelectChat(id int64) {
 	slog.Info("app select chat", "action", "app.select_chat", "chat_id", id)
+	// 切换会话时一次性推送：选中会话 + 目标会话的草稿（docs/026 §3），
+	// 避免先推空草稿把刚回填的内容又覆盖掉。
+	draftText := a.draftText(id)
+	slog.Info("app chat selected", "action", "app.select_chat", "chat_id", id, "draft_len", len(draftText), "renderer", a.renderer != nil)
 	a.setState(func(s *view.State) {
 		s.SelectedChatID = id
 		s.ChatInfoPanel = false
 		s.Error = ""
+		s.DraftText = draftText
 	})
 	// 有服务端已读位置就锁定该会话在已读处：实时新消息不再拉走视图。
 	readID := a.readPositionOf(id)
@@ -526,6 +531,7 @@ func (a *App) OnSelectChat(id int64) {
 	a.mu.Unlock()
 	// 有服务端已读位置、且缓存里没有含已读位置的消息时，先清空消息区并显示
 	// 加载态，避免先闪一下最新页再跳回已读处；等 fetch_history 直接渲染已读位置。
+	// 注意只清当前选中会话的消息区，否则会把刚推送的草稿一起覆盖掉。
 	if readID > 0 && !a.cacheHasAround(id, readID) {
 		a.mu.Lock()
 		a.history[id] = nil
@@ -622,28 +628,37 @@ func (a *App) OnSendText(chatID int64, text string) {
 		Out:     true,
 		PeerID:  peerIDFor(chatID),
 	}
+	// 写主库 outbox：进程中途退出时失败消息仍能在重启后恢复（docs/026 §3）。
+	localID := a.saveOutboxSending(chatID, text, msg.Date)
 	a.mu.Lock()
 	// 自己发消息：解除已读锁定，确保能看到刚发出的内容与最新消息。
 	delete(a.pinnedAtRead, chatID)
-	a.pending[chatID] = append(a.pending[chatID], pendingMsg{msg: msg, status: view.MessageSending})
+	a.pending[chatID] = append(a.pending[chatID], pendingMsg{
+		msg: msg, status: view.MessageSending, localID: localID,
+	})
 	a.mu.Unlock()
 	a.refreshMessages(chatID)
 	slog.Info("optimistic message inserted", "action", "app.send_text",
 		"chat_id", chatID, "message_id", msg.ID, "text_len", len(text))
+	a.sendPending(chatID, int64(msg.ID), localID, text)
+}
 
+// sendPending 异步发送一条本地乐观消息（首次发送与重试共用）。
+// 成功写缓存并删除 outbox；失败标记为 failed 并保留 outbox，供重启后重试。
+func (a *App) sendPending(chatID, messageID, localID int64, text string) {
 	a.runAsync("app.send_text", func() {
 		c, err := a.ensureClient()
 		if err != nil {
-			a.markPendingFailed(chatID, int64(msg.ID), err)
+			a.markPendingFailed(chatID, messageID, localID, text, err)
 			return
 		}
 		if err := c.Start(a.ctx); err != nil {
-			a.markPendingFailed(chatID, int64(msg.ID), err)
+			a.markPendingFailed(chatID, messageID, localID, text, err)
 			return
 		}
 		sent, err := c.SendText(a.ctx, chatID, text)
 		if err != nil {
-			a.markPendingFailed(chatID, int64(msg.ID), err)
+			a.markPendingFailed(chatID, messageID, localID, text, err)
 			return
 		}
 		if a.cache != nil {
@@ -652,7 +667,8 @@ func (a *App) OnSendText(chatID int64, text string) {
 					"chat_id", chatID, "err", err)
 			}
 		}
-		a.removePending(chatID, int64(msg.ID))
+		a.removePending(chatID, messageID)
+		a.deleteOutbox(localID)
 		a.mu.Lock()
 		a.history[chatID] = appendUnique(a.history[chatID], sent)
 		a.mu.Unlock()
@@ -678,7 +694,7 @@ func (a *App) removePending(chatID, id int64) {
 	a.pending[chatID] = out
 }
 
-func (a *App) markPendingFailed(chatID, id int64, cause error) {
+func (a *App) markPendingFailed(chatID, id, localID int64, text string, cause error) {
 	a.mu.Lock()
 	items := a.pending[chatID]
 	for i := range items {
@@ -687,6 +703,7 @@ func (a *App) markPendingFailed(chatID, id int64, cause error) {
 		}
 	}
 	a.mu.Unlock()
+	a.markOutboxFailed(chatID, localID, text)
 	slog.Warn("message marked failed", "action", "app.send_text",
 		"chat_id", chatID, "message_id", id, "err", cause)
 	a.refreshMessages(chatID)
@@ -713,13 +730,16 @@ func (a *App) handleUpdate(chatID int64, msg *tg.Message) {
 	if !pinned {
 		a.history[id] = appendUnique(a.history[id], msg)
 	}
-	// 移除匹配的乐观消息（文本相同且为发出）。
+	// 移除匹配的乐观消息（文本相同且为发出）；对应的 outbox 记录也已发出，一并删除。
 	items := a.pending[id]
 	out := items[:0]
+	var sentLocal int64
 	for _, p := range items {
-		if !(p.msg.Out && p.msg.Message == msg.Message) {
-			out = append(out, p)
+		if p.msg.Out && p.msg.Message == msg.Message {
+			sentLocal = p.localID
+			continue
 		}
+		out = append(out, p)
 	}
 	a.pending[id] = out
 	if msg.Date > 0 {
@@ -734,6 +754,7 @@ func (a *App) handleUpdate(chatID int64, msg *tg.Message) {
 	a.lastMessages[id] = msg
 	selected := a.state.SelectedChatID
 	a.mu.Unlock()
+	a.deleteOutbox(sentLocal)
 	a.applyChatFilter()
 	if selected == id && !pinned {
 		a.refreshMessages(id)

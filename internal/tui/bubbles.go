@@ -33,6 +33,11 @@ func (m *Model) rebuildMessages() {
 			lines = append(lines, "")
 		}
 		lines = append(lines, m.messageBlock(msg, w)...)
+		if msg.Status == view.MessageFailed {
+			// 失败消息已落 outbox（docs/026 §3）：提示可重试或丢弃。
+			hint := "发送失败：ctrl+r 重试 / ctrl+d 丢弃"
+			lines = append(lines, lipgloss.NewStyle().Foreground(p.muted).Render(centerText(hint, w)))
+		}
 	}
 	m.messages.SetContent(strings.Join(lines, "\n"))
 	m.messages.GotoBottom()

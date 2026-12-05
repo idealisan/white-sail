@@ -207,6 +207,10 @@ type MessageListProps struct {
 	AvatarSource func(path string) ui.ImageSource
 	// ThumbnailSource 是上层注入的消息缩略图加载器。
 	ThumbnailSource func(path string) ui.ImageSource
+	// OnRetry / OnDiscard 用于发送失败的消息（docs/026 §3 outbox）：在气泡下方
+	// 显示「重试 / 丢弃」两个文字按钮，未设置回调时不渲染。
+	OnRetry   func(messageID int64)
+	OnDiscard func(messageID int64)
 }
 
 // MessageList 渲染消息虚拟列表：日期分隔行 + MessageItem ×N。
@@ -233,8 +237,35 @@ func MessageList(c *ui.Context, p MessageListProps) {
 		}
 		MessageItem(c, MessageItemProps{Msg: msg, FindChat: p.FindChat,
 			AvatarSource: p.AvatarSource, ThumbnailSource: p.ThumbnailSource})
+		if msg.Status == view.MessageFailed && (p.OnRetry != nil || p.OnDiscard != nil) {
+			failedActions(c, msg, p.OnRetry, p.OnDiscard)
+		}
 	}).Grow(1).Padding(10, 18).Gap(10)
 	if p.Scroll != nil {
 		list.TrackScroll(p.Scroll)
 	}
+}
+
+// failedActions 在发送失败的气泡下方渲染「重试 / 丢弃」：
+// 失败消息已写入主库 outbox，重启后仍会以同样的形态出现，用户可在此处理。
+func failedActions(c *ui.Context, msg view.MessageRow, onRetry, onDiscard func(int64)) {
+	t := c.Theme()
+	row := ui.Row(c).Justify(ui.End).Gap(12).Padding(0, bubblePadR(true), 0, 18)
+	row.Label("发送失败操作")
+	row.Children(func() {
+		if onRetry != nil {
+			btn := ui.Text(c, "重试").FontSize(11).TextColor(t.Accent)
+			btn.Label("重试发送").Role(ui.RoleButton)
+			if btn.Clicked() {
+				onRetry(int64(msg.ID))
+			}
+		}
+		if onDiscard != nil {
+			btn := ui.Text(c, "丢弃").FontSize(11).TextColor(t.TextMuted)
+			btn.Label("丢弃未发送消息").Role(ui.RoleButton)
+			if btn.Clicked() {
+				onDiscard(int64(msg.ID))
+			}
+		}
+	})
 }

@@ -19,6 +19,9 @@ const messageLoadEarlierDIPs = 120
 // drafts 是视图本地的临时输入状态，不属于应用状态。把它们放在 App 而不是
 // State 里，可以让上层替换 State 快照时不丢失用户正在输入的内容。
 type drafts struct {
+	// draftChatID 是当前回填消息草稿的会话；-1 表示输入框已被用户改动或发送清空，
+	// 等待下一次切换 / 同步再回填（docs/026 §3）。0 表示还没有回填过任何会话。
+	draftChatID    int64
 	apiID, apiHash string
 	phone, code    string
 	password       string
@@ -89,6 +92,7 @@ func New(state State, handler EventHandler) *App {
 		handler = Callbacks{}
 	}
 	a := &App{state: state, handler: handler,
+		d:                drafts{draftChatID: state.SelectedChatID},
 		avatarSources:    make(map[string]ui.ImageSource),
 		avatarFailed:     make(map[string]bool),
 		thumbnailSources: make(map[string]ui.ImageSource)}
@@ -152,6 +156,7 @@ func (a *App) SetState(s State) {
 		a.logTransition(a.state, s)
 		a.state = s
 		a.syncProxyDraft(s)
+		a.syncDraft(s)
 	}
 	if a.win != nil {
 		a.win.Update(apply)
@@ -208,7 +213,22 @@ func (a *App) logTransition(old, now State) {
 	}
 }
 
+// syncDraft 在状态同步时回填消息草稿（docs/026 §3）：会话切换后 app 会推送
+// 目标会话的 DraftText。draftChatID 非 0 表示输入框正由用户编辑，不覆盖。
+func (a *App) syncDraft(s State) {
+	if a.d.draftChatID > 0 {
+		return
+	}
+	if s.SelectedChatID == 0 {
+		return
+	}
+	a.d.draftChatID = s.SelectedChatID
+	a.d.message = s.DraftText
+}
+
 func (a *App) view(c *ui.Context) {
+	// 首帧也要对齐草稿（窗口尚未收到过状态推送时）。
+	a.syncDraft(a.state)
 	// 跟随系统浅色 / 深色外观；不再由应用强制切换主题。
 	t := c.Theme()
 	if a.state.ProxyPanel {
