@@ -265,7 +265,7 @@ func TestMockDrivenMediaKinds(t *testing.T) {
 	labels := []string{
 		"媒体卡片：图片", "媒体卡片：GIF", "媒体卡片：视频", "媒体卡片：视频消息",
 		"媒体卡片：语音", "媒体卡片：音乐", "媒体卡片：文件", "媒体卡片：贴纸",
-		"媒体波形", "音乐封面", "文件图标", "角标：GIF", "静音图标",
+		"媒体波形", "音乐封面", "文件图标", "角标：GIF", "视频消息画面",
 	}
 	for _, label := range labels {
 		if _, ok := tester.Find(label); !ok {

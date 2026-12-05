@@ -80,8 +80,8 @@ func TestMediaKindsRenderKeyText(t *testing.T) {
 		{"320×240", "13:06"},                    // photo 无 caption
 		{"GIF 0:15", "320×180", "13:07"},        // GIF
 		{"1:35", "640×360", "徒步视频", "13:02"},    // video + caption
-		{"0:15", "13:08"},                       // 圆形视频消息
-		{"语音消息.ogg", "0:42 · 81.5 KB", "13:01"}, // 语音
+		{"0:15", "13:08"},                       // 圆形视频消息（时长在圆下方）
+		{"13:01"},                               // 语音：只有播放钮 + 波形，元数据交给气泡时间行
 		{"歌曲标题", "3:24 · 8.1 MB", "13:09"},      // 音乐
 		{"季度报告.pdf", "1.2 MB", "季度报告", "13:03"}, // 文件 + caption
 		{"贴纸", "13:10"},                         // incoming 贴纸
@@ -222,20 +222,36 @@ func TestMediaCornerBadges(t *testing.T) {
 	}
 }
 
-// TestMediaRoundVideoGeometry 圆形视频：直径 160 的正圆，时间胶囊与时长
-// 都完整落在圆内。
+// TestMediaRoundVideoGeometry 圆形视频：画面是直径 160 的正圆，圆内只有播放钮；
+// 时长与时间（含勾）排在圆下方一行，左时长右时间，且不超出圆组宽度。
 func TestMediaRoundVideoGeometry(t *testing.T) {
 	msg := mediaSyntheticMsgs()[4]
 	tester := renderMedia(t, msg, false)
-	circle := findLabel(t, tester, "媒体卡片：视频消息")
+	group := findLabel(t, tester, "媒体卡片：视频消息")
+	circle := findLabel(t, tester, "视频消息画面")
 	if circle.W != circle.H || circle.W < 159 || circle.W > 161 {
-		t.Fatalf("圆形视频应为直径 160 的正圆: %+v", circle)
+		t.Fatalf("圆形视频画面应为直径 160 的正圆: %+v", circle)
 	}
-	for _, label := range []string{"媒体时间胶囊", "角标：时长"} {
-		r := findLabel(t, tester, label)
-		if r.X < circle.X || r.Y < circle.Y || r.X+r.W > circle.X+circle.W || r.Y+r.H > circle.Y+circle.H {
-			t.Fatalf("%s 应完整落在圆形卡片内: circle=%+v r=%+v", label, circle, r)
-		}
+	play := findLabel(t, tester, "播放图标")
+	if play.X < circle.X || play.Y < circle.Y || play.X+play.W > circle.X+circle.W || play.Y+play.H > circle.Y+circle.H {
+		t.Fatalf("播放钮应在圆内: circle=%+v play=%+v", circle, play)
+	}
+	duration := findLabel(t, tester, "角标：时长")
+	capsule := findLabel(t, tester, "媒体时间胶囊")
+	if duration.Y < circle.Y+circle.H {
+		t.Fatalf("时长应在圆下方一行: circle=%+v duration=%+v", circle, duration)
+	}
+	if capsule.Y < circle.Y+circle.H {
+		t.Fatalf("时间应在圆下方一行: circle=%+v capsule=%+v", circle, capsule)
+	}
+	if duration.X >= capsule.X {
+		t.Fatalf("时长应在左、时间在右: duration=%+v capsule=%+v", duration, capsule)
+	}
+	if duration.X < group.X-0.5 || capsule.X+capsule.W > group.X+group.W+0.5 {
+		t.Fatalf("信息行应落在圆组宽度内: group=%+v duration=%+v capsule=%+v", group, duration, capsule)
+	}
+	if _, ok := tester.Find("静音图标"); ok {
+		t.Fatal("圆形视频圆内不应再有静音钮（信息全部移到圆下方）")
 	}
 }
 
@@ -306,15 +322,19 @@ func TestMediaCoverSize(t *testing.T) {
 	}
 }
 
-// TestMediaBarWidth 语音 / 音乐 / 文件气泡总宽最小 268 DIP。
+// TestMediaBarWidth 音乐 / 文件气泡总宽最小 268 DIP；语音条按内容宽（200）。
 func TestMediaBarWidth(t *testing.T) {
 	msgs := mediaSyntheticMsgs()
-	for _, idx := range []int{5, 6, 7} {
+	for _, idx := range []int{6, 7} {
 		tester := renderMedia(t, msgs[idx], false)
 		bubble := findLabel(t, tester, "气泡")
 		if bubble.W < 266 || bubble.W > 270 {
 			t.Fatalf("kind=%v 气泡宽 = %.1f, want ≈268", msgs[idx].Kind, bubble.W)
 		}
+	}
+	voice := findLabel(t, renderMedia(t, msgs[5], false), "媒体卡片：语音")
+	if voice.W < mediaVoiceMinWidth-1 || voice.W > mediaVoiceMinWidth+1 {
+		t.Fatalf("语音条宽 = %.1f, want ≈%.0f", voice.W, float32(mediaVoiceMinWidth))
 	}
 }
 
@@ -337,13 +357,22 @@ func TestMediaCoverBubbleWidth(t *testing.T) {
 	}
 }
 
-// TestMediaVoiceWaveform 波形应有 12 根竖条（宽 2、间距 1），总宽 ≈35。
+// TestMediaVoiceWaveform 语音条：最左播放钮，右侧波形占满剩余宽度（概括波形），
+// 共 12 根竖条；不显示文件名等元数据。
 func TestMediaVoiceWaveform(t *testing.T) {
 	msg := mediaSyntheticMsgs()[5]
 	tester := renderMedia(t, msg, false)
+	bar := findLabel(t, tester, "媒体卡片：语音")
+	play := findLabel(t, tester, "播放图标")
 	wave := findLabel(t, tester, "媒体波形")
-	if absf(wave.W-35) > 1 {
-		t.Fatalf("波形总宽 = %.1f, want ≈35（12×2 + 11×1）", wave.W)
+	if play.X > wave.X {
+		t.Fatalf("播放钮应在波形左侧: play=%+v wave=%+v", play, wave)
+	}
+	if wave.X+wave.W < bar.X+bar.W-mediaCaptionPadX-1 {
+		t.Fatalf("波形应占满播放钮右侧剩余宽度: bar=%+v wave=%+v", bar, wave)
+	}
+	if tester.HasText("语音消息.ogg") {
+		t.Fatalf("语音消息不应显示文件名，实际文本: %v", tester.Texts())
 	}
 	img := tester.Image()
 	zone := ui.Rect{X: wave.X - 1, Y: wave.Y - 1, W: wave.W + 2, H: wave.H + 2}
@@ -420,7 +449,7 @@ func TestMediaLabelsAccessible(t *testing.T) {
 		0: {"消息条目：#1", "气泡", "媒体卡片：图片", "媒体封面", "媒体时间胶囊", "媒体说明文字"},
 		2: {"媒体卡片：GIF", "角标：GIF", "播放图标", "媒体时间胶囊", "状态勾"},
 		3: {"媒体卡片：视频", "角标：时长", "播放图标", "媒体说明文字"},
-		4: {"媒体卡片：视频消息", "静音图标", "角标：时长", "媒体时间胶囊", "状态勾"},
+		4: {"媒体卡片：视频消息", "视频消息画面", "角标：时长", "媒体时间胶囊", "状态勾"},
 		5: {"媒体卡片：语音", "媒体波形", "播放图标", "消息时间", "状态勾"},
 		6: {"媒体卡片：音乐", "音乐封面", "消息时间"},
 		7: {"媒体卡片：文件", "文件图标", "媒体说明文字", "消息时间"},
@@ -499,6 +528,25 @@ func TestURLDomain(t *testing.T) {
 	for in, want := range cases {
 		if got := urlDomain(in); got != want {
 			t.Fatalf("urlDomain(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestMediaCaptionInsideBubbleOrNotClipped 有 caption 的媒体（封面满宽 / 条状 268）：
+// caption 块必须与气泡同宽同左边界，且文字、气泡内右键都落在 caption 块内，
+// 不越出气泡右边缘（034 P1 修正：副文本与气泡对齐）。
+func TestMediaCaptionInsideBubbleOrNotClipped(t *testing.T) {
+	msgs := mediaSyntheticMsgs()
+	long := msgs[7]
+	long.Text = "季度报告，请查收，这一行特意写得很长，用来检验媒体消息的说明文字在气泡内换行时不会越出气泡的右边缘，也不会压住右下角的时间与状态勾。"
+	for _, msg := range []view.MessageRow{msgs[0], msgs[3], msgs[7], long} {
+		for _, dark := range []bool{false, true} {
+			tester := renderMedia(t, msg, dark)
+			bubble := findLabel(t, tester, "气泡")
+			cap := findLabel(t, tester, "媒体说明文字")
+			if absf(cap.X-bubble.X) > 1 || absf(cap.W-bubble.W) > 1 {
+				t.Fatalf("kind=%v dark=%v caption 应与气泡同宽同左: bubble=%+v caption=%+v", msg.Kind, dark, bubble, cap)
+			}
 		}
 	}
 }

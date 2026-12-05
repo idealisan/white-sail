@@ -22,6 +22,10 @@ const (
 	mediaCaptionPadX    = 11  // caption 左右内边距（msgPadding 11/8）
 	mediaCaptionPadY    = 8   // caption 上下内边距
 	mediaCaptionSkip    = 5   // 媒体与 caption 间距（mediaInBubbleSkip）
+	// mediaCaptionPadR 是最右滚动条留白：caption 右内边距放 14，气泡右下
+	// 的 Default 型时间 / 状态勾（右 9 + 宽 ≈ 14）才不会压住文字。
+	mediaCaptionPadR   = 14
+	mediaNoteMetaWidth = 196 // 圆形视频下方信息行宽度（时长左 / 时间右）
 )
 
 // mediaTimeCapsuleProps 是媒体时间胶囊（Image 型，docs/034 §5.3）的输入。
@@ -33,14 +37,10 @@ type mediaTimeCapsuleProps struct {
 	// Inside 为 true 时绝对定位到父容器右下（媒体内侧）；false 时随调用方
 	// Row 排版（贴纸 incoming 的时间在贴纸右下外侧）。
 	Inside bool
-	// InsetRight / InsetBottom 覆盖内侧内缩（默认 12/6）。圆形视频为把胶囊
-	// 完整收进圆内，改用更大的内缩。
-	InsetRight  float32
-	InsetBottom float32
 }
 
 // mediaTimeCapsule 渲染媒体上的时间胶囊：黑底 33%、全圆角、11 DIP 白字、
-// 默认内缩 12/6；outgoing 胶囊内「时间 + 状态勾」（勾为白色）。
+// 内缩 12/6；outgoing 胶囊内「时间 + 状态勾」（勾为白色）。
 func mediaTimeCapsule(c *ui.Context, p mediaTimeCapsuleProps) {
 	if p.TimeLabel == "" {
 		return
@@ -48,14 +48,7 @@ func mediaTimeCapsule(c *ui.Context, p mediaTimeCapsuleProps) {
 	box := ui.Box(c).Radius(9).Background(ui.RGBA(0, 0, 0, 0.33)).
 		Padding(2, 8).Label("媒体时间胶囊").Role(ui.RoleGroup)
 	if p.Inside {
-		right, bottom := float32(12), float32(6)
-		if p.InsetRight > 0 {
-			right = p.InsetRight
-		}
-		if p.InsetBottom > 0 {
-			bottom = p.InsetBottom
-		}
-		box.Absolute().Right(right).Bottom(bottom)
+		box.Absolute().Right(12).Bottom(6)
 	}
 	box.Children(func() {
 		ui.Row(c).Gap(4).Children(func() {
@@ -75,18 +68,6 @@ func mediaBadge(c *ui.Context, text, label string) ui.Element {
 		Padding(2, 8).Label(label).Role(ui.RoleGroup)
 	b.Children(func() {
 		ui.Text(c, text).FontSize(11).TextColor(white)
-	})
-	return b
-}
-
-// mediaDurationBadge 渲染 Background 型时长胶囊（service 底、圆角 6、内缩 8/2），
-// 用于圆形视频消息左下角（docs/034 §5.3）。
-func mediaDurationBadge(c *ui.Context, text string) ui.Element {
-	t := c.Theme()
-	b := ui.Box(c).Radius(6).Background(t.SurfaceHover).Padding(2, 8).
-		Label("角标：时长").Role(ui.RoleGroup)
-	b.Children(func() {
-		ui.Text(c, text).FontSize(11).TextColor(t.Text)
 	})
 	return b
 }
@@ -154,6 +135,8 @@ func mediaCoverHint(m *view.MessageMedia, fallback string) string {
 }
 
 // mediaCaption 渲染媒体消息的说明文字：padding 11/8、13 DIP、可选中。
+// 最右处为滚动条留出 mediaCaptionPadR（气泡内 Default 型时间 / 状态勾在
+// 右下，文本在这里换行，避免右边缘越出气泡或压住时间）。
 func mediaCaption(c *ui.Context, p MediaProps) {
 	if p.Caption == "" {
 		return
@@ -163,9 +146,10 @@ func mediaCaption(c *ui.Context, p MediaProps) {
 	if col.A == 0 {
 		col = t.Text
 	}
-	ui.Box(c).Label("媒体说明文字").Padding(mediaCaptionPadY, mediaCaptionPadX).Children(func() {
-		ui.Text(c, p.Caption).FontSize(13).Selectable().TextColor(col)
-	})
+	ui.Box(c).Label("媒体说明文字").Padding(mediaCaptionPadY, mediaCaptionPadX, mediaCaptionPadY, mediaCaptionPadR).
+		Children(func() {
+			ui.Text(c, p.Caption).FontSize(13).Selectable().TextColor(col)
+		})
 }
 
 // mediaPhotoCard 图片：封面占位 + 右下时间胶囊。radius 由调用方按是否在
@@ -222,27 +206,32 @@ func mediaVideoCard(c *ui.Context, p MediaProps, radius []float32) {
 	})
 }
 
-// mediaVideoNoteCard 圆形视频消息：永远无气泡，圆形占位（P1 直径 160）+
-// 中央播放圆钮 + 顶部静音钮 + 左下时长（Background 型）+ 右下时间胶囊。
-// 圆形卡片不裁剪子元素，胶囊用较大内缩保证完整落在圆内。
+// mediaVideoNoteCard 圆形视频消息：永远无气泡。圆形画面（直径 160）里只放
+// 中央播放圆钮；时长与时间（含状态勾）排在圆形下方一行，左对齐时长、
+// 右对齐时间，整体比圆宽一些，视觉上更整洁（docs/034 §5.4.3）。
 func mediaVideoNoteCard(c *ui.Context, p MediaProps) {
 	m := p.Media
-	circle := ui.Box(c).Size(mediaNoteSize, mediaNoteSize).Radius(mediaNoteSize / 2).
-		Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center).
-		Label("媒体卡片：视频消息").Role(ui.RoleImage)
-	circle.Children(func() {
-		mediaPlayButton(c)
-		// 顶部居中静音钮（25 DIP，P1 仅占位图形）。
-		ui.Box(c).Absolute().Top(6).Left((mediaNoteSize-25)/2).Size(25, 25).Radius(12.5).
-			Background(ui.RGBA(0, 0, 0, 0.33)).Label("静音图标").Role(ui.RoleImage)
-		if d := formatDuration(mediaDuration(m)); d != "" {
-			// 圆形容器：左下时长内缩加大，保证完整落在圆内。
-			mediaDurationBadge(c, d).Absolute().Left(24).Bottom(24)
-		}
-		mediaTimeCapsule(c, mediaTimeCapsuleProps{
-			TimeLabel: p.TimeLabel, Outgoing: p.Outgoing, Status: p.Status,
-			Dark: c.Theme().Dark, Inside: true, InsetRight: 24, InsetBottom: 24,
+	ui.Column(c).Gap(6).Label("媒体卡片：视频消息").Children(func() {
+		circle := ui.Box(c).Size(mediaNoteSize, mediaNoteSize).Radius(mediaNoteSize / 2).
+			Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center).
+			Label("视频消息画面").Role(ui.RoleImage)
+		circle.Children(func() {
+			mediaPlayButton(c)
 		})
+		ui.Row(c).Width(mediaNoteMetaWidth).AlignItems(ui.Center).Justify(ui.SpaceBetween).
+			Children(func() {
+				d := formatDuration(mediaDuration(m))
+				if d == "" {
+					d = "0:00"
+				}
+				ui.Box(c).Label("角标：时长").Role(ui.RoleGroup).Children(func() {
+					ui.Text(c, d).FontSize(11).TextColor(c.Theme().TextMuted)
+				})
+				mediaTimeCapsule(c, mediaTimeCapsuleProps{
+					TimeLabel: p.TimeLabel, Outgoing: p.Outgoing, Status: p.Status,
+					Dark: c.Theme().Dark,
+				})
+			})
 	})
 }
 

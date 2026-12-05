@@ -12,9 +12,14 @@ import (
 	"github.com/idealisan/white-sail/internal/view"
 )
 
-// mediaBarMinWidth 是语音 / 音乐 / 文件条状卡的最小总宽（msgFileMinWidth）；
+// mediaBarMinWidth 是音乐 / 文件条状卡的最小总宽（msgFileMinWidth）；
 // mygo 的 MinWidth 是 border-box，padding 已包含在 268 内。
 const mediaBarMinWidth = 268
+
+// mediaVoiceMinWidth 是语音条的最小总宽：以内容为准（44 播放钮 + 10 间距 +
+// 波形 + 左右 padding），内容宽约 194，取 200 的默认宽，比 tdesktop 的平均
+// 宽度窄一些，符合「播放钮 + 概括波形」的简洁形态。
+const mediaVoiceMinWidth = 200
 
 // mediaPlayCircle 渲染条内的 44 DIP 播放圆钮（黑底 33% + 播放符）。
 func mediaPlayCircle(c *ui.Context) {
@@ -25,20 +30,26 @@ func mediaPlayCircle(c *ui.Context) {
 		})
 }
 
-// mediaWaveformHeights 是合成波形高度（12 根、3–17 DIP），固定序列保证
+// mediaWaveformHeights 是合成波形高度（12 根、5–16 DIP），固定序列保证
 // 截图稳定（P1 不接真实波形数据）。
 var mediaWaveformHeights = [12]float32{5, 9, 13, 7, 11, 15, 6, 10, 14, 8, 12, 16}
 
-// mediaWaveform 渲染静态波形占位：12 根竖条（宽 2、间距 1），前半 accent、
+// mediaWaveform 渲染静态波形：12 根竖条（宽 2、间距 1），前半 accent、
 // 后半 muted，代表已播 / 未播；outgoing 气泡上用 AccentText 系颜色保证对比度。
-func mediaWaveform(c *ui.Context, outgoing bool) {
+// grow 为 true 时占满剩余横向空间，竖条等距铺开（语音的「概括波形」）。
+func mediaWaveform(c *ui.Context, outgoing, grow bool) {
 	t := c.Theme()
 	active, inactive := t.Accent, t.TextMuted
 	if outgoing {
 		active = t.AccentText
 		inactive = ui.RGBA(t.AccentText.R, t.AccentText.G, t.AccentText.B, 0.55)
 	}
-	row := ui.Row(c).AlignItems(ui.Center).Gap(1).Label("媒体波形").Role(ui.RoleImage)
+	row := ui.Row(c).Height(18).AlignItems(ui.Center).Label("媒体波形").Role(ui.RoleImage)
+	if grow {
+		row.Grow(1).Justify(ui.SpaceBetween)
+	} else {
+		row.Gap(1)
+	}
 	row.Children(func() {
 		for i, h := range mediaWaveformHeights {
 			col := inactive
@@ -67,17 +78,16 @@ func mediaBarText(c *ui.Context, title, sub string, outgoing bool) {
 	})
 }
 
-// mediaVoiceBar 语音条：44 播放钮 + 波形 + 文件名 / 时长·大小。
+// mediaVoiceBar 语音条：最左 44 播放钮，右侧整块是概括波形（充当进度条）；
+// 不显示文件名 / 大小等元数据（那是音频文件消息，见 mediaAudioBar）。
+// 一行布局，时长由气泡时间行承载。
 func mediaVoiceBar(c *ui.Context, p MediaProps) {
-	m := p.Media
-	name := mediaFileName(m, "语音消息")
-	bar := ui.Box(c).MinWidth(mediaBarMinWidth).Padding(mediaCaptionPadY, mediaCaptionPadX).
+	bar := ui.Box(c).MinWidth(mediaVoiceMinWidth).Padding(mediaCaptionPadY, mediaCaptionPadX).
 		Label("媒体卡片：语音").Role(ui.RoleGroup)
 	bar.Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 			mediaPlayCircle(c)
-			mediaWaveform(c, p.Outgoing)
-			mediaBarText(c, name, mediaSubline(m), p.Outgoing)
+			mediaWaveform(c, p.Outgoing, true)
 		})
 	})
 }
