@@ -82,9 +82,9 @@ func chatInputRow(c *ui.Context, p SettingGroupProps, title, subtitle, key, labe
 }
 
 // chatInfoRow 渲染无控件的展示/入口行，用于跳转子页面或说明二级内容。
-func chatInfoRow(c *ui.Context, label, title, subtitle, trailing string) {
+func chatInfoRow(c *ui.Context, label, title, subtitle, trailing string, onClick func()) {
 	SettingItem(c, SettingItemProps{
-		Title: title, Subtitle: subtitle, Label: label, Trailing: trailing,
+		Title: title, Subtitle: subtitle, Label: label, Trailing: trailing, OnClick: onClick,
 	})
 }
 
@@ -102,7 +102,7 @@ func ChatGroupSection(c *ui.Context, p SettingGroupProps) {
 		chatSwitchRow(c, p, "跟随系统强调色", "使用系统的配色方案", "chat_follow_system_accent",
 			"chat-switch-follow-system-accent", false)
 		settingsCardDivider(c, 142)
-		chatInfoRow(c, "chat-detail-create-theme", "创建主题", "自定义界面配色", "›")
+		chatInfoRow(c, "chat-detail-create-theme", "创建主题", "自定义界面配色", "›", nil)
 	})
 
 	// 主题相关设置：名称颜色、自动夜间、字体。
@@ -128,12 +128,12 @@ func ChatGroupSection(c *ui.Context, p SettingGroupProps) {
 
 	// 云端主题入口。
 	settingsCard(c, func() {
-		chatInfoRow(c, "chat-detail-cloud-themes", "在线主题", "浏览并应用云端主题", "›")
+		chatInfoRow(c, "chat-detail-cloud-themes", "在线主题", "浏览并应用云端主题", "›", nil)
 	})
 
 	// 聊天背景。
 	settingsCard(c, func() {
-		chatInfoRow(c, "chat-detail-chat-background", "聊天背景", "从图库或文件选择背景图", "›")
+		chatInfoRow(c, "chat-detail-chat-background", "聊天背景", "从图库或文件选择背景图", "›", nil)
 		settingsCardDivider(c, 142)
 		chatSwitchRow(c, p, "平铺背景", "将背景图片平铺显示", "chat_tile_wallpaper",
 			"chat-switch-tile-wallpaper", false)
@@ -169,9 +169,9 @@ func ChatGroupSection(c *ui.Context, p SettingGroupProps) {
 		chatSwitchRow(c, p, "循环播放动态贴纸", "重复播放动态贴纸动画", "chat_loop_animated_stickers",
 			"chat-switch-loop-animated-stickers", false)
 		settingsCardDivider(c, 142)
-		chatInfoRow(c, "chat-detail-my-stickers", "我的贴纸", "查看已添加的贴纸", "›")
+		chatInfoRow(c, "chat-detail-my-stickers", "我的贴纸", "查看已添加的贴纸", "›", nil)
 		settingsCardDivider(c, 142)
-		chatInfoRow(c, "chat-detail-manage-emoji", "管理表情包", "整理表情包顺序", "›")
+		chatInfoRow(c, "chat-detail-manage-emoji", "管理表情包", "整理表情包顺序", "›", nil)
 	})
 
 	// 消息发送与互动行为。
@@ -201,9 +201,9 @@ func ChatGroupSection(c *ui.Context, p SettingGroupProps) {
 
 	// 二级内容：键盘快捷键与归档设置。
 	settingsCard(c, func() {
-		chatInfoRow(c, "chat-detail-shortcuts", "键盘快捷键", "查看并重新录制快捷键", "›")
+		chatInfoRow(c, "chat-detail-shortcuts", "键盘快捷键", "查看并重新录制快捷键", "›", func() { p.OpenSubPage(subChatShortcuts) })
 		settingsCardDivider(c, 142)
-		chatInfoRow(c, "chat-detail-archive", "归档设置", "管理已归档的对话", "›")
+		chatInfoRow(c, "chat-detail-archive", "归档设置", "管理已归档的对话", "›", nil)
 	})
 
 	// 二级内容：Support 模式专用设置（仅在 Support 模式下显示）。
