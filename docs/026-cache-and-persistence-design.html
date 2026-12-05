@@ -51,7 +51,7 @@
 
 <table>
   <tr><th style="width:130px">文档编号</th><td>026</td></tr>
-  <tr><th>状态</th><td>已实施（2026-12-05，S1 ~ S6 全部落地，见 §12 实施记录）</td></tr>
+  <tr><th>状态</th><td>已实施（2026-12-05，S1 ~ S6 与草稿 / 未发消息全部落地，见 §12 实施记录）</td></tr>
   <tr><th>日期</th><td>2026-12-04</td></tr>
   <tr><th>调研依据</th><td><code>gotd/td@v0.167.1</code>（与 <code>go.mod</code> 一致），实测 TL 编解码可往返 120 字节</td></tr>
   <tr><th>前置</th><td>025 富化需求；v1/v2 文档已被本页取代</td></tr>
@@ -483,7 +483,7 @@ type FileEntry struct {
   <thead><tr><th style="width:8%">阶段</th><th style="width:10%">状态</th><th>落地内容 / 对应提交主题</th></tr></thead>
   <tbody>
     <tr><td>S1</td><td>已完成</td><td>建表与 TL 读写；补齐 <code>user_full</code> / <code>chat_full</code> / <code>channel_full</code> 与 <code>SaveChannels</code> / <code>FindChannel</code>；文件缓存改为临时文件 + 改名原子写，并按实际长度复核 16 KB 阈值</td></tr>
-    <tr><td>S2</td><td>已完成</td><td>主库删除旧 <code>messages</code> 与 <code>users</code> 表（升级时直接 DROP）；新增 <code>drafts</code> / <code>outbox</code> 表结构</td></tr>
+    <tr><td>S2</td><td>已完成</td><td>主库删除旧 <code>messages</code> 与 <code>users</code> 表（升级时直接 DROP）；新增 <code>drafts</code> / <code>outbox</code> 表与读写接口，草稿与未发消息已接入</td></tr>
     <tr><td>S3</td><td>已完成</td><td><code>loadHistory</code> / 分页 / <code>convert</code> 均为缓存优先的 <code>tg.Message</code> 投影</td></tr>
     <tr><td>S4</td><td>已完成</td><td>头像与消息缩略图统一走 <code>file</code> 表；新增 <code>internal/thumbnail</code> 档位选择与单飞去重；<code>telegram.Client</code> 增加 <code>PhotoID</code> / <code>Thumbnail</code>；<code>view.MessageMedia</code> 增加 <code>ThumbPath</code>，UI 在封面类媒体上铺缩略图</td></tr>
     <tr><td>S5</td><td>已完成</td><td><code>OverLimit</code> / <code>Evict</code> / <code>Clear</code> / <code>StartupMaintenance</code> 接入生产；设置页新增「存储与缓存」（当前占用、清理缓存、上限滑动条）；<code>cache_limit_bytes</code> 持久化到主库</td></tr>
@@ -492,7 +492,20 @@ type FileEntry struct {
 </table>
 <p class="mono-small">与本章原文的差异（已按实现调整）：设置页「存储与缓存」放在「通用」分组，与「外观」「通知」并列；
 头像缓存 ID 为 <code>photo:&lt;peerID&gt;:a</code>；渲染层引用的图片先写到 <code>data/cache/render/</code>（可丢弃，清缓存时重建）。</p>
-<p class="mono-small">未做（有意延后）：<code>outbox</code> / <code>drafts</code> 目前只建表，发送失败消息的重启恢复与草稿持久化属于独立功能，本次不接入。</p>
+<h3 style="margin-top:18px">12.2 草稿与未发消息（2026-12-05 补完）</h3>
+<table>
+  <thead><tr><th style="width:18%">对象</th><th>行为</th></tr></thead>
+  <tbody>
+    <tr><td>草稿 <code>drafts</code></td><td>输入框文本变化即写入；空文本等于删除；切换会话时先存当前会话、再一次性推送目标会话草稿回填；退出重启后重新打开会话即恢复</td></tr>
+    <tr><td>未发消息 <code>outbox</code></td><td>发送前写一条 <code>sending</code>；成功删除；失败置 <code>failed</code>；收到服务端同文本消息时也删除</td></tr>
+    <tr><td>重启恢复</td><td>读取时把遗留 <code>sending</code> 统一转为 <code>failed</code>（服务端可能已收到，不自动重发，避免重复），以本地负 ID 的失败气泡显示</td></tr>
+    <tr><td>重试 / 丢弃</td><td>GUI 在失败气泡下方提供「重试 / 丢弃」；TUI 用 <code>ctrl+r</code> / <code>ctrl+d</code> 处理最后一条失败消息</td></tr>
+  </tbody>
+</table>
+<p class="mono-small">回归测试：<code>internal/store/outbox_test.go</code>（读写往返、重启状态转换）、
+<code>internal/app/drafts_test.go</code>（草稿回填、失败落库、重试、恢复、丢弃）、
+<code>internal/ui/draft_handover_test.go</code>（切换会话草稿交接）、
+<code>internal/tui/model_test.go</code>（TUI 草稿上报）。</p>
 <p class="mono-small">每阶段先出 <code>TMP/verify/</code> 合成截图，确认后再提交。</p>
 
 <!-- ================================================================== -->
