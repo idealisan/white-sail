@@ -60,20 +60,16 @@ func TestPrivacySubPagesRenderItems(t *testing.T) {
 			texts: []string{"创建 Passkey", "Passkey"},
 		},
 		{
-			// 云密码是向导第一步：新密码 + 确认密码 + 继续。
-			id: subPrivacyCloudPass,
-			labels: []string{
-				"privacy-cloud-input", "privacy-cloud-password-new", "cloud-next",
-			},
-			texts: []string{"设置两步验证密码", "新密码", "确认密码", "继续"},
+			// 云密码首屏是一行「设置两步验证」入口，点击才弹密码层。
+			id:     subPrivacyCloudPass,
+			labels: []string{"privacy-cloud-setup"},
+			texts:  []string{"设置两步验证"},
 		},
 		{
-			// 本地密码是创建表单：密码 + 确认 + 保存。
-			id: subPrivacyLocalPass,
-			labels: []string{
-				"privacy-local-create", "privacy-local-check", "local-save",
-			},
-			texts: []string{"创建本地密码", "确认密码", "保存密码"},
+			// 本地密码首屏是一行「启用本地密码锁」入口，点击才弹密码层。
+			id:     subPrivacyLocalPass,
+			labels: []string{"privacy-local-enable"},
+			texts:  []string{"启用本地密码锁"},
 		},
 	}
 	for _, tc := range cases {
@@ -166,22 +162,51 @@ func TestPrivacySubPageUnknownID(t *testing.T) {
 	}
 }
 
-// 本地密码向导：两次输入不一致应报错，一致保存后进入已设置状态。
-func TestLocalPasscodeWizardFlow(t *testing.T) {
+// 本地密码：点入口行弹出密码层，两次输入不一致应报错且弹层不关闭。
+func TestLocalPasscodeDialogMismatch(t *testing.T) {
 	p, _ := privacyTestProps()
 	tester := privacySubPageTester(t, subPrivacyLocalPass, p)
 	tester.Frame()
-	// 输入不一致。
-	tester.Click("privacy-input-local-create")
-	tester.Type("abc")
-	tester.Click("privacy-input-local-check")
-	tester.Type("xyz")
-	tester.Frame()
-	if err := tester.Click("local-save"); err != nil {
-		t.Fatalf("点击保存失败: %v", err)
+	if err := tester.Click("privacy-local-enable"); err != nil {
+		t.Fatalf("点击启用入口失败: %v", err)
 	}
 	tester.Frame()
-	if _, ok := tester.Find("cloud-error"); !ok {
+	tester.Click("pwd-input-local-create")
+	tester.Type("abc")
+	tester.Click("pwd-input-local-check")
+	tester.Type("xyz")
+	tester.Frame()
+	if err := tester.Click("pwd-submit"); err != nil {
+		t.Fatalf("点击创建失败: %v", err)
+	}
+	tester.Frame()
+	if _, ok := tester.Find("pwd-error"); !ok {
 		t.Fatalf("两次密码不一致应显示错误")
+	}
+}
+
+// 本地密码：弹层两次输入一致 → 关闭弹层并进入管理页（出现修改密码入口）。
+func TestLocalPasscodeDialogCreates(t *testing.T) {
+	p, _ := privacyTestProps()
+	tester := privacySubPageTester(t, subPrivacyLocalPass, p)
+	tester.Frame()
+	if err := tester.Click("privacy-local-enable"); err != nil {
+		t.Fatalf("点击启用入口失败: %v", err)
+	}
+	tester.Frame()
+	tester.Click("pwd-input-local-create")
+	tester.Type("abc")
+	tester.Click("pwd-input-local-check")
+	tester.Type("abc")
+	tester.Frame()
+	if err := tester.Click("pwd-submit"); err != nil {
+		t.Fatalf("点击创建失败: %v", err)
+	}
+	tester.Frame()
+	if _, ok := tester.Find("privacy-local-change"); !ok {
+		t.Fatalf("创建成功应进入管理页（含修改密码入口）")
+	}
+	if _, ok := tester.Find("privacy-input-local-check"); ok {
+		t.Fatalf("创建成功后弹层应关闭")
 	}
 }
