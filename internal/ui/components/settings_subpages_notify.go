@@ -53,18 +53,23 @@ func notifyTypeSubPage(c *ui.Context, spec notifyTypeSpec, p SettingGroupProps) 
 			"每个对话音量", "单独设置每个对话的音量", name("per-chat-volume"), false)
 	})
 
+	// 添加例外：弹出选择列表（占位演示，后续接真实会话列表）。
 	settingsCard(c, func() {
-		SettingItem(c, SettingItemProps{
-			Title: "添加例外", Subtitle: "为特定对话设置通知例外",
-			Label: "notify-entry-" + name("add-exception"), Trailing: "›",
-			OnClick: func() { p.Set(key("add_exception"), "opened") },
+		addAnchor := ui.Column(c).Fill()
+		addOpen := PickDialogOpen(addAnchor, "notify-exc-"+name("add"))
+		addAnchor.Children(func() {
+			SettingItem(c, SettingItemProps{
+				Title: "添加例外", Subtitle: "为特定对话设置通知例外",
+				Label: "notify-entry-" + name("add-exception"), Trailing: "›",
+				OnClick: func() { *addOpen = true },
+			})
 		})
+		PickDialog(c, addOpen, "选择对话", []string{"示例对话 A", "示例对话 B", "示例群组"}, func(int) {})
 		settingsCardDivider(c, settingItemLabelWidth)
-		SettingItem(c, SettingItemProps{
-			Title: "清除所有例外", Subtitle: "删除此类对话的全部通知例外",
-			Label: "notify-entry-" + name("clear-exceptions"), Trailing: "›",
-			OnClick: func() { p.Set(key("clear_exceptions"), "opened") },
-		})
+		// 清除例外：破坏性操作，二次确认。
+		ConfirmEntry(c, "notify-clear-"+name("exc"), "清除所有例外", "删除此类对话的全部通知例外",
+			"notify-entry-"+name("clear-exceptions"), "›",
+			"清除例外", "清除", "确定清除此类对话的全部通知例外？", true, func() {})
 	})
 }
 

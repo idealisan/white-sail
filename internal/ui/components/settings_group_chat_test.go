@@ -66,7 +66,7 @@ func TestChatGroupSectionRendersLabels(t *testing.T) {
 		"chat-switch-corner-reaction-row", "chat-switch-corner-reaction",
 		"chat-switch-swipe-next-channel-row", "chat-switch-swipe-next-channel",
 		"chat-switch-disable-content-filter-row", "chat-switch-disable-content-filter",
-		"chat-detail-shortcuts", "chat-detail-archive",
+		"chat-detail-shortcuts", "info-entry-chat-archive",
 		"chat-switch-support-send-and-switch-row", "chat-switch-support-send-and-switch",
 		"chat-choice-support-load-range-row", "chat-choice-support-load-range",
 	}

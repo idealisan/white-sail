@@ -100,13 +100,8 @@ func DevicesGroupSection(c *ui.Context, p SettingGroupProps) {
 		deviceSwitchRow(c, p, keyDevicesAcceptCalls, "在本设备接听通话",
 			"来电时在本机接听", "accept-calls", true)
 		settingsCardDivider(c, 142)
-		SettingItem(c, SettingItemProps{
-			Title: "打开系统音频设置", Subtitle: "前往系统声音控制面板",
-			Trailing: "›", Label: "devices-entry-open-audio",
-			OnClick: func() {
-				p.Set(keyDevicesOpenSysAudio, "opened")
-			},
-		})
+		InfoEntry(c, "devices-open-audio", "打开系统音频设置", "前往系统声音控制面板",
+			"›", "打开系统音频设置", "本客户端暂不支持直接打开系统声音控制面板，请通过系统设置手动调整。")
 	})
 
 	HintSetting(c, "设备选择仅影响本机通话，不会同步到云端。")

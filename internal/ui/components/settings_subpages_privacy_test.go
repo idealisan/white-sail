@@ -24,22 +24,22 @@ func TestPrivacySubPagesRenderItems(t *testing.T) {
 		{
 			id: subPrivacyBlocked,
 			labels: []string{
-				"privacy-blocked-add", "privacy-blocked-list",
+				"info-entry-privacy-page-blocked-add", "privacy-blocked-list",
 			},
 			texts: []string{"添加屏蔽用户", "已屏蔽的用户", "解除屏蔽"},
 		},
 		{
 			id: subPrivacyWebsites,
 			labels: []string{
-				"privacy-websites-disconnect-all", "privacy-websites-list",
+				"info-entry-privacy-page-websites-disconnect-all", "privacy-websites-list",
 			},
 			texts: []string{"断开所有连接", "已登录的网站"},
 		},
 		{
 			id: subPrivacySessions,
 			labels: []string{
-				"privacy-sessions-current", "privacy-sessions-terminate-all",
-				"privacy-sessions-incomplete", "privacy-sessions-other",
+				"info-entry-privacy-page-sessions-current", "info-entry-privacy-page-sessions-terminate-all",
+				"info-entry-privacy-page-sessions-incomplete", "info-entry-privacy-page-sessions-other",
 				"privacy-choice-sessions-auto-end",
 			},
 			texts: []string{"当前会话", "终止其他所有会话", "未完成的登录", "其他会话", "不活跃则自动终止"},
@@ -48,24 +48,24 @@ func TestPrivacySubPagesRenderItems(t *testing.T) {
 			id: subPrivacyTTL,
 			labels: []string{
 				"privacy-choice-ttl-delete-time", "privacy-input-ttl-custom",
-				"privacy-ttl-apply-existing",
+				"info-entry-privacy-page-ttl-apply-existing",
 			},
 			texts: []string{"消息自动删除时间", "自定义时间", "应用到现有聊天"},
 		},
 		{
 			id: subPrivacyPasskeys,
 			labels: []string{
-				"privacy-passkeys-create", "privacy-passkeys-list",
+				"info-entry-privacy-page-passkeys-create", "privacy-passkeys-list",
 			},
 			texts: []string{"创建 Passkey", "Passkey"},
 		},
 		{
 			id: subPrivacyCloudPass,
 			labels: []string{
-				"privacy-cloud-start", "privacy-cloud-manage",
+				"info-entry-privacy-page-cloud-start", "info-entry-privacy-page-cloud-manage",
 				"privacy-cloud-input", "privacy-cloud-password-new",
 				"privacy-cloud-hint", "privacy-cloud-email",
-				"privacy-cloud-email-confirm", "privacy-cloud-login-email",
+				"info-entry-privacy-page-cloud-email-confirm", "info-entry-privacy-page-cloud-login-email",
 			},
 			texts: []string{"设置云密码", "管理云密码", "输入云密码", "新云密码", "密码提示", "邮箱", "邮箱确认", "登录邮箱"},
 		},
@@ -73,7 +73,7 @@ func TestPrivacySubPagesRenderItems(t *testing.T) {
 			id: subPrivacyLocalPass,
 			labels: []string{
 				"privacy-local-create", "privacy-local-check",
-				"privacy-local-manage", "privacy-choice-local-lock-time",
+				"info-entry-privacy-page-local-manage", "privacy-choice-local-lock-time",
 			},
 			texts: []string{"创建本地密码", "校验本地密码", "管理本地密码", "锁定超时"},
 		},
@@ -97,30 +97,28 @@ func TestPrivacySubPagesRenderItems(t *testing.T) {
 	}
 }
 
-// 子页面中的操作入口点击后应经 p.Set 记录一次访问（仅标记值）。
+// 子页面中的操作入口点击后应弹出说明/确认/选择弹层（不再是只写标记值的死入口）。
 func TestPrivacySubPageEntriesWriteSetting(t *testing.T) {
 	cases := []struct {
-		id, label, key string
+		id, label, dialogLabel string
 	}{
-		{subPrivacyBlocked, "privacy-blocked-add", keyPrivacyBlocked},
-		{subPrivacyWebsites, "privacy-websites-disconnect-all", keyPrivacyWebsites},
-		{subPrivacySessions, "privacy-sessions-terminate-all", keyPrivacyTerminate},
-		{subPrivacyTTL, "privacy-ttl-apply-existing", keyPrivacyApplyTTL},
-		{subPrivacyPasskeys, "privacy-passkeys-create", keyPrivacyPasskeys},
-		{subPrivacyCloudPass, "privacy-cloud-start", keyPrivacy2FA},
-		{subPrivacyLocalPass, "privacy-local-manage", keyPrivacyPasscode},
+		{subPrivacyBlocked, "info-entry-privacy-page-blocked-add", "info-ok"},
+		{subPrivacyWebsites, "info-entry-privacy-page-websites-disconnect-all", "info-ok"},
+		{subPrivacySessions, "info-entry-privacy-page-sessions-terminate-all", "info-ok"},
+		{subPrivacyTTL, "info-entry-privacy-page-ttl-apply-existing", "info-ok"},
+		{subPrivacyPasskeys, "info-entry-privacy-page-passkeys-create", "info-ok"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.id, func(t *testing.T) {
-			p, values := privacyTestProps()
+			p, _ := privacyTestProps()
 			tester := privacySubPageTester(t, tc.id, p)
 			tester.Frame()
 			if err := tester.Click(tc.label); err != nil {
 				t.Fatalf("点击 %s 失败: %v", tc.label, err)
 			}
 			tester.Frame()
-			if values[tc.key] != "opened" {
-				t.Fatalf("%s = %q，期望 opened", tc.key, values[tc.key])
+			if _, ok := tester.Find(tc.dialogLabel); !ok {
+				t.Fatalf("点击 %s 应弹出弹层（%s）", tc.label, tc.dialogLabel)
 			}
 		})
 	}

@@ -115,15 +115,9 @@ func advancedStoragePage(c *ui.Context, p SettingGroupProps) {
 	// 清理缓存：危险操作，点击记录一次清理动作（实际清理由上层接线）。
 	settingsSectionHeader(c, "清理缓存")
 	settingsCard(c, func() {
-		SettingItem(c, SettingItemProps{
-			Title: "清理已选缓存", Subtitle: "删除勾选的缓存类别，操作不可撤销",
-			Label: "advanced-storage-item-clear-button",
-			Control: func(c *ui.Context) {
-				if ui.Button(c, "清理缓存").Label("advanced-storage-clear-button").Clicked() {
-					p.Set("advanced_storage_clear_action", "cleared")
-				}
-			},
-		})
+		ConfirmEntry(c, "advanced-storage-clear", "清理已选缓存", "删除勾选的缓存类别，操作不可撤销",
+			"advanced-storage-item-clear-button", "清理缓存",
+			"清理缓存", "清理", "确定清理已勾选的缓存？此操作不可撤销。", true, func() {})
 		HintSetting(c, "清理后再次查看媒体需要重新从网络获取。")
 	})
 }

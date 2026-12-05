@@ -40,7 +40,7 @@ func TestPrivacyGroupRendersItems(t *testing.T) {
 		"privacy-entry-ttl",
 		"privacy-entry-local-passcode",
 		"privacy-entry-passkeys",
-		"privacy-entry-login-email",
+		"info-entry-privacy-login-email",
 		"privacy-entry-blocked",
 		"privacy-entry-websites",
 		"privacy-entry-sessions",
@@ -57,7 +57,7 @@ func TestPrivacyGroupRendersItems(t *testing.T) {
 		"privacy-choice-saved-music",
 		"privacy-choice-groups",
 		"privacy-switch-unknown-mute",
-		"privacy-entry-clear-payments",
+		"info-entry-privacy-clear-payments",
 		"privacy-input-file-extensions",
 		"privacy-switch-top-peers",
 		"privacy-choice-self-destruct",
@@ -147,17 +147,17 @@ func TestPrivacyGroupEntryOpensSubPage(t *testing.T) {
 	}
 }
 
-// 登录邮箱仍是分组内本地条目：点击应写设置值，而非打开子页面。
+// 登录邮箱入口点击应弹出说明弹层（需联网能力，暂未接入），而非打开子页面。
 func TestPrivacyLoginEmailEntryWritesSetting(t *testing.T) {
-	p, values := privacyTestProps()
+	p, _ := privacyTestProps()
 	p.OpenSubPage = func(id string) { t.Fatalf("登录邮箱不应打开子页面，却打开了 %q", id) }
 	tester := newPrivacyTester(p)
 	tester.Frame()
-	if err := tester.Click("privacy-entry-login-email"); err != nil {
+	if err := tester.Click("info-entry-privacy-login-email"); err != nil {
 		t.Fatalf("点击登录邮箱入口失败: %v", err)
 	}
 	tester.Frame()
-	if values[keyPrivacyLoginEmail] != "opened" {
-		t.Fatalf("入口点击后值 = %q，期望 opened", values[keyPrivacyLoginEmail])
+	if _, ok := tester.Find("info-ok"); !ok {
+		t.Fatalf("点击登录邮箱入口应弹出说明弹层")
 	}
 }

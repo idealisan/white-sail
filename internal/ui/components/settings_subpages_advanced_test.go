@@ -37,7 +37,7 @@ func TestAdvancedStorageSubPageRenders(t *testing.T) {
 			"advanced-storage-check-"+cat.slug)
 	}
 	want = append(want,
-		"advanced-storage-item-clear-button", "advanced-storage-clear-button")
+		"advanced-storage-item-clear-button", "advanced-storage-item-clear-button")
 	for _, label := range want {
 		if _, ok := tester.Find(label); !ok {
 			t.Errorf("本地存储子页面缺少无障碍 Label %q", label)
@@ -54,27 +54,23 @@ func TestAdvancedStorageSubPageWrites(t *testing.T) {
 	if err := tester.Click("advanced-storage-check-photos"); err != nil {
 		t.Fatalf("点击图片缓存勾选失败: %v", err)
 	}
-	// 点击清理按钮，应记录一次清理动作。
-	if err := tester.Click("advanced-storage-clear-button"); err != nil {
+	// 点击清理按钮，应弹出二次确认框（不再只写标记值）。
+	if err := tester.Click("advanced-storage-item-clear-button"); err != nil {
 		t.Fatalf("点击清理缓存按钮失败: %v", err)
 	}
+	tester.Frame()
+	if _, ok := tester.Find("confirm-ok"); !ok {
+		t.Fatalf("点击清理缓存应弹出确认框")
+	}
 
-	foundPhotos, foundClear := false, false
+	foundPhotos := false
 	for _, r := range *records {
-		switch r.key {
-		case "advanced_storage_clear_photos":
-			if r.value == "true" {
-				foundPhotos = true
-			}
-		case "advanced_storage_clear_action":
-			if r.value == "cleared" {
-				foundClear = true
-			}
+		if r.key == "advanced_storage_clear_photos" && r.value == "true" {
+			foundPhotos = true
 		}
 	}
-	if !foundPhotos || !foundClear {
-		t.Fatalf("本地存储子页面回写不全: photos=%v clear=%v records=%+v",
-			foundPhotos, foundClear, *records)
+	if !foundPhotos {
+		t.Fatalf("本地存储子页面照片勾选未回写: records=%+v", *records)
 	}
 	// 回写后从 Get 能读到新值。
 	if (*values)["advanced_storage_clear_photos"] != "true" {

@@ -83,15 +83,11 @@ func advancedChoiceRow(c *ui.Context, p SettingGroupProps, key, title, subtitle,
 	})
 }
 
-// advancedEntryRow 渲染「高级」分组内的二级入口条目，点击写入标记值（交互由上层接线）。
+// advancedEntryRow 渲染「高级」分组内需平台/服务端能力的二级入口，点击给出明确说明，
+// 不再做成只写标记值的死入口（审计批次3）。
 func advancedEntryRow(c *ui.Context, p SettingGroupProps, key, title, subtitle, slug string) {
-	SettingItem(c, SettingItemProps{
-		Title: title, Subtitle: subtitle, Trailing: "›",
-		Label: "advanced-entry-" + slug,
-		OnClick: func() {
-			p.Set(key, "opened")
-		},
-	})
+	InfoEntry(c, "advanced-"+slug, title, subtitle, "›", title,
+		"本客户端暂不支持该功能。")
 }
 
 // advancedSubPageEntry 渲染打开叶子子页面的入口，点击调用 p.OpenSubPage。
@@ -197,8 +193,8 @@ func AdvancedGroupSection(c *ui.Context, p SettingGroupProps) {
 		advancedSwitchRow(c, p, keyAdvancedOpenGL, "启用 OpenGL",
 			"使用 OpenGL 渲染界面", "opengl", false)
 		settingsCardDivider(c, 142)
-		advancedEntryRow(c, p, "advanced_power_saving", "省电模式",
-			"减少动画与特效以节省电量", "power-saving")
+		InfoEntry(c, "advanced-power-saving", "省电模式", "减少动画与特效以节省电量",
+			"›", "省电模式", "请在左侧菜单的「省电模式」中调整动画、贴纸与特效开关。")
 	})
 
 	// 拼写检查与屏幕阅读器。

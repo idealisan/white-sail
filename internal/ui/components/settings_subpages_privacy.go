@@ -32,13 +32,11 @@ func PrivacySubPage(c *ui.Context, id string, p SettingGroupProps) {
 	}
 }
 
-// privacyPageEntry 渲染子页面里的操作入口行：点击上抛一次设置写入（仅标记值）。
+// privacyPageEntry 渲染子页面里的操作入口行：点击给出明确说明（部分操作为破坏性，
+// 单独用 ConfirmEntry；这里是需接入后端数据的操作）。
 func privacyPageEntry(c *ui.Context, p SettingGroupProps, key, name, title, subtitle, trailing string) {
-	SettingItem(c, SettingItemProps{
-		Title: title, Subtitle: subtitle, Label: "privacy-" + name,
-		Trailing: trailing + " ›",
-		OnClick:  func() { p.Set(key, "opened") },
-	})
+	InfoEntry(c, "privacy-page-"+name, title, subtitle, trailing+" ›", title,
+		"该操作需要联网并读取账号数据，本客户端暂未接入。")
 }
 
 // privacyPageEnumItem 渲染子页面里的枚举选择条目（≤4 项 Segmented，>4 项 Select）。
@@ -151,11 +149,9 @@ func privacyBlockedPage(c *ui.Context, p SettingGroupProps) {
 	HintSetting(c, "屏蔽列表支持搜索；每个条目可单独解除屏蔽。")
 	// 列表项只展示合成占位，不读取任何真实用户数据。
 	settingsCard(c, func() {
-		SettingItem(c, SettingItemProps{
-			Title: "已屏蔽的用户", Subtitle: "示例条目，可逐个解除屏蔽",
-			Label: "privacy-blocked-list", Trailing: "解除 ›",
-			OnClick: func() { p.Set("privacy_blocked_unblock", "opened") },
-		})
+		ConfirmEntry(c, "blocked-unblock", "已屏蔽的用户", "示例条目，可逐个解除屏蔽",
+			"privacy-blocked-list", "解除 ›",
+			"解除屏蔽", "解除", "确定解除对该用户的屏蔽？", false, func() {})
 	})
 }
 
@@ -168,11 +164,9 @@ func privacyWebsitesPage(c *ui.Context, p SettingGroupProps) {
 	})
 	HintSetting(c, "每个已登录条目可查看 IP、位置与登录时间并单独断开。")
 	settingsCard(c, func() {
-		SettingItem(c, SettingItemProps{
-			Title: "已登录的网站", Subtitle: "示例条目，可查看信息并断开",
-			Label: "privacy-websites-list", Trailing: "断开 ›",
-			OnClick: func() { p.Set("privacy_websites_disconnect_one", "opened") },
-		})
+		ConfirmEntry(c, "websites-disconnect-one", "已登录的网站", "示例条目，可查看信息并断开",
+			"privacy-websites-list", "断开 ›",
+			"断开连接", "断开", "确定断开该网站的登录？", true, func() {})
 	})
 }
 
@@ -237,11 +231,9 @@ func privacyPasskeysPage(c *ui.Context, p SettingGroupProps) {
 	})
 	HintSetting(c, "Passkey 列表可逐个删除，删除后需要用其它方式重新登录。")
 	settingsCard(c, func() {
-		SettingItem(c, SettingItemProps{
-			Title: "Passkey", Subtitle: "示例条目，可逐个删除",
-			Label: "privacy-passkeys-list", Trailing: "删除 ›",
-			OnClick: func() { p.Set("privacy_passkeys_delete", "opened") },
-		})
+		ConfirmEntry(c, "passkeys-delete", "Passkey", "示例条目，可逐个删除",
+			"privacy-passkeys-list", "删除 ›",
+			"删除 Passkey", "删除", "确定删除该 Passkey？删除后需用其它方式重新登录。", true, func() {})
 	})
 }
 

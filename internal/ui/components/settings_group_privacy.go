@@ -118,13 +118,10 @@ func privacyInputItem(c *ui.Context, p SettingGroupProps, key, title, subtitle, 
 	})
 }
 
-// privacyEntry 渲染入口行：右侧箭头，点击记录一次访问（用于分组内本地条目）。
+// privacyEntry 渲染入口行：点击给出明确说明（需联网/后台数据的功能暂不提供）。
 func privacyEntry(c *ui.Context, p SettingGroupProps, key, name, title, subtitle, trailing string) {
-	SettingItem(c, SettingItemProps{
-		Title: title, Subtitle: subtitle, Label: "privacy-entry-" + name,
-		Trailing: trailing + " ›",
-		OnClick:  func() { p.Set(key, "opened") },
-	})
+	InfoEntry(c, "privacy-"+name, title, subtitle, trailing+" ›", title,
+		"该功能需要联网并读取账号数据，本客户端暂未接入。")
 }
 
 // privacyOpenSubPageEntry 渲染子页面入口行：点击调用 p.OpenSubPage(id) 打开叶子子页面。

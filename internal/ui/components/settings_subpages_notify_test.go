@@ -60,12 +60,13 @@ func TestNotifyTypeSubPageWritesSettings(t *testing.T) {
 	if values["notify_private_enable"] != "false" {
 		t.Fatalf("notify_private_enable = %q，期望 false", values["notify_private_enable"])
 	}
+	// 添加例外点击应弹出选择列表弹层。
 	if err := tester.Click("notify-entry-private-add-exception"); err != nil {
 		t.Fatalf("点击添加例外入口失败: %v", err)
 	}
 	tester.Frame()
-	if values["notify_private_add_exception"] != "opened" {
-		t.Fatalf("notify_private_add_exception = %q，期望 opened", values["notify_private_add_exception"])
+	if _, ok := tester.Find("pick-cancel"); !ok {
+		t.Fatalf("点击添加例外应弹出选择列表弹层")
 	}
 }
 

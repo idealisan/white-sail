@@ -19,7 +19,7 @@ func TestDevicesGroupSectionRendersAndSets(t *testing.T) {
 		"devices-item-same-for-calls", "devices-switch-same-for-calls",
 		"devices-item-camera", "devices-select-camera",
 		"devices-item-accept-calls", "devices-switch-accept-calls",
-		"devices-entry-open-audio",
+		"info-entry-devices-open-audio",
 	}
 	for _, label := range wantLabels {
 		if _, ok := tester.Find(label); !ok {
@@ -35,15 +35,18 @@ func TestDevicesGroupSectionRendersAndSets(t *testing.T) {
 	if err := tester.Click("devices-switch-accept-calls"); err != nil {
 		t.Fatalf("点击接听通话开关失败: %v", err)
 	}
-	// 点击「打开系统音频设置」入口，回写标记值。
-	if err := tester.Click("devices-entry-open-audio"); err != nil {
+	// 点击「打开系统音频设置」入口，弹出说明弹层（不再写标记值）。
+	if err := tester.Click("info-entry-devices-open-audio"); err != nil {
 		t.Fatalf("点击系统音频设置入口失败: %v", err)
+	}
+	tester.Frame()
+	if _, ok := tester.Find("info-ok"); !ok {
+		t.Fatalf("点击系统音频设置应弹出说明弹层")
 	}
 
 	want := []settingKV{
 		{keyDevicesSameForCalls, "false"},
 		{keyDevicesAcceptCalls, "false"},
-		{keyDevicesOpenSysAudio, "opened"},
 	}
 	if len(*records) != len(want) {
 		t.Fatalf("p.Set 调用次数 = %d, 期望 %d, 实际: %+v", len(*records), len(want), *records)
