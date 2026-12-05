@@ -582,9 +582,6 @@ func (a *App) OnSelectChat(id int64) {
 	} else {
 		delete(a.pinnedAtRead, id)
 	}
-	// 切换会话先重置「锚定最新」标记，等界面首帧上报当前停靠位置；避免刚
-	// 切过去、还没渲染时沿用上一个会话的值而把实时消息误加进窗口。
-	a.viewAtEnd[id] = false
 	a.mu.Unlock()
 	// 有服务端已读位置、且缓存里没有含已读位置的消息时，先清空消息区并显示
 	// 加载态，避免先闪一下最新页再跳回已读处；等 fetch_history 直接渲染已读位置。
@@ -766,12 +763,7 @@ func (a *App) markPendingFailed(chatID, id, localID int64, text string, cause er
 	a.refreshMessages(chatID)
 }
 
-// handleUpdate 处理实时消息：写缓存、更新列表摘要、移除匹配乐观消息。
-//
-// 参照 tdesktop 的 loadedAtBottom：只有「用户当前锚定在最新一条」（贴底且
-// 下方无更多）时，才把新消息追加进当前消息窗口；否则只写本地缓存并更新会话
-// 列表摘要 / 未读，不把内容塞进缓冲区、不重排消息区。这样持续刷消息不会让
-// 内存窗口无端增长，也不会把正在看历史的用户拉走。
+// handleUpdate 处理实时消息：写缓存、更新列表、移除匹配乐观消息。
 func (a *App) handleUpdate(chatID int64, msg *tg.Message) {
 	if msg == nil || msg.ID <= 0 {
 		return
@@ -786,12 +778,11 @@ func (a *App) handleUpdate(chatID int64, msg *tg.Message) {
 		}
 	}
 	a.mu.Lock()
-	// 锚定最新一条：新消息进窗口；否则只更新摘要、hasMoreNewer 提示下方有新内容。
-	atEnd := a.viewAtEnd[id] && !a.pinnedAtRead[id]
-	if atEnd {
+	pinned := a.pinnedAtRead[id]
+	// 锁在服务端已读位置时：新消息只写缓存并更新列表摘要，不追加到当前窗口，
+	// 否则消息区会被新消息拉走/重排。用户主动往下翻或自己发消息时解除锁定。
+	if !pinned {
 		a.history[id] = appendUnique(a.history[id], msg)
-	} else if a.state.SelectedChatID == id && len(a.history[id]) > 0 {
-		a.hasMoreNewer[id] = true
 	}
 	// 移除匹配的乐观消息（文本相同且为发出）；对应的 outbox 记录也已发出，一并删除。
 	items := a.pending[id]
@@ -816,29 +807,13 @@ func (a *App) handleUpdate(chatID int64, msg *tg.Message) {
 	}
 	a.lastMessages[id] = msg
 	selected := a.state.SelectedChatID
-	hasNewer := a.hasMoreNewer[id]
 	a.mu.Unlock()
 	a.deleteOutbox(sentLocal)
 	a.applyChatFilter()
-	// 只有锚定最新时消息区才需要随新消息刷新；否则仅更新「下方有新消息」
-	// 状态（供到底时重新加载），不重排用户当前正在看的内容。
-	if selected == id {
-		if atEnd {
-			a.refreshMessages(id)
-		} else if hasNewer {
-			a.setState(func(s *view.State) { s.HasMoreNewer = true })
-		}
+	if selected == id && !pinned {
+		a.refreshMessages(id)
 	}
-	slog.Info("app update persisted", "action", "app.update", "chat_id", id,
-		"message_id", msg.ID, "at_end", atEnd, "has_newer", hasNewer)
-}
-
-// OnViewAtEnd 由界面上报当前是否锚定在会话最新一条（贴底且下方无更多）。
-// 参照 tdesktop 的 loadedAtBottom，决定实时新消息是否直接追加进消息窗口。
-func (a *App) OnViewAtEnd(chatID int64, atEnd bool) {
-	a.mu.Lock()
-	a.viewAtEnd[chatID] = atEnd
-	a.mu.Unlock()
+	slog.Info("app update persisted", "action", "app.update", "chat_id", id, "message_id", msg.ID, "pinned_at_read", pinned)
 }
 
 // OnLoadEarlier 向上翻页：按最早消息 ID 向前取，不足时向服务端补。

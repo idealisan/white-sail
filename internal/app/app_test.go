@@ -710,9 +710,6 @@ func TestUpdatePersistsAndRefreshesCurrentChat(t *testing.T) {
 	fc := newFakeCache()
 	a := newTestAppWithCache(t, st, c, fc)
 	a.setState(func(s *view.State) { s.Screen, s.SelectedChatID = view.ScreenMain, 7 })
-	// 参照 tdesktop 的 loadedAtBottom：声明当前锚定在最新一条，实时新消息才
-	// 追加进消息窗口（未锚定时只写缓存、更新摘要）。
-	a.OnViewAtEnd(7, true)
 	if _, err := a.ensureClient(); err != nil {
 		t.Fatalf("ensureClient: %v", err)
 	}

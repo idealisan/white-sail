@@ -6,21 +6,27 @@ import (
 	"github.com/gotd/td/tg"
 )
 
-// 历史窗口的最小保留量：低于此不卸载，避免把首屏整页拆散。
-// 具体上下保留行数由界面按「视口屏数」动态传入（参照 tdesktop）。
-const historyMinWindow = 40
+// 历史窗口的边界：内存里只保留视口附近这些消息，其余从缓存库按需取回。
+// 与 internal/ui 侧触发回收的门槛保持一致。
+const (
+	// historyTrimAbove 是视口上方保留的行数。
+	historyTrimAbove = 30
+	// historyTrimBelow 是视口下方保留的行数。
+	historyTrimBelow = 20
+	// historyMinWindow 是窗口的最小保留量，再小就不回收。
+	historyMinWindow = 40
+)
 
-// TrimHistory 以「整条消息」为单位卸载视口之外较远的消息：只保留
-// [first-keepAbove, last+keepBelow] 这一段，其余整条消息（连同其数据）从
-// 内存里的 history 删除。被删的消息仍在本地缓存库，需要时由 OnLoadEarlier /
-// OnLoadNewer 从缓存或服务端重新拉回。
+// TrimHistory 按视口范围回收消息：只保留 [first-historyTrimAbove,
+// last+historyTrimBelow] 这一段，其余从内存里的 history 删除。被删的消息仍在
+// 缓存库里，往上 / 往下滚到边界时由 OnLoadEarlier / OnLoadNewer 重新取回。
 // first/last 是消息行号，列表与 history 同为时间升序（最早在前）。
-// keepAbove / keepBelow 由界面按视口屏数动态计算；keepBelow=0 表示保留下方
-// 全部（正在往最新方向翻时，刚加载的更晚消息不能被立刻卸载）。
+// keepBelow 为真时保留下方全部消息（正在往最新方向翻，下方刚加载的消息不能
+// 被立刻回收，否则一路往下永远到不了最新）。
 //
 // 回收后主动把新窗口推给界面：否则界面仍按旧列表渲染，下次回收又会用同一
 // 视口重复计算。界面侧每帧只请求一次。
-func (a *App) TrimHistory(chatID int64, first, last, keepAbove, keepBelow int) {
+func (a *App) TrimHistory(chatID int64, first, last int, keepBelow bool) {
 	a.mu.Lock()
 	msgs := a.history[chatID]
 	if len(msgs) <= historyMinWindow {
@@ -28,11 +34,11 @@ func (a *App) TrimHistory(chatID int64, first, last, keepAbove, keepBelow int) {
 		return
 	}
 	lo, hi := 0, len(msgs)
-	if first >= 0 && keepAbove >= 0 {
-		lo = max(0, first-keepAbove)
+	if first >= 0 {
+		lo = max(0, first-historyTrimAbove)
 	}
-	if last >= 0 && keepBelow > 0 {
-		hi = min(len(msgs), last+keepBelow)
+	if last >= 0 && !keepBelow {
+		hi = min(len(msgs), last+historyTrimBelow)
 	}
 	if lo == 0 && hi == len(msgs) {
 		a.mu.Unlock()
@@ -52,5 +58,5 @@ func (a *App) TrimHistory(chatID int64, first, last, keepAbove, keepBelow int) {
 	a.mu.Unlock()
 	a.refreshMessages(chatID)
 	slog.Info("app message window trimmed", "action", "app.trim_history", "chat_id", chatID,
-		"kept", len(kept), "dropped", dropped, "keep_above", keepAbove, "keep_below", keepBelow)
+		"kept", len(kept), "dropped", dropped, "keep_below", keepBelow)
 }
