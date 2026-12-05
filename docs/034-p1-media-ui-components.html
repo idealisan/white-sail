@@ -38,11 +38,17 @@
 
 <table>
   <tr><th>文档编号</th><td>034（P1 方案；P2=035、P3=036、P4=037）</td></tr>
-  <tr><th>状态</th><td class="doing">待用户确认</td></tr>
+  <tr><th>状态</th><td class="doing">v2 修订中 —— 布局与尺寸规则按 Telegram 官方设计推倒重做（2026-12-05 用户反馈）</td></tr>
   <tr><th>日期</th><td>2026-12-05</td></tr>
   <tr><th>分支</th><td><code>media-message-support</code></td></tr>
   <tr><th>相关</th><td>018/019 组件化、023 截图测试、024 组件树、033 总需求</td></tr>
 </table>
+
+<div class="note"><strong>v2 修订（2026-12-05 用户反馈）：</strong>现有媒体卡片与气泡的
+  <strong>布局与尺寸规则（§5）与「媒体套用文本气泡规则」整体推翻，不以现状为基线</strong>。
+  重新设计以 <strong>Telegram 官方客户端设计</strong>为基准（本机参考实现
+  <code>/Users/songcheng/Developer/tdesktop-personal</code>），方案以 <strong>SVG 线框图先行</strong>
+  （按 docs/002 规范）呈现确认。§2 现状盘点仅作缺口分析保留；§5、§9、§10 待 v2 规则重写。</div>
 
 <h2>1. 范围与目标</h2>
 <ul>
@@ -148,7 +154,7 @@
 <h3>4.3 props 变化</h3>
 <ul>
   <li><code>MediaProps</code>、<code>BubbleProps</code>、<code>MessageItemProps</code> <strong>签名均不变</strong>；
-      不新增回调（媒体点击行为属于 P3 播放 / P4 下载，届时再按 019 预留的
+      不新增回调（用户确认 Q4：媒体点击行为属于 P3 播放 / P4 下载，届时再按 019 预留的
       <code>OnOpenMedia</code> 扩展，P1 不留死代码）。</li>
   <li><code>view.MessageRow</code> / <code>view.MessageMedia</code> <strong>零变更</strong>：
       贴纸尺寸用 <code>Width/Height</code>，音乐标题用 <code>Title</code>，时长用 <code>DurationSec</code>，
@@ -186,8 +192,11 @@
       外层行结构（头像 34 + Gap 10 + 时间外置）完全不动。</li>
   <li>贴纸尺寸：按 <code>Width/Height</code> 等比、长边收敛到 [96,256]，未知回退 160×160；Radius 8 占位底 +「贴纸」文案。</li>
   <li>caption：有则渲染在贴纸下方（13 DIP muted），仍无气泡背景。</li>
-  <li>状态勾：无气泡则<strong>不渲染 StatusTicks</strong>；外置时间照旧（Telegram 贴纸消息同样时间在旁）。
-      outgoing 贴纸消息因此不显示勾，这是本方案的一个显式取舍（见 §11-Q2）。</li>
+  <li>状态勾：<strong>保留</strong>（用户确认 Q2）。实现为贴纸块下方的<strong>尾行</strong>：
+      <code>Column[贴纸, caption?, 尾行]</code>，尾行右对齐渲染「时间 + 状态勾」（outgoing 显示勾、
+      incoming 只显示时间）；此时 MessageItem 贴纸分支<strong>不再重复渲染外置时间</strong>，
+      行结构中的头像与 Spacer 不动。StatusTicks 目前写死 Absolute 气泡内定位，
+      需要一个内联模式（新增 <code>Inline</code> prop 或内联变体），仅影响贴纸分支。</li>
 </ul>
 
 <h3>5.4 语音与音乐条</h3>
@@ -220,7 +229,7 @@
   <li>深浅主题两套占位色（<code>mediaPlaceholderBG/FG</code>）沿用。</li>
 </ul>
 
-<h2>6. TUI 同步（最小适配）</h2>
+<h2>6. TUI 同步（最小适配，用户确认 Q3：包含在 P1）</h2>
 <ul>
   <li><code>internal/tui/media.go</code> 只做 <strong>Kind 分类与标签修正</strong>：
       视频消息独立标签 <code>[视频消息]</code>、GIF <code>[动图]</code>、语音 <code>[语音]</code>
@@ -235,7 +244,7 @@
   <tbody>
     <tr><td>组件级测试<br><code>components/media_test.go</code> 扩展</td>
         <td>八类组件各至少 1 个几何/像素用例：封面高度比例与收敛、时长角标 bbox、GIF 角标左下、
-            video note 圆形 bbox（直径 160、居中）、贴纸无气泡（气泡填充色 0 命中）、
+            video note 圆形 bbox（直径 160、居中）、贴纸无气泡（气泡填充色 0 命中）+ 尾行时间/状态勾、
             波形竖条数、音乐条标题回退链、文件图标映射、caption 位置；深浅色各跑。</td>
         <td><code>go test ./internal/ui/components</code> 全绿</td></tr>
     <tr><td>消息级测试<br><code>components/message_test.go</code></td>
@@ -261,7 +270,8 @@
 <ol>
   <li>拆分文件与组件：<code>media_cover.go</code> / <code>media_bars.go</code> / <code>media_sticker.go</code>，
       <code>MediaBlock</code> 分发表改造（行为对现有 photo/video/audio/file 保持兼容）。</li>
-  <li><code>MessageItem</code> 新增贴纸无气泡分支（唯一触碰 message.go 的改动）。</li>
+  <li><code>MessageItem</code> 新增贴纸无气泡分支 + 尾行「时间 + 状态勾」（唯一触碰 message.go 的改动，
+      StatusTicks 增加内联模式）。</li>
   <li>TUI Kind 标签同步修正。</li>
   <li>组件级 + 消息级 + mock 端到端测试补齐，全量 <code>go test</code> 绿。</li>
   <li>gui_shot case 扩展，生成八类深浅色截屏到 <code>TMP/uigen/gui</code>。</li>
@@ -274,7 +284,8 @@
   <li>mygo 圆角 Box 对子元素的裁剪行为未验证 —— video note 时长角标位置可能要按截图微调（已备回退方案 §5.2）。</li>
   <li>emoji 字体渲染在三平台（darwin/linux/windows）可能不一致 —— 文件类型图标依赖 emoji，
       若某平台缺字形则回退 📄；截屏在本机（darwin）产出。</li>
-  <li>贴纸去气泡属于视觉行为变化，需用户在截屏确认时重点看（§11-Q2）。</li>
+  <li>贴纸去气泡属于视觉行为变化，需用户在截屏确认时重点看（§11-Q1/Q2）；
+      StatusTicks 内联模式是新增代码路径，贴纸尾行需独立像素用例覆盖。</li>
 </ul>
 
 <h2>10. P1 验收标准（AC）</h2>
@@ -282,21 +293,23 @@
   <li><strong>AC-P1-1</strong>：八类媒体在 GUI 中各有专用渲染分支与组件（贴纸无气泡、video note 圆形、
       GIF 带 GIF 角标、语音带波形、音乐带标题行、文件带类型图标），不再出现「贴纸/动图落灰块」的兜底。</li>
   <li><strong>AC-P1-2</strong>：气泡内布局正确 —— 封面比例与收敛、角标位置、caption 下置、
-      状态勾与外置时间规则不变；深浅主题、incoming/outgoing、窄窗口均不崩坏。</li>
+      状态勾与外置时间规则不变（贴纸走尾行「时间 + 状态勾」）；
+      深浅主题、incoming/outgoing、窄窗口均不崩坏。</li>
   <li><strong>AC-P1-3</strong>：改动仅限 message item/气泡内部；view 契约零变更；
       文本消息截图像素级不变。</li>
   <li><strong>AC-P1-4</strong>：全部测试基于合成/mock 数据通过，截屏产出到 <code>TMP/</code> 并经用户确认。</li>
   <li><strong>AC-P1-5</strong>：<code>gofmt</code>、<code>go build ./...</code>、<code>go test -count=1 ./...</code> 全绿。</li>
 </ul>
 
-<h2>11. 待用户确认的问题</h2>
+<h2>11. 已确认决策（2026-12-05 用户确认）</h2>
 <ol>
-  <li><strong>Q1 贴纸去气泡</strong>：是否按 Telegram Desktop 行为，贴纸消息不渲染气泡背景（改动点仍在
-      MessageItem 内部）？还是 P1 保守起见继续放在媒体气泡里？</li>
-  <li><strong>Q2 贴纸状态勾取舍</strong>：去气泡后 outgoing 贴纸不显示已读勾（外置时间保留），可接受吗？</li>
-  <li><strong>Q3 TUI 同步</strong>：P1 是否包含 TUI 的 Kind 标签最小同步（§6）？</li>
-  <li><strong>Q4 回调预留</strong>：P1 是否给媒体组件预留 <code>OnOpenMedia</code> 类回调 props？
-      本方案建议不预留（P3/P4 实际用到时再加），避免死代码。</li>
+  <li><strong>Q1 贴纸去气泡</strong>：确认按 Telegram Desktop 行为，贴纸消息不渲染气泡背景
+      （改动点在 MessageItem 内部的 KindSticker 分支）。</li>
+  <li><strong>Q2 贴纸状态勾</strong>：确认<strong>需要保留</strong> —— 用 §5.3 尾行方案
+      （贴纸下方右对齐「时间 + 状态勾」，StatusTicks 增加内联模式），不接受去掉状态勾。</li>
+  <li><strong>Q3 TUI 同步</strong>：确认包含在 P1（§6 Kind 标签最小同步）。</li>
+  <li><strong>Q4 回调预留</strong>：确认<strong>不预留</strong>，P1 组件不加回调 props，P3/P4 实际用到再加。</li>
+  <li><strong>方案整体</strong>：确认通过（浏览器审阅后），无其他补充，开始开发。</li>
 </ol>
 
 <footer>White Sail · 文档 034 · P1 方案待确认；确认后按 §8 实施，需求变化同步更新 033 与本页</footer>
