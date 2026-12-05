@@ -6,9 +6,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 通知分组的组件测试：用内存快照模拟 Get/Set，验证条目存在与写入。
-func notifyTestProps() (SettingGroupProps, map[string]string) {
+// 通知分组的组件测试：用内存快照模拟 Get/Set 与 OpenSubPage。
+func notifyTestProps() (SettingGroupProps, map[string]string, *[]string) {
 	values := map[string]string{}
+	opened := &[]string{}
 	return SettingGroupProps{
 		Get: func(key, def string) string {
 			if v, ok := values[key]; ok {
@@ -21,7 +22,10 @@ func notifyTestProps() (SettingGroupProps, map[string]string) {
 			return nil
 		},
 		Values: values,
-	}, values
+		OpenSubPage: func(id string) {
+			*opened = append(*opened, id)
+		},
+	}, values, opened
 }
 
 func newNotifyTester(p SettingGroupProps) *ui.Tester {
@@ -30,7 +34,7 @@ func newNotifyTester(p SettingGroupProps) *ui.Tester {
 
 // 通知分组应渲染 docs/033 第①节的主要条目（带分组前缀 Label）。
 func TestNotificationsGroupRendersItems(t *testing.T) {
-	p, _ := notifyTestProps()
+	p, _, _ := notifyTestProps()
 	tester := newNotifyTester(p)
 	tester.Frame()
 	labels := []string{
@@ -41,10 +45,10 @@ func TestNotificationsGroupRendersItems(t *testing.T) {
 		"notify-slider-volume",
 		"notify-switch-show-name",
 		"notify-switch-show-text",
-		"notify-switch-private",
-		"notify-switch-groups",
-		"notify-switch-channels",
-		"notify-switch-reactions",
+		"notify-entry-private",
+		"notify-entry-groups",
+		"notify-entry-channels",
+		"notify-entry-reactions",
 		"notify-switch-joined",
 		"notify-switch-pinned",
 		"notify-switch-calls",
@@ -56,13 +60,6 @@ func TestNotificationsGroupRendersItems(t *testing.T) {
 		"notify-choice-display",
 		"notify-choice-position",
 		"notify-slider-count",
-		"notify-choice-react-messages",
-		"notify-choice-react-polls",
-		"notify-switch-react-sender",
-		"notify-switch-private-enable",
-		"notify-switch-groups-enable",
-		"notify-switch-channels-enable",
-		"notify-entry-private-exceptions",
 	}
 	for _, label := range labels {
 		if _, ok := tester.Find(label); !ok {
@@ -72,11 +69,21 @@ func TestNotificationsGroupRendersItems(t *testing.T) {
 	if !tester.HasText("桌面通知") || !tester.HasText("显示消息内容") {
 		t.Fatalf("通知文案缺失，实际文本: %v", tester.Texts())
 	}
+	// 按类型卡片已改为入口，不应再渲染原先的内联子区块控件。
+	for _, label := range []string{
+		"notify-switch-private-enable", "notify-switch-groups-enable",
+		"notify-switch-channels-enable", "notify-entry-private-exceptions",
+		"notify-choice-react-messages", "notify-switch-react-sender",
+	} {
+		if _, ok := tester.Find(label); ok {
+			t.Fatalf("不应在分组页内联渲染子区块控件 %q", label)
+		}
+	}
 }
 
 // 点击桌面通知开关应把新值写回 key。
 func TestNotificationsGroupSwitchWritesSetting(t *testing.T) {
-	p, values := notifyTestProps()
+	p, values, _ := notifyTestProps()
 	tester := newNotifyTester(p)
 	tester.Frame()
 	if got := values[keyNotifyDesktop]; got != "" {
@@ -97,7 +104,7 @@ func TestNotificationsGroupSwitchWritesSetting(t *testing.T) {
 
 // 点击「显示发送者姓名」开关应写入 notify_show_name。
 func TestNotificationsGroupShowNameWritesSetting(t *testing.T) {
-	p, values := notifyTestProps()
+	p, values, _ := notifyTestProps()
 	tester := newNotifyTester(p)
 	tester.Frame()
 	if err := tester.Click("notify-switch-show-name"); err != nil {
@@ -109,36 +116,27 @@ func TestNotificationsGroupShowNameWritesSetting(t *testing.T) {
 	}
 }
 
-// 反应通知的可见范围选择应把约定字符串写入设置。
-// 单独渲染该卡片避免多个「所有人」选项文本互相干扰；默认选中「联系人」，
-// 点击「所有人」选项文本应切换到 all。
-func TestNotificationsGroupChoiceWritesSetting(t *testing.T) {
-	p, values := notifyTestProps()
-	tester := newTester(func(c *ui.Context) { notifyReactionsCard(c, p) }, 900, 400)
-	tester.Frame()
-	if err := tester.Click("所有人"); err != nil {
-		t.Fatalf("点击反应通知的「所有人」选项失败: %v", err)
+// 点击按类型的四个入口应各自打开对应子页面（AC: 入口调用 OpenSubPage）。
+func TestNotificationsGroupEntriesOpenSubPage(t *testing.T) {
+	cases := []struct {
+		label string
+		id    string
+	}{
+		{"notify-entry-private", subNotifyTypePrivate},
+		{"notify-entry-groups", subNotifyTypeGroups},
+		{"notify-entry-channels", subNotifyTypeChannels},
+		{"notify-entry-reactions", subNotifyReactions},
 	}
-	tester.Frame()
-	got, ok := values[keyNotifyReactMessages]
-	if !ok {
-		t.Fatal("点击选择后未调用 p.Set")
-	}
-	if got != "all" {
-		t.Fatalf("notify_react_messages = %q，期望 all", got)
-	}
-}
-
-// 入口行点击应记录访问（p.Set 被调用）。
-func TestNotificationsGroupEntryWritesSetting(t *testing.T) {
-	p, values := notifyTestProps()
-	tester := newNotifyTester(p)
-	tester.Frame()
-	if err := tester.Click("notify-entry-private-exceptions"); err != nil {
-		t.Fatalf("点击例外入口失败: %v", err)
-	}
-	tester.Frame()
-	if values["notify_private_exceptions"] != "opened" {
-		t.Fatalf("入口点击后值 = %q，期望 opened", values["notify_private_exceptions"])
+	for _, tc := range cases {
+		p, _, opened := notifyTestProps()
+		tester := newNotifyTester(p)
+		tester.Frame()
+		if err := tester.Click(tc.label); err != nil {
+			t.Fatalf("点击入口 %q 失败: %v", tc.label, err)
+		}
+		tester.Frame()
+		if len(*opened) != 1 || (*opened)[0] != tc.id {
+			t.Fatalf("点击 %q 后 OpenSubPage = %v，期望 [%s]", tc.label, *opened, tc.id)
+		}
 	}
 }
