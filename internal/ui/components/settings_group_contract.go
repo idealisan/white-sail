@@ -22,6 +22,9 @@ type SettingGroupProps struct {
 	Values map[string]string
 	// OpenSubPage 打开叶子子页面（docs/033），由团队组件的入口条目调用。
 	OpenSubPage func(id string)
+	// Nav 是叶子子页内部的导航状态（iOS 风格 Drill-down）。入口行通过它压栈
+	// 打开更深一层的列表 / 输入 / 说明页，外层在帧结束后写回。
+	Nav *SettingsNavState
 
 	// 账号级设置（真实接入网络层 / 操作系统层）。
 	Account view.AccountSettingsView
@@ -45,6 +48,19 @@ type SettingGroupProps struct {
 // Set 返回 func() 是为了兼容 mygo 组件在 build 阶段调用后无需额外返回值的习惯；
 // 团队可直接调用 Set(key, value) 而忽略返回值。
 func settingGroupProps(p SettingsContentProps) SettingGroupProps {
+	return settingGroupPropsFrom(p, &p.Nav)
+}
+
+// settingGroupPropsWithNav 绑定本次渲染的导航状态：叶子子页里的入口行通过
+// Nav 压栈打开下一层页面，由外层在帧结束后写回。
+func settingGroupPropsWithNav(p SettingGroupProps, nav *SettingsNavState) SettingGroupProps {
+	next := p
+	next.Nav = nav
+	return next
+}
+
+// settingGroupPropsFrom 把 SettingsContentProps 与导航状态组装成分组组件参数。
+func settingGroupPropsFrom(p SettingsContentProps, nav *SettingsNavState) SettingGroupProps {
 	get := p.GetSetting
 	if get == nil {
 		get = func(key, def string) string {
@@ -67,6 +83,7 @@ func settingGroupProps(p SettingsContentProps) SettingGroupProps {
 		Set:         func(k, v string) func() { set(k, v); return nil },
 		Values:      p.SettingValues,
 		OpenSubPage: openSub,
+		Nav:         nav,
 
 		Account:              p.Account,
 		OnPrivacyLevel:       p.OnPrivacyLevel,

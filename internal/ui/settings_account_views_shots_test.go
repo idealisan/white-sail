@@ -53,59 +53,64 @@ func TestSettingsAccountViewShots(t *testing.T) {
 		return ui.NewTesterWith(build, 1280, 800, ui.TesterOptions{})
 	}
 	tester := newTester(func(c *ui.Context) {
-		components.PrivacySubPage(c, "privacy-sessions", components.SettingGroupProps{
-			Get:                func(_, def string) string { return def },
-			Set:                func(string, string) func() { return nil },
-			Account:            view.AccountSettingsView{Sessions: sessions},
-			OnTerminateSession: func(hash int64) { terminated = hash },
-			OnSessionsRefresh:  func() {},
-		})
+		components.ContentColumn(c, components.ContentColumnProps{Label: "content-column", Build: func(c *ui.Context) {
+			components.PrivacySubPage(c, "privacy-sessions", components.SettingGroupProps{
+				Get:                func(_, def string) string { return def },
+				Set:                func(string, string) func() { return nil },
+				Account:            view.AccountSettingsView{Sessions: sessions},
+				OnTerminateSession: func(hash int64) { terminated = hash },
+				OnSessionsRefresh:  func() {},
+			})
+		}})
 	})
 	tester.SetScale(2)
 	tester.Frame()
 	tester.Advance(200 * time.Millisecond)
 	tester.Frame()
 	save("privacy-sessions-list", tester)
-	for _, label := range []string{"privacy-session-item-2", "privacy-sessions-terminate-all"} {
-		if err := tester.Click(label); err != nil {
-			t.Fatalf("点击 %s 失败: %v", label, err)
-		}
-		tester.Frame()
-		tester.Advance(150 * time.Millisecond)
-		tester.Frame()
-		state := "terminate-confirm"
-		if label == "privacy-sessions-terminate-all" {
-			state = "terminate-all-confirm"
-		}
-		save("privacy-sessions-"+state, tester)
-		if err := tester.Click("confirm-cancel"); err == nil {
-			tester.Frame()
-		}
+	// 终止其它设备会话：行内按钮直接执行（不弹危险确认框），截取执行后的列表。
+	if err := tester.Click("privacy-session-terminate-2"); err != nil {
+		t.Fatalf("点击终止会话失败: %v", err)
 	}
-	_ = terminated
+	tester.Frame()
+	tester.Advance(150 * time.Millisecond)
+	tester.Frame()
+	save("privacy-sessions-after-terminate", tester)
+	if terminated != 2 {
+		t.Fatalf("终止应回调 hash=2，实际 %d", terminated)
+	}
 
-	// 本地密码管理页：启用态 + 锁定超时下拉展开。
+	// 本地密码管理页：启用态 + 锁定超时选择页（iOS 风格独立勾选页）。
 	values := map[string]string{"privacy_local_passcode": "on"}
+	nav := new(components.SettingsNavState)
 	tester = newTester(func(c *ui.Context) {
-		components.PrivacySubPage(c, "privacy-local-passcode", components.SettingGroupProps{
-			Get: func(key, def string) string {
-				if v, ok := values[key]; ok {
-					return v
-				}
-				return def
-			},
-			Set: func(key, value string) func() { values[key] = value; return nil },
-		})
+		components.ContentColumn(c, components.ContentColumnProps{Label: "content-column", Build: func(c *ui.Context) {
+			gp := components.SettingGroupProps{
+				Get: func(key, def string) string {
+					if v, ok := values[key]; ok {
+						return v
+					}
+					return def
+				},
+				Set: func(key, value string) func() { values[key] = value; return nil },
+				Nav: nav,
+			}
+			if nav.Depth > 0 {
+				components.RenderSettingsNavPage(c, gp, nav)
+				return
+			}
+			components.PrivacySubPage(c, "privacy-local-passcode", gp)
+		}})
 	})
 	tester.SetScale(2)
 	tester.Frame()
 	tester.Advance(200 * time.Millisecond)
 	tester.Frame()
 	if err := tester.Click("privacy-choice-local-lock-time"); err != nil {
-		t.Fatalf("打开锁定超时下拉失败: %v", err)
+		t.Fatalf("打开锁定超时选择页失败: %v", err)
 	}
 	tester.Frame()
 	tester.Advance(150 * time.Millisecond)
 	tester.Frame()
-	save("privacy-local-passcode-lock-time-select", tester)
+	save("privacy-local-passcode-lock-time-choice", tester)
 }

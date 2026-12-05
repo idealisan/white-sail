@@ -1,8 +1,10 @@
+// 「省电模式」页面（docs/033 主页省电条目 / 高级 → 性能 → 省电模式）。
+//
+// 对照 Telegram Desktop 的省电设置：直接在设置页里列出各项耗电选项并即时生效，
+// 不弹窗、不要求用户去别处逐个调整。每一项都是本地应用级开关。
 package components
 
 import (
-	"strconv"
-
 	"github.com/egoist/mygo/ui"
 )
 
@@ -13,33 +15,31 @@ const (
 	keyPowerEffects   = "power_effects"
 )
 
-// powerSwitchRow 渲染「省电模式」分组内的开关条目，Label 统一用 power- 前缀定位。
-func powerSwitchRow(c *ui.Context, p SettingGroupProps, key, title, subtitle, slug string, def bool) {
-	value := groupBool(p, key, def)
-	SettingItem(c, SettingItemProps{
-		Title: title, Subtitle: subtitle, Label: "power-item-" + slug,
-		Control: func(c *ui.Context) {
-			if ui.Switch(c, &value).Label("power-switch-" + slug).Changed() {
-				p.Set(key, strconv.FormatBool(value))
-			}
-		},
-	})
-}
-
 // PowerGroupSection 渲染「省电模式」分组（docs/033 主页省电条目）。
 // 省电模式通过关闭动画、贴纸与特效来降低耗电，全部为本地应用级设置。
 func PowerGroupSection(c *ui.Context, p SettingGroupProps) {
+	powerOptionsCards(c, p)
+	HintSetting(c, "开启省电模式可降低电量消耗，部分视觉效果将不再播放。")
+}
+
+// PowerSubPage 与分组主页内容相同，供「高级 → 省电模式」进入时复用，
+// 保证两个入口看到的是同一组开关，而不是一句「请去别处调整」的提示。
+func PowerSubPage(c *ui.Context, p SettingGroupProps) {
+	powerOptionsCards(c, p)
+	HintSetting(c, "省电选项保存在本机，修改后立即生效，无需重启。")
+}
+
+// powerOptionsCards 渲染省电选项卡片组。
+func powerOptionsCards(c *ui.Context, p SettingGroupProps) {
 	settingsSectionHeader(c, "省电选项")
 	settingsCard(c, func() {
-		powerSwitchRow(c, p, keyPowerAnimation, "动画",
-			"关闭界面动画以减少耗电", "animation", true)
+		settingsSwitchRow(c, p, keyPowerAnimation, "power-item-animation", "动画",
+			"关闭界面动画以减少耗电", true)
 		settingsCardDivider(c, 142)
-		powerSwitchRow(c, p, keyPowerStickers, "贴纸",
-			"停止播放动态贴纸", "stickers", true)
+		settingsSwitchRow(c, p, keyPowerStickers, "power-item-stickers", "贴纸",
+			"停止播放动态贴纸", true)
 		settingsCardDivider(c, 142)
-		powerSwitchRow(c, p, keyPowerEffects, "特效",
-			"关闭消息发送特效", "effects", true)
+		settingsSwitchRow(c, p, keyPowerEffects, "power-item-effects", "特效",
+			"关闭消息发送特效", true)
 	})
-
-	HintSetting(c, "开启省电模式可降低电量消耗，部分视觉效果将不再播放。")
 }

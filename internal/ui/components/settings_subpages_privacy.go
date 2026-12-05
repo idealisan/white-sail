@@ -3,6 +3,9 @@
 // 每个叶子子页面都是独立的完整卡片 UI，按 id 分发；控件统一用 privacy-
 // 前缀的无障碍 Label。所有设置项经 SettingGroupProps 的 Get/Set 读写，
 // 但密码、邮箱、提示语等安全敏感值只放在跨帧局部状态里，绝不写入设置存储。
+//
+// 交互约定（iOS 风格）：枚举、多选、对话选择、单行输入、说明都进入独立页面，
+// 不再弹对话框；会话终止等操作直接在行内执行，不做危险提示。
 package components
 
 import (
@@ -38,46 +41,11 @@ func PrivacySubPage(c *ui.Context, id string, p SettingGroupProps) {
 	}
 }
 
-// privacyPageEntry 渲染子页面里的操作入口行：点击给出明确说明（部分操作为破坏性，
-// 单独用 ConfirmEntry；这里是需接入后端数据的操作）。
-func privacyPageEntry(c *ui.Context, p SettingGroupProps, key, name, title, subtitle, trailing string) {
-	InfoEntry(c, "privacy-page-"+name, title, subtitle, trailing+" ›", title,
-		"该操作需要联网并读取账号数据，本客户端暂未接入。")
-}
-
-// privacyPageEnumItem 渲染子页面里的枚举选择条目（≤4 项 Segmented，>4 项 Select）。
-func privacyPageEnumItem(c *ui.Context, p SettingGroupProps, key, name, title, subtitle, def string, opts []privacyOption) {
-	if len(opts) == 0 {
-		return
-	}
-	cur := 0
-	actual := p.Get(key, def)
-	for i, o := range opts {
-		if o.value == actual {
-			cur = i
-			break
-		}
-	}
-	SettingItem(c, SettingItemProps{
-		Title: title, Subtitle: subtitle, Label: "privacy-" + name,
-		Control: func(c *ui.Context) {
-			if len(opts) <= 4 {
-				if ui.Segmented(c, &cur, privacyLabels(opts)...).Label("privacy-choice-" + name).Changed() {
-					p.Set(key, opts[clampIndex(cur, len(opts))].value)
-				}
-				return
-			}
-			selected := opts[clampIndex(cur, len(opts))].label
-			if ui.Select(c, &selected, privacyLabels(opts)).Label("privacy-choice-" + name).Changed() {
-				for i, o := range opts {
-					if o.label == selected {
-						cur = i
-						p.Set(key, o.value)
-						break
-					}
-				}
-			}
-		},
+// privacyInfoEntry 渲染「需要账号数据」的功能入口：点击进入独立说明页，
+// 而不是弹出「知道了」对话框。
+func privacyInfoEntry(c *ui.Context, p SettingGroupProps, label, title, subtitle, trailing, body string) {
+	settingsNavEntry(c, settingsNav(p), label, title, subtitle, trailing, func() {
+		settingsNav(p).navPushText(title, body)
 	})
 }
 
@@ -85,37 +53,6 @@ func privacyPageEnumItem(c *ui.Context, p SettingGroupProps, key, name, title, s
 // Value 是用户输入的密码/邮箱/提示语，Clear 表示提交后是否清空输入框。
 type privacySecretState struct {
 	Value string
-}
-
-// privacyPageSelectItem 与 privacyPageEnumItem 相同，但强制用 Select。
-// 用于选项较多或标签较长、窄屏下 Segmented 会挤压右内边距的场景（审计报告问题 4）。
-func privacyPageSelectItem(c *ui.Context, p SettingGroupProps, key, name, title, subtitle, def string, opts []privacyOption) {
-	if len(opts) == 0 {
-		return
-	}
-	cur := 0
-	actual := p.Get(key, def)
-	labels := privacyLabels(opts)
-	for i, o := range opts {
-		if o.value == actual {
-			cur = i
-			break
-		}
-	}
-	selected := labels[clampIndex(cur, len(labels))]
-	SettingItem(c, SettingItemProps{
-		Title: title, Subtitle: subtitle, Label: "privacy-" + name,
-		Control: func(c *ui.Context) {
-			if ui.Select(c, &selected, labels).Label("privacy-choice-" + name).Changed() {
-				for i, l := range labels {
-					if l == selected {
-						p.Set(key, opts[i].value)
-						break
-					}
-				}
-			}
-		},
-	})
 }
 
 // privacySecretInput 渲染一行敏感文本输入：值只存在 ui.Local 中，不调用 p.Set。
@@ -149,8 +86,9 @@ func privacySecretInput(c *ui.Context, name, title, subtitle, placeholder string
 
 func privacyBlockedPage(c *ui.Context, p SettingGroupProps) {
 	settingsCard(c, func() {
-		privacyPageEntry(c, p, keyPrivacyBlocked, "blocked-add", "添加屏蔽用户",
-			"选择要屏蔽的用户", "添加")
+		privacyInfoEntry(c, p, "privacy-page-blocked-add", "添加屏蔽用户",
+			"从对话列表中选择要屏蔽的用户", "添加",
+			"屏蔽列表与对话列表都来自账号数据，联网后自动同步。选择要屏蔽的用户会直接在对话列表里勾选，不弹对话框。")
 	})
 	HintSetting(c, "屏蔽列表支持搜索；每个条目可单独解除屏蔽。")
 	// 屏蔽列表来自账号，由网络层写入；离线时给出明确说明，不展示示例数据。
@@ -166,8 +104,9 @@ func privacyBlockedPage(c *ui.Context, p SettingGroupProps) {
 
 func privacyWebsitesPage(c *ui.Context, p SettingGroupProps) {
 	settingsCard(c, func() {
-		privacyPageEntry(c, p, keyPrivacyWebsites, "websites-disconnect-all",
-			"断开所有连接", "退出所有已授权网站与机器人", "断开")
+		privacyInfoEntry(c, p, "privacy-page-websites-disconnect-all", "断开所有连接",
+			"退出所有已授权网站与机器人", "断开",
+			"网站授权列表由服务器维护，联网后可见；断开操作对服务器生效，因此不在本机做额外确认。")
 	})
 	HintSetting(c, "每个已登录条目可查看 IP、位置与登录时间并单独断开。")
 	settingsCard(c, func() {
@@ -181,7 +120,8 @@ func privacyWebsitesPage(c *ui.Context, p SettingGroupProps) {
 // ---------- ②-c 活跃会话 ----------
 
 // privacySessionsPage 渲染账号真实的活跃会话：卡片里是本机，然后是其它设备。
-// 列表由 OnSessionsRefresh 拉取，终止单个会话经 OnTerminateSession(hash)。
+// 列表由 OnSessionsRefresh 拉取；终止直接在行内执行（对照 Telegram Desktop，
+// 不需要二次确认弹窗）。
 func privacySessionsPage(c *ui.Context, p SettingGroupProps) {
 	var current *view.SessionRow
 	others := make([]view.SessionRow, 0, len(p.Account.Sessions))
@@ -207,6 +147,38 @@ func privacySessionsPage(c *ui.Context, p SettingGroupProps) {
 		})
 	})
 
+	// 其它设备：每台一行，行内「终止」直接执行。
+	if len(others) > 0 {
+		settingsCard(c, func() {
+			SettingItem(c, SettingItemProps{
+				Title: "终止其他所有会话", Subtitle: fmt.Sprintf("退出其余 %d 台设备", len(others)),
+				Label: "privacy-sessions-terminate-all",
+				Control: func(c *ui.Context) {
+					if ui.Button(c, "全部终止").Label("privacy-sessions-terminate-all-button").Clicked() {
+						if p.OnTerminateSession != nil {
+							p.OnTerminateSession(0)
+						}
+					}
+				},
+			})
+			for _, s := range others {
+				s := s
+				settingsCardDivider(c, settingItemLabelWidth)
+				SettingItem(c, SettingItemProps{
+					Title: sessionTitle(s), Subtitle: sessionSubtitle(s),
+					Label: fmt.Sprintf("privacy-session-item-%d", s.Hash),
+					Control: func(c *ui.Context) {
+						if ui.Button(c, "终止").Label(fmt.Sprintf("privacy-session-terminate-%d", s.Hash)).Clicked() {
+							if p.OnTerminateSession != nil {
+								p.OnTerminateSession(s.Hash)
+							}
+						}
+					},
+				})
+			}
+		})
+	}
+
 	settingsCard(c, func() {
 		SettingItem(c, SettingItemProps{
 			Title: "刷新会话列表", Subtitle: "重新读取全部已登录设备",
@@ -217,45 +189,16 @@ func privacySessionsPage(c *ui.Context, p SettingGroupProps) {
 				}
 			},
 		})
-		if len(others) > 0 {
-			settingsCardDivider(c, 15)
-			ConfirmEntry(c, "sessions-terminate-all", "终止其他所有会话",
-				fmt.Sprintf("将退出其余 %d 台设备", len(others)),
-				"privacy-sessions-terminate-all", "终止 ›",
-				"终止其他所有会话", "终止", "确定退出除本机外的所有已登录设备？", false,
-				func() {
-					if p.OnTerminateSession != nil {
-						p.OnTerminateSession(0)
-					}
-				})
-		}
-	})
-	HintSetting(c, "会话列表每 24 小时自动刷新。")
-
-	// 其它设备：逐个展示并可单独终止。
-	for _, s := range others {
-		s := s
-		settingsCard(c, func() {
-			ConfirmEntry(c, fmt.Sprintf("session-%d", s.Hash), sessionTitle(s), sessionSubtitle(s),
-				fmt.Sprintf("privacy-session-item-%d", s.Hash), "终止 ›",
-				"终止会话", "终止", "确定退出该设备的登录？", false,
-				func() {
-					if p.OnTerminateSession != nil {
-						p.OnTerminateSession(s.Hash)
-					}
-				})
-		})
-	}
-
-	settingsCard(c, func() {
-		privacyPageEnumItem(c, p, keyPrivacyAutoEnd, "sessions-auto-end",
-			"不活跃则自动终止", "长期不使用的会话自动退出", "off", []privacyOption{
-				{value: "off", label: "关闭"},
-				{value: "1w", label: "1 周"},
-				{value: "1m", label: "1 个月"},
-				{value: "3m", label: "3 个月"},
+		settingsCardDivider(c, settingItemLabelWidth)
+		settingsChoiceRowWithDefault(c, settingsNav(p), p, keyPrivacyAutoEnd, "privacy-choice-sessions-auto-end",
+			"不活跃则自动终止", "长期不使用的会话自动退出", "off", []settingsChoiceOption{
+				{Value: "off", Label: "关闭"},
+				{Value: "1w", Label: "1 周"},
+				{Value: "1m", Label: "1 个月"},
+				{Value: "3m", Label: "3 个月"},
 			})
 	})
+	HintSetting(c, "会话列表每 24 小时自动刷新。")
 }
 
 // sessionTitle 由应用名 / 平台 / 设备拼出会话标题。
@@ -295,30 +238,31 @@ func sessionsTrailing(p SettingGroupProps) string {
 	if p.Account.SessionsBusy {
 		return "加载中…"
 	}
-	return fmt.Sprintf("%d 台 ›", len(p.Account.Sessions))
+	return fmt.Sprintf("%d 台", len(p.Account.Sessions))
 }
 
 // ---------- ②-d 全局 TTL ----------
 
 func privacyTTLPage(c *ui.Context, p SettingGroupProps) {
 	settingsCard(c, func() {
-		privacyPageEnumItem(c, p, keyPrivacyTTLValue, "ttl-delete-time",
-			"消息自动删除时间", "新消息的默认保留时长", "off", []privacyOption{
-				{value: "off", label: "关闭"},
-				{value: "24h", label: "24 小时"},
-				{value: "7d", label: "7 天"},
-				{value: "1m", label: "1 个月"},
-				{value: "custom", label: "自定义"},
+		settingsChoiceRowWithDefault(c, settingsNav(p), p, keyPrivacyTTLValue, "privacy-choice-ttl-delete-time",
+			"消息自动删除时间", "新消息的默认保留时长", "off", []settingsChoiceOption{
+				{Value: "off", Label: "关闭"},
+				{Value: "24h", Label: "24 小时"},
+				{Value: "7d", Label: "7 天"},
+				{Value: "1m", Label: "1 个月"},
+				{Value: "custom", Label: "自定义"},
 			})
 	})
-	// 自定义时间是时长配置（非密码/隐私值），可以经 p.Set 持久化。
+	// 自定义时间是时长配置（非密码/隐私值），点开后进入输入页填写。
 	settingsCard(c, func() {
-		privacyInputItem(c, p, keyPrivacyTTLCustom, "自定义时间",
-			"输入自定义保留时长", "ttl-custom", "", "例如 30 天")
+		settingsInputRow(c, settingsNav(p), p, keyPrivacyTTLCustom, "privacy-item-ttl-custom",
+			"自定义时间", "输入自定义保留时长", "例如 30 天")
 	})
 	settingsCard(c, func() {
-		privacyPageEntry(c, p, keyPrivacyApplyTTL, "ttl-apply-existing",
-			"应用到现有聊天", "批量设置已有聊天的保留时间", "应用")
+		privacyInfoEntry(c, p, "privacy-page-ttl-apply-existing", "应用到现有聊天",
+			"批量设置已有聊天的保留时间", "应用",
+			"批量应用到已有聊天需要联网并逐会话写入服务器，联网同步开启后可用。")
 	})
 }
 
@@ -326,8 +270,9 @@ func privacyTTLPage(c *ui.Context, p SettingGroupProps) {
 
 func privacyPasskeysPage(c *ui.Context, p SettingGroupProps) {
 	settingsCard(c, func() {
-		privacyPageEntry(c, p, keyPrivacyPasskeys, "passkeys-create",
-			"创建 Passkey", "通过生物识别注册新通行密钥", "创建")
+		privacyInfoEntry(c, p, "privacy-page-passkeys-create", "创建 Passkey",
+			"通过生物识别注册新通行密钥", "创建",
+			"创建通行密钥需要系统凭证管理器与服务器共同参与，本客户端暂未接入。")
 	})
 	HintSetting(c, "Passkey 列表可逐个删除，删除后需要用其它方式重新登录。")
 	// 通行密钥由系统凭证管理器与服务器共同托管，本客户端只展示状态入口。
@@ -342,7 +287,7 @@ func privacyPasskeysPage(c *ui.Context, p SettingGroupProps) {
 // ---------- ②-f 云密码（2FA 流程）----------
 
 // privacyCloudPasswordPage 对齐 Telegram Desktop 两步验证：未设置时是一行「设置两步验证」
-// 入口，点击弹出密码弹层（设置+确认），提交后调用网络层写入账号；已启用时展示服务端状态，
+// 入口，点击后弹出密码弹层（设置+确认），提交后调用网络层写入账号；已启用时展示服务端状态，
 // 并提供修改密码 / 关闭两步验证。密码等敏感值只在弹层内瞬时使用，绝不落库、不入日志。
 func privacyCloudPasswordPage(c *ui.Context, p SettingGroupProps) {
 	anchor := ui.Column(c).Fill()
@@ -527,12 +472,12 @@ func privacyLocalPasscodePage(c *ui.Context, p SettingGroupProps) {
 				})
 			})
 			settingsCard(c, func() {
-				privacyPageSelectItem(c, p, keyPrivacyLockTime, "local-lock-time",
-					"锁定超时", "离开应用后多久自动锁定", "5m", []privacyOption{
-						{value: "immediate", label: "立即"},
-						{value: "1m", label: "1 分钟"},
-						{value: "5m", label: "5 分钟"},
-						{value: "1h", label: "1 小时"},
+				settingsChoiceRowWithDefault(c, settingsNav(p), p, keyPrivacyLockTime, "privacy-choice-local-lock-time",
+					"锁定超时", "离开应用后多久自动锁定", "5m", []settingsChoiceOption{
+						{Value: "immediate", Label: "立即"},
+						{Value: "1m", Label: "1 分钟"},
+						{Value: "5m", Label: "5 分钟"},
+						{Value: "1h", Label: "1 小时"},
 					})
 			})
 			ui.Row(c).Fill().Justify(ui.Center).Padding(12, 16).Children(func() {

@@ -7,9 +7,9 @@ import (
 )
 
 // 子页面测试：通知子页面组件按 id 渲染对应条目，控件 Label 带 notify- 前缀。
-func notifySubPageTester(t *testing.T, id string, p SettingGroupProps) *ui.Tester {
+func notifySubPageTester(t *testing.T, id string, p SettingGroupProps) *navHost {
 	t.Helper()
-	return newTester(func(c *ui.Context) { NotificationsSubPage(c, id, p) }, 900, 1200)
+	return newNavHost(t, p, func(c *ui.Context, gp SettingGroupProps) { NotificationsSubPage(c, id, gp) })
 }
 
 // 三种对话类型页各自渲染启用/声音/提示音/每对话音量/例外条目。
@@ -60,13 +60,13 @@ func TestNotifyTypeSubPageWritesSettings(t *testing.T) {
 	if values["notify_private_enable"] != "false" {
 		t.Fatalf("notify_private_enable = %q，期望 false", values["notify_private_enable"])
 	}
-	// 添加例外点击应弹出选择列表弹层。
+	// 添加例外进入独立的对话选择页（可搜索、可多选），不再是对话框。
 	if err := tester.Click("notify-entry-private-add-exception"); err != nil {
 		t.Fatalf("点击添加例外入口失败: %v", err)
 	}
 	tester.Frame()
-	if _, ok := tester.Find("pick-cancel"); !ok {
-		t.Fatalf("点击添加例外应弹出选择列表弹层")
+	if _, ok := tester.Find("nav-picker-page"); !ok {
+		t.Fatalf("点击添加例外应进入独立选择页")
 	}
 }
 

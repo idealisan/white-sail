@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/idealisan/white-sail/internal/ui/components"
 	"github.com/idealisan/white-sail/internal/view"
 )
 
@@ -79,6 +80,10 @@ type App struct {
 	// 头像解码缓存：键为本地文件路径，失败后不再每帧重试。
 	avatarSources map[string]ui.ImageSource
 	avatarFailed  map[string]bool
+
+	// settingsNav 是设置内容列的子页面导航栈（iOS 风格 Drill-down）。
+	// 只在叶子子页面内有效，返回分组主页或切换分组时清空（见 settings.go）。
+	settingsNav components.SettingsNavState
 }
 
 // New 创建 UI 控制器。handler 通常为上层 app 的实现，也可传 Callbacks。

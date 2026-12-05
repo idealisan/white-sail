@@ -40,7 +40,7 @@ func TestPrivacyGroupRendersItems(t *testing.T) {
 		"privacy-entry-ttl",
 		"privacy-entry-local-passcode",
 		"privacy-entry-passkeys",
-		"info-entry-privacy-login-email",
+		"privacy-login-email",
 		"privacy-entry-blocked",
 		"privacy-entry-websites",
 		"privacy-entry-sessions",
@@ -57,7 +57,7 @@ func TestPrivacyGroupRendersItems(t *testing.T) {
 		"privacy-item-saved-music",
 		"privacy-item-groups",
 		"privacy-switch-unknown-mute",
-		"info-entry-privacy-clear-payments",
+		"privacy-clear-payments",
 		"privacy-input-file-extensions",
 		"privacy-switch-top-peers",
 		"privacy-choice-self-destruct",
@@ -93,27 +93,30 @@ func TestPrivacyGroupSwitchWritesSetting(t *testing.T) {
 }
 
 // 电话号码可见性选择应把约定字符串写入 privacy_phone。
-// 单独渲染该卡片避免多个「所有人」选项文本互相干扰；默认「联系人」，
-// 点击「所有人」应切换到 all。
+// 点击条目进入独立勾选页（iOS 风格），在页面里点「所有人」即写回并返回。
 func TestPrivacyGroupChoiceWritesSetting(t *testing.T) {
 	p, values := privacyTestProps()
-	tester := newTester(func(c *ui.Context) {
-		settingsCard(c, func() {
-			privacyEnumItem(c, p, "privacy_phone", "电话号码", "谁可以看到我的手机号",
-				"phone", "contacts", privacyVisibilityOptions())
-		})
-	}, 900, 300)
-	tester.Frame()
-	if err := tester.Click("所有人"); err != nil {
-		t.Fatalf("点击电话号码的「所有人」选项失败: %v", err)
+	h := newNavHost(t, p, func(c *ui.Context, gp SettingGroupProps) { privacyVisibilityCard(c, gp) })
+	if err := h.Click("privacy-item-phone"); err != nil {
+		t.Fatalf("点击电话号码条目失败: %v", err)
 	}
-	tester.Frame()
+	h.Frame()
+	if _, ok := h.Find("nav-choice-page"); !ok {
+		t.Fatalf("点击电话号码条目应进入勾选页")
+	}
+	if err := h.Click("nav-choice-item-all"); err != nil {
+		t.Fatalf("选择页里点击「所有人」失败: %v", err)
+	}
+	h.Frame()
 	got, ok := values["privacy_phone"]
 	if !ok {
 		t.Fatal("点击选择后未调用 p.Set")
 	}
 	if got != "all" {
 		t.Fatalf("privacy_phone = %q，期望 all", got)
+	}
+	if h.nav.Depth != 0 {
+		t.Fatalf("选中后应返回上一页，实际深度 %d", h.nav.Depth)
 	}
 }
 
@@ -147,17 +150,18 @@ func TestPrivacyGroupEntryOpensSubPage(t *testing.T) {
 	}
 }
 
-// 登录邮箱入口点击应弹出说明弹层（需联网能力，暂未接入），而非打开子页面。
-func TestPrivacyLoginEmailEntryWritesSetting(t *testing.T) {
+// 登录邮箱入口点击应进入独立说明页（需联网能力，暂未接入），而非弹对话框。
+func TestPrivacyLoginEmailEntryOpensInfoPage(t *testing.T) {
 	p, _ := privacyTestProps()
-	p.OpenSubPage = func(id string) { t.Fatalf("登录邮箱不应打开子页面，却打开了 %q", id) }
-	tester := newPrivacyTester(p)
-	tester.Frame()
-	if err := tester.Click("info-entry-privacy-login-email"); err != nil {
+	h := newNavHost(t, p, func(c *ui.Context, gp SettingGroupProps) { privacySecurityCard(c, gp) })
+	if err := h.Click("privacy-login-email"); err != nil {
 		t.Fatalf("点击登录邮箱入口失败: %v", err)
 	}
-	tester.Frame()
-	if _, ok := tester.Find("info-ok"); !ok {
-		t.Fatalf("点击登录邮箱入口应弹出说明弹层")
+	h.Frame()
+	if _, ok := h.Find("nav-text-body"); !ok {
+		t.Fatalf("点击登录邮箱入口应进入说明页")
+	}
+	if _, ok := h.Find("info-ok"); ok {
+		t.Fatalf("不应再出现「知道了」对话框")
 	}
 }

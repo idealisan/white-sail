@@ -118,9 +118,10 @@ func privacyInputItem(c *ui.Context, p SettingGroupProps, key, title, subtitle, 
 	})
 }
 
-// privacyEntry 渲染入口行：点击给出明确说明（需联网/后台数据的功能暂不提供）。
+// privacyEntry 渲染入口行：点击进入独立说明页（需联网/后台数据的功能暂不提供），
+// 不再弹「知道了」对话框。
 func privacyEntry(c *ui.Context, p SettingGroupProps, key, name, title, subtitle, trailing string) {
-	InfoEntry(c, "privacy-"+name, title, subtitle, trailing+" ›", title,
+	settingsInfoRow(c, settingsNav(p), "privacy-"+name, title, subtitle,
 		"该功能需要联网并读取账号数据，本客户端暂未接入。")
 }
 
@@ -143,14 +144,11 @@ func PrivacyGroupSection(c *ui.Context, p SettingGroupProps) {
 	privacySelfDestructCard(c, p)
 }
 
-// privacyVisibilityOptions 是统一隐私规则：所有人 / 联系人 / 无人。
-func privacyVisibilityOptions() []privacyOption {
-	return []privacyOption{
-		{value: "all", label: "所有人"},
-		{value: "contacts", label: "联系人"},
-		{value: "none", label: "无人"},
-	}
-}
+// privacyRuleLabels / privacyRuleValues 是统一隐私规则的选项顺序。
+var (
+	privacyRuleLabels = []string{"所有人", "联系人", "无人"}
+	privacyRuleValues = []string{"all", "contacts", "none"}
+)
 
 // privacySecurityCard 安全区：2FA 入口、TTL、本地密码、Passkeys、登录邮箱、
 // 屏蔽用户、已登录网站、活跃会话。
@@ -193,44 +191,34 @@ func privacyVisibilityCard(c *ui.Context, p SettingGroupProps) {
 		{name: "saved-music", title: "收藏的音乐", subtitle: "谁可以看到我收藏的音乐", key: "privacy_saved_music", def: "contacts"},
 		{name: "groups", title: "群组邀请", subtitle: "谁可以邀请我加入群组", key: "privacy_groups_invites", def: "contacts"},
 	}
-	// 每项规则用「条目 + 选择弹层」呈现：点击打开选择，选中即生效并关闭，
-	// 比裸 Segmented 即时写多一步明确交互（对照原版 EditPrivacyBox 的规则选择）。
-	labels := []string{"所有人", "联系人", "无人"}
-	values := []string{"all", "contacts", "none"}
+	// 每项规则用「条目 + 独立勾选页」呈现：点开后进入一页列表，点选即生效并返回，
+	// 对照 iOS 设置里的可见范围选择，不再用简陋弹层。
 	for _, it := range items {
 		it := it
 		settingsCard(c, func() {
-			anchor := ui.Column(c).Fill()
-			open := PickDialogOpen(anchor, "privacy-rule-"+it.name)
 			// 优先用网络层返回的生效值；离线 / 未登录时回落到本地缓存或默认。
 			current := p.Get(it.key, it.def)
 			if v, ok := p.Account.PrivacyLevels[it.key]; ok && v != "" {
 				current = v
 			}
-			currentLabel := "所有人"
-			for i, v := range values {
+			currentLabel := privacyRuleLabels[0]
+			for i, v := range privacyRuleValues {
 				if v == current {
-					currentLabel = labels[i]
+					currentLabel = privacyRuleLabels[i]
 				}
 			}
 			if p.Account.PrivacyBusy == it.key {
 				currentLabel = "保存中…"
 			}
-			anchor.Children(func() {
-				SettingItem(c, SettingItemProps{
-					Title: it.title, Subtitle: it.subtitle,
-					Label: "privacy-item-" + it.name, Trailing: currentLabel + " ›",
-					OnClick: func() { *open = true },
+			opts := make([]settingsChoiceOption, 0, len(privacyRuleValues))
+			for i, v := range privacyRuleValues {
+				opts = append(opts, settingsChoiceOption{Value: v, Label: privacyRuleLabels[i]})
+			}
+			registerSettingsChoices(it.key, opts)
+			settingsNavEntry(c, settingsNav(p), "privacy-item-"+it.name, it.title, it.subtitle,
+				currentLabel, func() {
+					settingsNav(p).navPushChoice(it.title+"可见范围", it.key)
 				})
-			})
-			PickDialog(c, open, it.title+"可见范围", labels, func(i int) {
-				level := values[i]
-				if p.OnPrivacyLevel != nil {
-					p.OnPrivacyLevel(it.key, level)
-					return
-				}
-				p.Set(it.key, level)
-			})
 		})
 	}
 }

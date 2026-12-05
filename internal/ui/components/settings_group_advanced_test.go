@@ -55,7 +55,7 @@ func TestAdvancedGroupSectionRendersAndSets(t *testing.T) {
 	wantLabels := []string{
 		"advanced-item-auto-update", "advanced-switch-auto-update",
 		"advanced-item-beta", "advanced-switch-beta",
-		"info-entry-advanced-check-now",
+		"advanced-check-now",
 		"advanced-item-download-path", "advanced-input-download-path",
 		"advanced-item-ask-path",
 		"advanced-entry-storage",
@@ -65,10 +65,10 @@ func TestAdvancedGroupSectionRendersAndSets(t *testing.T) {
 		"advanced-switch-tray", "advanced-switch-taskbar", "advanced-switch-mono-tray",
 		"advanced-switch-start-boot", "advanced-switch-start-min", "advanced-switch-restore-win",
 		"advanced-switch-hw-accel", "advanced-switch-opengl",
-		"info-entry-advanced-power-saving",
+		"advanced-power-saving",
 		"advanced-item-spellcheck", "advanced-choice-spellcheck",
 		"advanced-switch-spell-download", "advanced-switch-screen-reader",
-		"advanced-entry-experimental", "info-entry-advanced-export-data",
+		"advanced-entry-experimental", "advanced-export-data",
 	}
 	for _, label := range wantLabels {
 		if _, ok := tester.Find(label); !ok {

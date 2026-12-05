@@ -27,6 +27,7 @@ const (
 	subChatShortcuts        = "chat-shortcuts"
 	subAdvancedStorage      = "advanced-storage"
 	subAdvancedExperimental = "advanced-experimental"
+	subAdvancedPower        = "advanced-power"
 )
 
 // subPageTitle 返回子页面标题。
@@ -39,6 +40,7 @@ func subPageTitle(id string) string {
 		subPrivacyPasskeys: "Passkeys", subPrivacyCloudPass: "云密码",
 		subPrivacyLocalPass: "本地密码锁", subChatShortcuts: "键盘快捷键",
 		subAdvancedStorage: "管理本地存储", subAdvancedExperimental: "实验性功能",
+		subAdvancedPower: "省电模式",
 	}
 	if t, ok := titles[id]; ok {
 		return t
@@ -71,6 +73,8 @@ func SettingsSubPage(c *ui.Context, id string, p SettingGroupProps) {
 		PrivacySubPage(c, id, p)
 	case id == subChatShortcuts:
 		ChatShortcutsSubPage(c, p)
+	case id == subAdvancedPower:
+		PowerSubPage(c, p)
 	case strings.HasPrefix(id, "advanced-"):
 		AdvancedSubPage(c, id, p)
 	default:

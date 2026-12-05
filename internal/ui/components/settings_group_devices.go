@@ -20,15 +20,12 @@ const (
 
 // deviceSelectRow 渲染「设备与通话」分组内的设备选择条目（选项多 → Select）。
 func deviceSelectRow(c *ui.Context, p SettingGroupProps, key, title, subtitle, slug, def string, options []string) {
-	cur := p.Get(key, def)
-	SettingItem(c, SettingItemProps{
-		Title: title, Subtitle: subtitle, Label: "devices-item-" + slug,
-		Control: func(c *ui.Context) {
-			if ui.Select(c, &cur, options).Label("devices-select-" + slug).Changed() {
-				p.Set(key, cur)
-			}
-		},
-	})
+	labels := make([]settingsChoiceOption, 0, len(options))
+	for _, name := range options {
+		labels = append(labels, settingsChoiceOption{Value: name, Label: name})
+	}
+	settingsChoiceRowWithDefault(c, settingsNav(p), p, key, "devices-item-"+slug,
+		title, subtitle, def, labels)
 }
 
 // deviceSwitchRow 渲染「设备与通话」分组内的开关条目，Label 统一用 devices- 前缀定位。

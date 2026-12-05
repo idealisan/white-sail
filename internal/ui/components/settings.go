@@ -230,6 +230,11 @@ type SettingsContentProps struct {
 
 	// 关于分节
 	Version string
+
+	// 子页面导航状态（iOS 风格 Drill-down）：由上层持有并在渲染帧结束后写回，
+	// 这样返回 / 压栈在帧外也能保持（见 settings_nav.go）。
+	Nav          SettingsNavState
+	OnNavChanged func(state SettingsNavState)
 }
 
 // SettingsContent 渲染第三列设置内容页：标题 + 当前分节内容（现 settingsContent）。
@@ -250,47 +255,10 @@ func SettingsContent(c *ui.Context, p SettingsContentProps) {
 						subPageBackButton(c, p.CloseSubPage)
 						ui.Text(c, subPageTitle(p.SubPage)).FontSize(20).FontWeight(600).TextColor(t.Text)
 					})
-					SettingsSubPage(c, p.SubPage, settingGroupProps(p))
+					settingsContentBody(c, p)
 					return
 				}
-				ui.Text(c, SettingsTitle(p.Section)).FontSize(24).FontWeight(600).TextColor(t.Text)
-
-				switch p.Section {
-				case view.SettingsAppearance:
-					AppearanceSection(c, AppearanceSectionProps{
-						Theme: p.Theme, OnChanged: p.OnThemeChanged,
-					})
-				case view.SettingsNotifications:
-					NotificationsGroupSection(c, settingGroupProps(p))
-				case view.SettingsCredentials:
-					CredentialsSection(c, CredentialsSectionProps{
-						APIID: p.APIID, APIHash: p.APIHash, OnEdit: p.OnEditCredentials,
-						OnSave: p.OnSaveCredential,
-					})
-				case view.SettingsProxy:
-					SettingsProxySection(c, p.ProxySection)
-				case view.SettingsPrivacy:
-					PrivacyGroupSection(c, settingGroupProps(p))
-				case view.SettingsChat:
-					ChatGroupSection(c, settingGroupProps(p))
-				case view.SettingsFolders:
-					FoldersGroupSection(c, settingGroupProps(p))
-				case view.SettingsAdvanced:
-					AdvancedGroupSection(c, settingGroupProps(p))
-				case view.SettingsDevices:
-					DevicesGroupSection(c, settingGroupProps(p))
-				case view.SettingsPower:
-					PowerGroupSection(c, settingGroupProps(p))
-				case view.SettingsAbout:
-					AboutSection(c, AboutSectionProps{Version: p.Version})
-				default:
-					AccountSection(c, AccountSectionProps{
-						Phone: p.AccountPhone, PhoneFull: p.AccountPhoneFull,
-						Username: p.AccountUsername, DisplayName: p.AccountDisplayName,
-						ShowPhone: p.ShowPhone, OnTogglePhone: p.OnTogglePhone,
-						OnLogout: p.OnLogout,
-					})
-				}
+				settingsContentBody(c, p)
 			})
 		}})
 	})

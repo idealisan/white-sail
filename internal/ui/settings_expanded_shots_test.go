@@ -38,20 +38,25 @@ func TestSettingsSubPageExpandedShots(t *testing.T) {
 	}
 
 	cases := []expandCase{
-		// 通知：添加例外 → 选择对话弹层
-		{group: "notifications", sub: "notify-type-private", state: "add-dialog", clicks: []string{"notify-entry-private-add-exception"}},
-		{group: "notifications", sub: "notify-type-groups", state: "add-dialog", clicks: []string{"notify-entry-groups-add-exception"}},
-		{group: "notifications", sub: "notify-type-channels", state: "add-dialog", clicks: []string{"notify-entry-channels-add-exception"}},
-		// 通知：清除例外 → 确认框
-		{group: "notifications", sub: "notify-type-private", state: "clear-confirm", clicks: []string{"notify-entry-private-clear-exceptions"}},
+		// 通知：添加例外 → 独立对话选择页（可搜索 + 多选）
+		{group: "notifications", sub: "notify-type-private", state: "add-picker", clicks: []string{"notify-entry-private-add-exception"}},
+		{group: "notifications", sub: "notify-type-groups", state: "add-picker", clicks: []string{"notify-entry-groups-add-exception"}},
+		{group: "notifications", sub: "notify-type-channels", state: "add-picker", clicks: []string{"notify-entry-channels-add-exception"}},
 		// 隐私：云密码 → 设置密码弹层（+ 提交后管理页）
 		{group: "privacy", sub: "privacy-cloud-password", state: "setup-dialog", clicks: []string{"privacy-cloud-setup"}, pwdInput: "cloud-input", pwdInput2: "cloud-password-new"},
 		// 隐私：本地密码 → 启用密码弹层（+ 提交后管理页）
 		{group: "privacy", sub: "privacy-local-passcode", state: "enable-dialog", clicks: []string{"privacy-local-enable"}, pwdInput: "local-create", pwdInput2: "local-check"},
-		// 聊天：快捷键录制弹层
-		{group: "chat", sub: "chat-shortcuts", state: "record-dialog", clicks: []string{"chat-shortcut-row-chat_shortcut_search"}},
-		// 高级：清理缓存确认框（入口在页面下方，先滚动到可见）
-		{group: "advanced", sub: "advanced-storage", state: "clear-confirm", scrollY: 600, clicks: []string{"advanced-storage-item-clear-button"}},
+		// 隐私：不活跃则自动终止 → 独立勾选页
+		{group: "privacy", sub: "privacy-sessions", state: "auto-end-choice", clicks: []string{"privacy-choice-sessions-auto-end"}},
+		// 隐私：屏蔽用户页的「添加」→ 说明页
+		{group: "privacy", sub: "privacy-blocked", state: "add-info", clicks: []string{"privacy-page-blocked-add"}},
+		// 聊天：快捷键 → 录制页
+		{group: "chat", sub: "chat-shortcuts", state: "record-page", clicks: []string{"chat-shortcut-combo-chat_shortcut_search"}},
+		// 高级：清理类别 → 多选页；清理缓存 → 直接执行
+		{group: "advanced", sub: "advanced-storage", state: "clear-multi", scrollY: 600, clicks: []string{"advanced-storage-item-clear"}},
+		{group: "advanced", sub: "advanced-storage", state: "clear-done", scrollY: 600, clicks: []string{"advanced-storage-clear"}},
+		// 高级：省电模式 → 独立叶子页（直接列开关）
+		{group: "advanced", sub: "advanced-power", state: "options", clicks: nil},
 	}
 
 	for _, tier := range []struct {
@@ -144,15 +149,16 @@ func TestSettingsSectionExpandedShots(t *testing.T) {
 		"advanced": SettingsAdvanced,
 	}
 	cases := []expandCase{
-		// 隐私：12 条可见范围规则 → 选择弹层（选代表几条）
-		{group: "privacy", sub: "section", state: "rule-phone-dialog", clicks: []string{"privacy-item-phone"}},
-		{group: "privacy", sub: "section", state: "rule-lastseen-dialog", clicks: []string{"privacy-item-last-seen"}},
-		{group: "privacy", sub: "section", state: "rule-groups-dialog", scrollY: 700, clicks: []string{"privacy-item-groups"}},
-		// 聊天：创建主题 / 聊天背景 → 暂不支持说明弹层
-		{group: "chat", sub: "section", state: "create-theme-info", clicks: []string{"info-entry-chat-create-theme"}},
-		{group: "chat", sub: "section", state: "background-info", clicks: []string{"info-entry-chat-background"}},
-		// 高级：省电模式 → 说明弹层
-		{group: "advanced", sub: "section", state: "power-info", scrollY: 900, clicks: []string{"info-entry-advanced-power-saving"}},
+		// 隐私：12 条可见范围规则 → 独立勾选页（选代表几条）
+		{group: "privacy", sub: "section", state: "rule-phone-choice", clicks: []string{"privacy-item-phone"}},
+		{group: "privacy", sub: "section", state: "rule-lastseen-choice", clicks: []string{"privacy-item-last-seen"}},
+		{group: "privacy", sub: "section", state: "rule-groups-choice", scrollY: 700, clicks: []string{"privacy-item-groups"}},
+		// 聊天：创建主题 / 聊天背景 → 独立说明页
+		{group: "chat", sub: "section", state: "create-theme-info", clicks: []string{"chat-create-theme"}},
+		{group: "chat", sub: "section", state: "background-info", clicks: []string{"chat-background"}},
+		// 高级：即时检查 → 说明页；省电模式 → 独立叶子页
+		{group: "advanced", sub: "section", state: "check-now-info", clicks: []string{"advanced-check-now"}},
+		{group: "advanced", sub: "section", state: "power-options", scrollY: 900, clicks: []string{"advanced-power-saving"}},
 	}
 
 	tier := struct {

@@ -16,10 +16,10 @@ func TestDevicesGroupSectionRendersAndSets(t *testing.T) {
 	}, p)
 
 	wantLabels := []string{
-		"devices-item-output", "devices-select-output",
-		"devices-item-input", "devices-select-input",
+		"devices-item-output", 
+		"devices-item-input",
 		"devices-item-same-for-calls", "devices-switch-same-for-calls",
-		"devices-item-camera", "devices-select-camera",
+		"devices-item-camera",
 		"devices-item-accept-calls", "devices-switch-accept-calls",
 		"devices-open-audio",
 	}
@@ -67,7 +67,7 @@ func TestDevicesGroupSectionCallDeviceRows(t *testing.T) {
 	tester := renderGroup(t, func(c *ui.Context, p SettingGroupProps) {
 		DevicesGroupSection(c, p)
 	}, p)
-	for _, label := range []string{"devices-select-call-output", "devices-select-call-input"} {
+	for _, label := range []string{"devices-item-call-output", "devices-item-call-input"} {
 		if _, ok := tester.Find(label); !ok {
 			t.Errorf("关闭设备复用后应显示 %q", label)
 		}

@@ -9,11 +9,11 @@ import (
 )
 
 // 隐私子页面测试：每个 id 渲染对应条目，且敏感输入不写入设置存储。
-func privacySubPageTester(t *testing.T, id string, p SettingGroupProps) *ui.Tester {
+func privacySubPageTester(t *testing.T, id string, p SettingGroupProps) *navHost {
 	t.Helper()
-	return newTester(func(c *ui.Context) {
-		PrivacySubPage(c, id, p)
-	}, 900, 2400)
+	return newNavHost(t, p, func(c *ui.Context, gp SettingGroupProps) {
+		PrivacySubPage(c, id, gp)
+	})
 }
 
 // 每个叶子子页面都应渲染 docs/033 要求的核心条目（无障碍 Label）。
@@ -26,14 +26,14 @@ func TestPrivacySubPagesRenderItems(t *testing.T) {
 		{
 			id: subPrivacyBlocked,
 			labels: []string{
-				"info-entry-privacy-page-blocked-add", "privacy-blocked-list",
+				"privacy-page-blocked-add", "privacy-blocked-list",
 			},
 			texts: []string{"添加屏蔽用户", "已屏蔽的用户", "解除屏蔽"},
 		},
 		{
 			id: subPrivacyWebsites,
 			labels: []string{
-				"info-entry-privacy-page-websites-disconnect-all", "privacy-websites-list",
+				"privacy-page-websites-disconnect-all", "privacy-websites-list",
 			},
 			texts: []string{"断开所有连接", "已登录的网站"},
 		},
@@ -49,15 +49,15 @@ func TestPrivacySubPagesRenderItems(t *testing.T) {
 		{
 			id: subPrivacyTTL,
 			labels: []string{
-				"privacy-choice-ttl-delete-time", "privacy-input-ttl-custom",
-				"info-entry-privacy-page-ttl-apply-existing",
+				"privacy-choice-ttl-delete-time", "privacy-item-ttl-custom",
+				"privacy-page-ttl-apply-existing",
 			},
 			texts: []string{"消息自动删除时间", "自定义时间", "应用到现有聊天"},
 		},
 		{
 			id: subPrivacyPasskeys,
 			labels: []string{
-				"info-entry-privacy-page-passkeys-create", "privacy-passkeys-list",
+				"privacy-page-passkeys-create", "privacy-passkeys-list",
 			},
 			texts: []string{"创建 Passkey", "Passkey"},
 		},
@@ -93,15 +93,15 @@ func TestPrivacySubPagesRenderItems(t *testing.T) {
 	}
 }
 
-// 子页面中的操作入口点击后应弹出说明/确认/选择弹层（不再是只写标记值的死入口）。
+// 子页面中的操作入口点击后进入独立说明页（不再是只写标记值的死入口，也不再弹「知道了」）。
 func TestPrivacySubPageEntriesWriteSetting(t *testing.T) {
 	cases := []struct {
 		id, label, dialogLabel string
 	}{
-		{subPrivacyBlocked, "info-entry-privacy-page-blocked-add", "info-ok"},
-		{subPrivacyWebsites, "info-entry-privacy-page-websites-disconnect-all", "info-ok"},
-		{subPrivacyTTL, "info-entry-privacy-page-ttl-apply-existing", "info-ok"},
-		{subPrivacyPasskeys, "info-entry-privacy-page-passkeys-create", "info-ok"},
+		{subPrivacyBlocked, "privacy-page-blocked-add", "nav-text-body"},
+		{subPrivacyWebsites, "privacy-page-websites-disconnect-all", "nav-text-body"},
+		{subPrivacyTTL, "privacy-page-ttl-apply-existing", "nav-text-body"},
+		{subPrivacyPasskeys, "privacy-page-passkeys-create", "nav-text-body"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.id, func(t *testing.T) {
@@ -113,21 +113,25 @@ func TestPrivacySubPageEntriesWriteSetting(t *testing.T) {
 			}
 			tester.Frame()
 			if _, ok := tester.Find(tc.dialogLabel); !ok {
-				t.Fatalf("点击 %s 应弹出弹层（%s）", tc.label, tc.dialogLabel)
+				t.Fatalf("点击 %s 应进入说明页（%s）", tc.label, tc.dialogLabel)
 			}
 		})
 	}
 }
 
-// 会话子页的「不活跃则自动终止」是 4 项 Segmented，点击应写入设置值。
+// 会话子页的「不活跃则自动终止」：点开条目进入独立勾选页，点「1 周」写入设置值。
 func TestPrivacySubPageChoiceWritesSetting(t *testing.T) {
 	p, values := privacyTestProps()
-	tester := privacySubPageTester(t, subPrivacySessions, p)
-	tester.Frame()
-	if err := tester.Click("1 周"); err != nil {
-		t.Fatalf("点击 1 周失败: %v", err)
+	h := newNavHost(t, p, func(c *ui.Context, gp SettingGroupProps) { PrivacySubPage(c, subPrivacySessions, gp) })
+	h.Frame()
+	if err := h.Click("privacy-choice-sessions-auto-end"); err != nil {
+		t.Fatalf("点开不活跃则自动终止失败: %v", err)
 	}
-	tester.Frame()
+	h.Frame()
+	if err := h.Click("nav-choice-item-1w"); err != nil {
+		t.Fatalf("选择页里点击 1 周失败: %v", err)
+	}
+	h.Frame()
 	if values[keyPrivacyAutoEnd] != "1w" {
 		t.Fatalf("%s = %q，期望 1w", keyPrivacyAutoEnd, values[keyPrivacyAutoEnd])
 	}
@@ -230,13 +234,11 @@ func TestPrivacySessionsRenderRealList(t *testing.T) {
 			t.Fatalf("会话子页缺少 %q，实际: %v", label, tester.Texts())
 		}
 	}
-	if err := tester.Click("privacy-session-item-11"); err != nil {
-		t.Fatalf("点击其它设备会话失败: %v", err)
+	// 终止直接在行内执行，不弹危险确认（对照 Telegram Desktop 会话列表）。
+	if err := tester.Click("privacy-session-terminate-11"); err != nil {
+		t.Fatalf("点击终止其它设备会话失败: %v", err)
 	}
 	tester.Frame()
-	if err := tester.Click("confirm-ok"); err != nil {
-		t.Fatalf("确认终止会话失败: %v", err)
-	}
 	if terminated != 11 {
 		t.Fatalf("OnTerminateSession 收到 %d，期望 11", terminated)
 	}

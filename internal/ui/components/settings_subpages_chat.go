@@ -1,7 +1,6 @@
 package components
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -53,22 +52,21 @@ var chatShortcutDefs = []chatShortcutDef{
 	{"媒体播放器", "下一个媒体", "chat_shortcut_next_media", chatCombo(ui.Ctrl, ui.KeyRight)},
 }
 
-// chatShortcutsState 是子页跨帧持有的局部状态。
-// query 为搜索词，recording 为正在重录的存储键，recordingOpen 控制录制弹层。
+// chatShortcutsState 是子页跨帧持有的局部状态（搜索词）。
 type chatShortcutsState struct {
-	query         string
-	recording     string
-	recordingOpen bool
+	query string
 }
 
 // ChatShortcutsSubPage 聊天子页面（③-a 键盘快捷键）。
-// 搜索框过滤条目；每组条目可点击重录；底部按钮重置为默认值。
+// 搜索框过滤条目；点击某一行的组合键位置后，这一行就地进入录制态，
+// 按下新的组合键立即生效并写回——不需要任何弹窗（对照原版设置页）。
 func ChatShortcutsSubPage(c *ui.Context, p SettingGroupProps) {
 	root := ui.Box(c).Label("chat-shortcuts-root")
 	st := ui.Local(root, "chat-shortcuts-state", func() chatShortcutsState { return chatShortcutsState{} })
 	if st == nil {
 		return
 	}
+	nav := settingsNav(p)
 	root.Children(func() {
 		// 搜索框：按条目名称、分组名或当前组合键过滤。
 		ui.Row(c).Fill().Padding(10, 16).AlignItems(ui.Center).Gap(12).Children(func() {
@@ -76,7 +74,7 @@ func ChatShortcutsSubPage(c *ui.Context, p SettingGroupProps) {
 			ui.TextInput(c, &st.query).Placeholder("输入快捷键名称或分组").Width(260).
 				Label("chat-shortcuts-search")
 		})
-		HintSetting(c, "点击条目后按下新的按键即可重新录制；重置会恢复全部默认值。")
+		HintSetting(c, "点击组合键位置后按下新的按键即可重新录制；重置会恢复全部默认值。")
 
 		// 按分组渲染可重录的条目。
 		visible := filterChatShortcuts(st.query)
@@ -100,12 +98,10 @@ func ChatShortcutsSubPage(c *ui.Context, p SettingGroupProps) {
 					def := def
 					combo := p.Get(def.key, def.def)
 					SettingItem(c, SettingItemProps{
-						Title:    def.title,
-						Label:    "chat-shortcut-row-" + def.key,
-						Trailing: combo + "  ›",
-						OnClick: func() {
-							st.recording = def.key
-							st.recordingOpen = true
+						Title: def.title,
+						Label: "chat-shortcut-row-" + def.key,
+						Control: func(c *ui.Context) {
+							chatShortcutComboButton(c, nav, def, combo)
 						},
 					})
 				}
@@ -115,47 +111,30 @@ func ChatShortcutsSubPage(c *ui.Context, p SettingGroupProps) {
 			HintSetting(c, "没有匹配的快捷键。")
 		}
 
-		// 重置为默认值：逐项写回默认组合键。
+		// 重置为默认值：逐项写回默认组合键（用户主动操作，直接执行）。
 		reset := ui.Button(c, "重置为默认值").Label("chat-shortcuts-reset")
 		if reset.Clicked() {
 			for _, def := range chatShortcutDefs {
 				p.Set(def.key, def.def)
 			}
 		}
-
-		// 录制弹层：扫描候选组合，捕获用户刚按下的键。
-		ui.Modal(c, &st.recordingOpen, func() {
-			ui.Column(c).Width(320).Gap(14).Children(func() {
-				ui.Text(c, "录制快捷键").FontSize(18).FontWeight(600).TextColor(c.Theme().Text)
-				if target := findChatShortcut(st.recording); target != nil {
-					ui.Text(c, target.title).FontSize(13).TextColor(c.Theme().TextMuted)
-				}
-				ui.Text(c, "请按下新的组合键，按 Esc 取消。").FontSize(12).TextColor(c.Theme().TextMuted)
-				recordChatShortcut(c, p, st)
-				if ui.Button(c, "取消").Label("chat-shortcuts-record-cancel").Clicked() {
-					st.recordingOpen = false
-					st.recording = ""
-				}
-			})
-		})
 	})
 }
 
-// recordChatShortcut 在录制弹层内检测按下的键并写入设置。
-// mygo 的 Shortcut 需要逐组合注册，这里遍历常用按键与修饰键组合。
-func recordChatShortcut(c *ui.Context, p SettingGroupProps, st *chatShortcutsState) {
-	for _, mods := range chatRecordMods {
-		for _, key := range chatRecordKeys {
-			if !c.Shortcut(mods, key) {
-				continue
-			}
-			if st.recording != "" {
-				p.Set(st.recording, chatCombo(mods, key))
-			}
-			st.recordingOpen = false
-			st.recording = ""
-			return
-		}
+// chatShortcutComboButton 渲染行内组合键按钮：点击进入录制页，
+// 在录制页按下组合键后写回并返回。按钮的 Label 与行 Label 区分，便于测试定位。
+func chatShortcutComboButton(c *ui.Context, nav *SettingsNavState, def chatShortcutDef, combo string) {
+	b := ui.Row(c).Shrink(0).Height(28).Padding(0, 9).Radius(6).
+		Border(1, c.Theme().Border).AlignItems(ui.Center).Cursor(ui.CursorPointer).
+		Label("chat-shortcut-combo-" + def.key)
+	if b.Hovered() {
+		b.Background(c.Theme().SurfaceHover)
+	}
+	b.Children(func() {
+		ui.Text(c, combo).FontSize(12).TextColor(c.Theme().Text)
+	})
+	if b.Clicked() {
+		nav.navPushShortcut(def.title, def.key)
 	}
 }
 
@@ -206,7 +185,7 @@ var chatRecordMods = []ui.Modifiers{
 	ui.Alt | ui.Shift, ui.Super | ui.Shift,
 }
 
-// chatRecordKeys 是录制时支持的按键；Esc 留给弹层取消，不参与录制。
+// chatRecordKeys 是录制时支持的按键；Esc 留给录制页取消，不参与录制。
 var chatRecordKeys = []ui.Key{
 	ui.KeyA, ui.KeyB, ui.KeyC, ui.KeyD, ui.KeyE, ui.KeyF, ui.KeyG, ui.KeyH, ui.KeyI,
 	ui.KeyJ, ui.KeyK, ui.KeyL, ui.KeyM, ui.KeyN, ui.KeyO, ui.KeyP, ui.KeyQ, ui.KeyR,
@@ -249,7 +228,7 @@ func chatKeyName(key ui.Key) string {
 	case key >= ui.Key0 && key <= ui.Key9:
 		return string(rune('0' + key - ui.Key0))
 	case key >= ui.KeyF1 && key <= ui.KeyF12:
-		return "F" + strconv.Itoa(int(key-ui.KeyF1)+1)
+		return "F" + itoaSmall(int(key-ui.KeyF1)+1)
 	}
 	switch key {
 	case ui.KeyUp:
@@ -278,4 +257,15 @@ func chatKeyName(key ui.Key) string {
 		return "Esc"
 	}
 	return ""
+}
+
+// itoaSmall 是给个位数编号用的最小整数转字符串。
+func itoaSmall(n int) string {
+	if n < 0 {
+		return "-" + itoaSmall(-n)
+	}
+	if n < 10 {
+		return string(rune('0' + n))
+	}
+	return itoaSmall(n/10) + string(rune('0'+n%10))
 }

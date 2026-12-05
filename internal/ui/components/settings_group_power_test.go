@@ -14,9 +14,9 @@ func TestPowerGroupSectionRendersAndSets(t *testing.T) {
 	}, p)
 
 	wantLabels := []string{
-		"power-item-animation", "power-switch-animation",
-		"power-item-stickers", "power-switch-stickers",
-		"power-item-effects", "power-switch-effects",
+		"power-item-animation", "power-item-animation",
+		"power-item-stickers", "power-item-stickers",
+		"power-item-effects", "power-item-effects",
 	}
 	for _, label := range wantLabels {
 		if _, ok := tester.Find(label); !ok {
@@ -25,10 +25,11 @@ func TestPowerGroupSectionRendersAndSets(t *testing.T) {
 	}
 
 	// 三个开关默认 true：逐一点击应变 false 并回写。
-	for _, label := range []string{"power-switch-animation", "power-switch-stickers", "power-switch-effects"} {
+	for _, label := range []string{"power-item-animation-switch", "power-item-stickers-switch", "power-item-effects-switch"} {
 		if err := tester.Click(label); err != nil {
 			t.Fatalf("点击 %q 失败: %v", label, err)
 		}
+		tester.Frame()
 	}
 
 	want := []settingKV{

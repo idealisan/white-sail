@@ -20,33 +20,15 @@ func AdvancedSubPage(c *ui.Context, id string, p SettingGroupProps) {
 	}
 }
 
-// advancedStorageSlider 渲染缓存限制滑块条目：整数以十进制字符串存储。
-func advancedStorageSlider(c *ui.Context, p SettingGroupProps, key, title, subtitle, slug, unit string, def, lo, hi int) {
-	n, err := strconv.Atoi(p.Get(key, strconv.Itoa(def)))
-	if err != nil {
-		n = def
-	}
-	value := float64(n)
-	SettingItem(c, SettingItemProps{
-		Title: title, Subtitle: subtitle + "（当前 " + strconv.Itoa(n) + " " + unit + "）",
-		Label: "advanced-storage-item-" + slug,
-		Control: func(c *ui.Context) {
-			if ui.Slider(c, &value, float64(lo), float64(hi)).Label("advanced-storage-slider-" + slug).Changed() {
-				p.Set(key, strconv.Itoa(int(value)))
-			}
-		},
-	})
-}
-
-// advancedStorageClearCategory 是分类缓存中可勾选清理的一类。
-type advancedStorageClearCategory struct {
+// advancedStorageCategory 是分类缓存中可勾选清理的一类（名称 + 存储键）。
+type advancedStorageCategory struct {
 	title string
 	slug  string
 	key   string
 }
 
-// advancedStorageClearCategories 覆盖文档列出的六类缓存。
-var advancedStorageClearCategories = []advancedStorageClearCategory{
+// advancedStorageClearCategories 覆盖文档列出的六类缓存，作为多选页的选项。
+var advancedStorageClearCategories = []advancedStorageCategory{
 	{title: "图片", slug: "photos", key: "advanced_storage_clear_photos"},
 	{title: "贴纸", slug: "stickers", key: "advanced_storage_clear_stickers"},
 	{title: "语音", slug: "voices", key: "advanced_storage_clear_voices"},
@@ -55,71 +37,102 @@ var advancedStorageClearCategories = []advancedStorageClearCategory{
 	{title: "文件", slug: "files", key: "advanced_storage_clear_files"},
 }
 
-// advancedStoragePage 渲染⑤-a 管理本地存储页：用量展示、缓存限制、
-// 分类清理勾选与清理按钮。用量数据为本地合成示意值，不读取任何用户消息。
+// advancedStorageSliderRow 渲染缓存限制滑块：条目行展示当前值，滑块在其下，
+// 拖动即写入设置（不打开新页面，符合原版设置页的直接调节手感）。
+func advancedStorageSliderRow(c *ui.Context, p SettingGroupProps, key, title, subtitle, slug, unit string, def, lo, hi int) {
+	n, err := strconv.Atoi(p.Get(key, strconv.Itoa(def)))
+	if err != nil {
+		n = def
+	}
+	value := float64(n)
+	t := c.Theme()
+	ui.Row(c).Fill().Padding(8, 14).Children(func() {
+		ui.Row(c).Fill().AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).Gap(2).Label("advanced-storage-item-" + slug).Children(func() {
+				ui.Text(c, title).FontSize(14).TextColor(t.Text).MaxLines(1).Ellipsis("…")
+				if subtitle != "" {
+					ui.Text(c, subtitle).FontSize(11).TextColor(t.TextMuted).MaxLines(1).Ellipsis("…")
+				}
+			})
+			ui.Text(c, strconv.Itoa(n)+" "+unit).FontSize(13).TextColor(t.Text).Shrink(0)
+		})
+		ui.Slider(c, &value, float64(lo), float64(hi)).
+			Label("advanced-storage-slider-" + slug).Changed()
+		if int(value) != n {
+			p.Set(key, strconv.Itoa(int(value)))
+		}
+	})
+}
+
+// advancedStoragePage 渲染⑤-a 管理本地存储页：用量展示、三个缓存限制滑块、
+// 分类清理多选页与「清理缓存」按钮。用量数据为本地合成示意值，不读取用户消息。
+// 清理缓存本身是安全操作，点击后立即执行，不做危险确认弹窗。
 func advancedStoragePage(c *ui.Context, p SettingGroupProps) {
-	// 存储用量：文本摘要 + 设备用量条。
 	settingsSectionHeader(c, "存储用量")
 	settingsCard(c, func() {
 		SettingItem(c, SettingItemProps{
-			Title: "本机缓存", Subtitle: "应用数据 842 MB，媒体缓存 358 MB",
+			Title: "本机缓存", Subtitle: "应用数据与媒体缓存的总占用",
 			Label: "advanced-storage-item-usage", Trailing: "15%",
 		})
 		settingsCardDivider(c, 142)
-		t := c.Theme()
 		// 左右缩进用 Padding（在元素内部），不要用 Margin——Fill 后再叠水平 Margin
 		// 会让用量条右端超出卡片边框（审计报告问题 1）。
 		ui.Row(c).Fill().Padding(0, 16, 0, 16).Children(func() {
 			ui.Row(c).Fill().Height(10).Margin(0, 8, 0, 8).Radius(5).
 				Label("advanced-storage-usage-bar").Children(func() {
-				ui.Box(c).Grow(15).Height(10).Radius(5).Background(t.Accent)
-				ui.Box(c).Grow(85).Height(10).Radius(5).Background(t.Border)
+				ui.Box(c).Grow(15).Height(10).Radius(5).Background(c.Theme().Accent)
+				ui.Box(c).Grow(85).Height(10).Radius(5).Background(c.Theme().Border)
 			})
 		})
-		HintSetting(c, "已用 1.2 GB，可用 6.8 GB（统计为本机示意值）。")
+		HintSetting(c, "统计为本机示意值，不读取任何消息内容。")
 	})
 
 	// 缓存管理：三个滑块，分别限制总大小、媒体大小与保存时间。
 	settingsSectionHeader(c, "缓存管理")
 	settingsCard(c, func() {
-		advancedStorageSlider(c, p, "advanced_storage_cache_total_mb",
+		advancedStorageSliderRow(c, p, "advanced_storage_cache_total_mb",
 			"总大小限制", "本地缓存总量上限", "cache-total", "MB", 1024, 64, 4096)
 		settingsCardDivider(c, 142)
-		advancedStorageSlider(c, p, "advanced_storage_cache_media_mb",
+		advancedStorageSliderRow(c, p, "advanced_storage_cache_media_mb",
 			"媒体大小限制", "照片与视频缓存上限", "cache-media", "MB", 512, 64, 2048)
 		settingsCardDivider(c, 142)
-		advancedStorageSlider(c, p, "advanced_storage_cache_days",
+		advancedStorageSliderRow(c, p, "advanced_storage_cache_days",
 			"时间限制", "缓存保留天数", "cache-days", "天", 30, 1, 365)
 	})
 
-	// 分类缓存：勾选需要在清理时删除的类别。
+	// 分类缓存：进入多选页勾选需要清理的类别。
 	settingsSectionHeader(c, "分类缓存")
 	settingsCard(c, func() {
-		for i, cat := range advancedStorageClearCategories {
-			checked := groupBool(p, cat.key, false)
-			SettingItem(c, SettingItemProps{
-				Title: cat.title, Subtitle: "清理时删除此类缓存",
-				Label: "advanced-storage-item-clear-" + cat.slug,
-				Control: func(c *ui.Context) {
-					if ui.Checkbox(c, &checked, "").Label("advanced-storage-check-" + cat.slug).Changed() {
-						p.Set(cat.key, strconv.FormatBool(checked))
-					}
-				},
+		opts := make([]settingsMultiOption, 0, len(advancedStorageClearCategories))
+		for _, cat := range advancedStorageClearCategories {
+			opts = append(opts, settingsMultiOption{
+				Value: cat.slug, Label: cat.title, Note: "清理时删除此类缓存",
 			})
-			if i < len(advancedStorageClearCategories)-1 {
-				settingsCardDivider(c, 142)
-			}
 		}
+		settingsMultiRow(c, settingsNav(p), p, "advanced_storage_clear", "advanced-storage-item-clear",
+			"清理时删除的类别", "选择要一起清理的缓存分类", opts)
 	})
 
-	// 清理缓存：危险操作，点击记录一次清理动作（实际清理由上层接线）。
+	// 清理缓存：安全操作，点击立即执行。
 	settingsSectionHeader(c, "清理缓存")
 	settingsCard(c, func() {
-		ConfirmEntry(c, "advanced-storage-clear", "清理已选缓存", "删除勾选的缓存类别，操作不可撤销",
-			"advanced-storage-item-clear-button", "清理缓存",
-			"清理缓存", "清理", "确定清理已勾选的缓存？此操作不可撤销。", true, func() {})
+		SettingItem(c, SettingItemProps{
+			Title: "清理已选缓存", Subtitle: "删除勾选的缓存类别，之后再次查看会重新下载",
+			Label: "advanced-storage-item-clear-button",
+			Control: func(c *ui.Context) {
+				if ui.Button(c, "清理缓存").Label("advanced-storage-clear").Clicked() {
+					p.Set("advanced_storage_last_clear_rev", strconv.FormatInt(nextClearRev(p), 10))
+				}
+			},
+		})
 		HintSetting(c, "清理后再次查看媒体需要重新从网络获取。")
 	})
+}
+
+// nextClearRev 返回下一次清理的修订号（用于让上层感知「清理动作发生」）。
+func nextClearRev(p SettingGroupProps) int64 {
+	n, _ := strconv.ParseInt(p.Get("advanced_storage_last_clear_rev", "0"), 10, 64)
+	return n + 1
 }
 
 // advancedExperimentFlag 是实验性功能列表中的一个开关。
@@ -158,21 +171,6 @@ var advancedExperimentFlags = []advancedExperimentFlag{
 // advancedExperimentKey 返回某个实验开关的存储 key。
 func advancedExperimentKey(slug string) string {
 	return "advanced_experimental_" + strings.ReplaceAll(slug, "-", "_")
-}
-
-// advancedFlagRow 渲染单个实验开关；默认关闭，改动经 p.Set 持久化。
-func advancedFlagRow(c *ui.Context, p SettingGroupProps, f advancedExperimentFlag) {
-	key := advancedExperimentKey(f.slug)
-	value := groupBool(p, key, false)
-	SettingItem(c, SettingItemProps{
-		Title: f.title, Subtitle: f.subtitle,
-		Label: "advanced-experimental-item-" + f.slug,
-		Control: func(c *ui.Context) {
-			if ui.Switch(c, &value).Label("advanced-experimental-switch-" + f.slug).Changed() {
-				p.Set(key, strconv.FormatBool(value))
-			}
-		},
-	})
 }
 
 // advancedExperimentalPage 渲染⑤-b 实验性功能页：说明、恢复默认值、
@@ -227,7 +225,8 @@ func advancedExperimentalPage(c *ui.Context, p SettingGroupProps) {
 			settingsSectionHeader(c, section)
 			settingsCard(c, func() {
 				for i, f := range matched {
-					advancedFlagRow(c, p, f)
+					settingsSwitchRow(c, p, advancedExperimentKey(f.slug),
+						"advanced-experimental-item-"+f.slug, f.title, f.subtitle, false)
 					if i < len(matched)-1 {
 						settingsCardDivider(c, 142)
 					}

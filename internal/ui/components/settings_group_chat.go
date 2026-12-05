@@ -103,7 +103,7 @@ func ChatGroupSection(c *ui.Context, p SettingGroupProps) {
 		chatSwitchRow(c, p, "跟随系统强调色", "使用系统的配色方案", "chat_follow_system_accent",
 			"chat-switch-follow-system-accent", false)
 		settingsCardDivider(c, 142)
-		InfoEntry(c, "chat-create-theme", "创建主题", "自定义界面配色", "›", "创建主题", "主题编辑需要颜色选择与实时预览，本客户端暂未接入。")
+		settingsInfoRow(c, settingsNav(p), "chat-create-theme", "创建主题", "自定义界面配色", "主题编辑需要颜色选择与实时预览，本客户端暂未接入。")
 	})
 
 	// 主题相关设置：名称颜色、自动夜间、字体。
@@ -129,12 +129,12 @@ func ChatGroupSection(c *ui.Context, p SettingGroupProps) {
 
 	// 云端主题入口。
 	settingsCard(c, func() {
-		InfoEntry(c, "chat-cloud-themes", "在线主题", "浏览并应用云端主题", "›", "在线主题", "在线主题需要联网从服务端拉取，本客户端暂未接入。")
+		settingsInfoRow(c, settingsNav(p), "chat-cloud-themes", "在线主题", "浏览并应用云端主题", "在线主题需要联网从服务端拉取，本客户端暂未接入。")
 	})
 
 	// 聊天背景。
 	settingsCard(c, func() {
-		InfoEntry(c, "chat-background", "聊天背景", "从图库或文件选择背景图", "›", "聊天背景", "背景选择需要文件对话框与预览，本客户端暂未接入。")
+		settingsInfoRow(c, settingsNav(p), "chat-background", "聊天背景", "从图库或文件选择背景图", "背景选择需要文件对话框与预览，本客户端暂未接入。")
 		settingsCardDivider(c, 142)
 		chatSwitchRow(c, p, "平铺背景", "将背景图片平铺显示", "chat_tile_wallpaper",
 			"chat-switch-tile-wallpaper", false)
@@ -170,9 +170,9 @@ func ChatGroupSection(c *ui.Context, p SettingGroupProps) {
 		chatSwitchRow(c, p, "循环播放动态贴纸", "重复播放动态贴纸动画", "chat_loop_animated_stickers",
 			"chat-switch-loop-animated-stickers", false)
 		settingsCardDivider(c, 142)
-		InfoEntry(c, "chat-my-stickers", "我的贴纸", "查看已添加的贴纸", "›", "我的贴纸", "贴纸管理需要联网读取账号贴纸，本客户端暂未接入。")
+		settingsInfoRow(c, settingsNav(p), "chat-my-stickers", "我的贴纸", "查看已添加的贴纸", "贴纸管理需要联网读取账号贴纸，本客户端暂未接入。")
 		settingsCardDivider(c, 142)
-		InfoEntry(c, "chat-manage-emoji", "管理表情包", "整理表情包顺序", "›", "管理表情包", "表情包管理需要联网读取账号数据，本客户端暂未接入。")
+		settingsInfoRow(c, settingsNav(p), "chat-manage-emoji", "管理表情包", "整理表情包顺序", "表情包管理需要联网读取账号数据，本客户端暂未接入。")
 	})
 
 	// 消息发送与互动行为。
@@ -204,7 +204,7 @@ func ChatGroupSection(c *ui.Context, p SettingGroupProps) {
 	settingsCard(c, func() {
 		chatInfoRow(c, "chat-detail-shortcuts", "键盘快捷键", "查看并重新录制快捷键", "›", func() { p.OpenSubPage(subChatShortcuts) })
 		settingsCardDivider(c, 142)
-		InfoEntry(c, "chat-archive", "归档设置", "管理已归档的对话", "›", "归档设置", "归档设置需要联网同步，本客户端暂未接入。")
+		settingsInfoRow(c, settingsNav(p), "chat-archive", "归档设置", "管理已归档的对话", "归档设置需要联网同步，本客户端暂未接入。")
 	})
 
 	// 二级内容：Support 模式专用设置（仅在 Support 模式下显示）。

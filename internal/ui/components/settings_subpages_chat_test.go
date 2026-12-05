@@ -82,18 +82,21 @@ func TestChatShortcutsSubPageReset(t *testing.T) {
 	}
 }
 
-// 点击条目进入录制弹层后，按键应写回新的组合键。
+// 点击某一行的组合键位置进入录制页后，按下 Ctrl+K 应写回新的组合键并返回。
 func TestChatShortcutsSubPageRerecord(t *testing.T) {
 	p, writes := newGroupPropsB(nil)
-	tester := newTester(func(c *ui.Context) { ChatShortcutsSubPage(c, p) }, 900, 2200)
-	tester.Frame()
-	if err := tester.Click("chat-shortcut-row-chat_shortcut_close"); err != nil {
-		t.Fatalf("点击快捷键条目失败: %v", err)
+	h := newNavHost(t, p, func(c *ui.Context, gp SettingGroupProps) { ChatShortcutsSubPage(c, gp) })
+	// 点击组合键按钮（而非整行），进入录制页。
+	if err := h.Click("chat-shortcut-combo-chat_shortcut_close"); err != nil {
+		t.Fatalf("点击组合键按钮失败: %v", err)
 	}
-	tester.Frame()
-	// 录制弹层出现后按下 Ctrl+K，应写回该条目的存储键。
-	tester.Key(ui.Ctrl, ui.KeyK)
-	tester.Frame()
+	h.Frame()
+	if h.nav.Depth != 1 {
+		t.Fatalf("点击组合键应进入录制页，实际深度 %d", h.nav.Depth)
+	}
+	// 按下 Ctrl+K，应写回该条目的存储键并返回分组主页。
+	h.Key(ui.Ctrl, ui.KeyK)
+	h.Frame()
 	if !hasWrite(*writes, "chat_shortcut_close", "Ctrl+K") {
 		t.Fatalf("重录后应写入 Ctrl+K，实际写入: %v", *writes)
 	}

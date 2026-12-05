@@ -15,6 +15,8 @@ import (
 func (a *App) onSettingsSectionSelect(item SettingsSection) {
 	logAction("settings_section", "section", item)
 	a.handler.OnSettingsSection(item)
+	// 切换分组时清空子页面导航栈，避免上一个分组残留的选择页影响新分组。
+	a.settingsNav = components.SettingsNavState{}
 	if a.d.mode == modeNarrow {
 		a.d.stackContent = true
 	}
@@ -58,12 +60,19 @@ func (a *App) settingsContent(c *ui.Context, stacked bool) {
 		SubPage:    a.state.SettingsSubPage,
 		CloseSubPage: func() {
 			logAction("settings_subpage_close")
+			a.settingsNav = components.SettingsNavState{}
 			a.handler.OnCloseSettingsSubPage()
 		},
 		OpenSubPage: func(id string) {
 			logAction("settings_subpage_open", "id", id)
+			// 进入新的叶子子页时从分组层开始，清空上次残留的选择页。
+			a.settingsNav = components.SettingsNavState{}
 			a.handler.OnOpenSettingsSubPage(id)
 		},
+		// 子页面内的导航栈（选择 / 输入 / 说明 / 录制页）。上层在渲染帧结束后
+		// 回写，返回叶子子页或切换分组时清空。
+		Nav:          a.settingsNav,
+		OnNavChanged: func(state components.SettingsNavState) { a.settingsNav = state },
 
 		Account: s.AccountSettings,
 		OnPrivacyLevel: func(key, level string) {
