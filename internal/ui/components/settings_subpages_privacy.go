@@ -83,10 +83,43 @@ type privacySecretState struct {
 	Value string
 }
 
+// privacyPageSelectItem 与 privacyPageEnumItem 相同，但强制用 Select。
+// 用于选项较多或标签较长、窄屏下 Segmented 会挤压右内边距的场景（审计报告问题 4）。
+func privacyPageSelectItem(c *ui.Context, p SettingGroupProps, key, name, title, subtitle, def string, opts []privacyOption) {
+	if len(opts) == 0 {
+		return
+	}
+	cur := 0
+	actual := p.Get(key, def)
+	labels := privacyLabels(opts)
+	for i, o := range opts {
+		if o.value == actual {
+			cur = i
+			break
+		}
+	}
+	selected := labels[clampIndex(cur, len(labels))]
+	SettingItem(c, SettingItemProps{
+		Title: title, Subtitle: subtitle, Label: "privacy-" + name,
+		Control: func(c *ui.Context) {
+			if ui.Select(c, &selected, labels).Label("privacy-choice-" + name).Changed() {
+				for i, l := range labels {
+					if l == selected {
+						p.Set(key, opts[i].value)
+						break
+					}
+				}
+			}
+		},
+	})
+}
+
 // privacySecretInput 渲染一行敏感文本输入：值只存在 ui.Local 中，不调用 p.Set。
 // 用 Password 隐藏密码类输入；邮箱/提示语等明文字段传 password=false。
 func privacySecretInput(c *ui.Context, name, title, subtitle, placeholder string, password bool) {
-	row := ui.Box(c).Fill().MinHeight(56).Padding(10, 16).Cursor(ui.CursorPointer).
+	// 用 Row 而非 Box：Box 是纵向布局且 cross-axis 居中，会把标签列水平推到中间、
+	// 输入框掉到标签下方，行高翻倍（审计报告问题 1）。Row 保证标签与控件左右并排。
+	row := ui.Row(c).Fill().MinHeight(56).Padding(10, 16).Cursor(ui.CursorPointer).
 		AlignItems(ui.Center).Label("privacy-" + name)
 	st := ui.Local(row, "privacy-secret-"+name, func() privacySecretState {
 		return privacySecretState{}
@@ -263,7 +296,7 @@ func privacyLocalPasscodePage(c *ui.Context, p SettingGroupProps) {
 			"管理本地密码", "修改或关闭本地密码锁", "管理")
 	})
 	settingsCard(c, func() {
-		privacyPageEnumItem(c, p, keyPrivacyLockTime, "local-lock-time",
+		privacyPageSelectItem(c, p, keyPrivacyLockTime, "local-lock-time",
 			"锁定超时", "离开应用后多久自动锁定", "5m", []privacyOption{
 				{value: "immediate", label: "立即"},
 				{value: "1m", label: "1 分钟"},
