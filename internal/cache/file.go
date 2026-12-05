@@ -19,8 +19,11 @@ const (
 	evictTargetRatio = 0.9
 )
 
+// LoadFile 返回文件内容；未命中或内容损坏时返回 ok=false。
 func (s *sqliteStore) LoadFile(ctx context.Context, id string) ([]byte, bool, error) {
 	start := time.Now()
+	s.fileMu.Lock()
+	defer s.fileMu.Unlock()
 	var storage, path string
 	var payload []byte
 	err := s.db.QueryRowContext(ctx,
@@ -40,20 +43,21 @@ func (s *sqliteStore) LoadFile(ctx context.Context, id string) ([]byte, bool, er
 		if err != nil {
 			slog.Default().Warn("读取缓存文件失败，删除索引", "action", actionLoadFile,
 				"file_id", id, "path_len", len(path), "err", err)
-			if _, delErr := s.db.ExecContext(ctx, `DELETE FROM file WHERE id = ?`, id); delErr != nil {
-				slog.Default().Warn("删除失效文件索引失败", "action", actionLoadFile, "file_id", id, "err", delErr)
-			}
+			_, _ = s.db.ExecContext(ctx, `DELETE FROM file WHERE id = ?`, id)
 			return nil, false, nil
 		}
 	default:
 		slog.Default().Warn("未知文件存储类型，删除索引", "action", actionLoadFile,
 			"file_id", id, "storage", storage)
-		if _, delErr := s.db.ExecContext(ctx, `DELETE FROM file WHERE id = ?`, id); delErr != nil {
-			slog.Default().Warn("删除失效文件索引失败", "action", actionLoadFile, "file_id", id, "err", delErr)
-		}
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM file WHERE id = ?`, id)
 		return nil, false, nil
 	}
-	// 更新访问时间（失败不影响命中结果）。
+	if len(data) == 0 {
+		// 空文件没有缓存价值，视为未命中并删除索引，避免渲染层读到 0 字节图片。
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM file WHERE id = ?`, id)
+		return nil, false, nil
+	}
+	// 更新访问时间（失败不影响命中结果），淘汰按 last_access 排序（docs/026 §7.3）。
 	if _, err := s.db.ExecContext(ctx, `UPDATE file SET last_access = ? WHERE id = ?`,
 		time.Now().Unix(), id); err != nil {
 		slog.Default().Warn("更新文件访问时间失败", "action", actionLoadFile, "file_id", id, "err", err)
@@ -63,18 +67,31 @@ func (s *sqliteStore) LoadFile(ctx context.Context, id string) ([]byte, bool, er
 	return data, true, nil
 }
 
-// saveFile 按 entry.SizeBytes 决定存储位置；大小未知（0）按 fs 处理。
+// SaveFile 写入文件缓存。
+//
+// 分流规则（docs/026 §6.2）：按调用方声明的 SizeBytes 预判写库还是写盘，
+// 写入后再用实际数据长度复核一次，跨过阈值就改存另一种位置，避免元数据说谎。
+// 写盘走「临时文件 + 改名」的原子写，读到的一定是完整文件。
 func (s *sqliteStore) SaveFile(ctx context.Context, f FileEntry, data []byte) error {
 	start := time.Now()
-	storage := "db"
+	if f.ID == "" {
+		return logError(actionSaveFile, "文件 ID 不能为空", errors.New("empty file id"))
+	}
+	s.fileMu.Lock()
+	defer s.fileMu.Unlock()
+
+	actual := int64(len(data))
+	storage := storageFor(f.SizeBytes, actual)
 	path := ""
-	if f.SizeBytes == 0 || f.SizeBytes >= fileThresholdBytes {
-		storage = "fs"
-		dir := filepath.Join(s.dir, "files", sanitizeSource(f.Source))
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+	if storage == "fs" {
+		path = filepath.Join(s.dir, "files", sanitizeSource(f.Source),
+			fmt.Sprintf("%d-%s", f.TelegramID, sanitizeSource(f.SizeKind)))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return logError(actionSaveFile, "创建文件缓存目录失败", err, "file_id", f.ID)
 		}
-		path = filepath.Join(dir, fmt.Sprintf("%d-%s", f.TelegramID, sanitizeSource(f.SizeKind)))
+		if err := writeFileAtomic(path, data); err != nil {
+			return logError(actionSaveFile, "写入缓存文件失败", err, "file_id", f.ID, "size", actual)
+		}
 	}
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO file
 		(id, peer_id, source, telegram_id, size_kind, size_bytes, storage, path, payload, created_at, last_access)
@@ -91,17 +108,51 @@ func (s *sqliteStore) SaveFile(ctx context.Context, f FileEntry, data []byte) er
 			last_access = excluded.last_access`,
 		f.ID, f.PeerID, f.Source, f.TelegramID, f.SizeKind, f.SizeBytes, storage, path,
 		dbPayload(storage, data), time.Now().Unix(), time.Now().Unix()); err != nil {
-		return logError(actionSaveFile, "写入文件索引失败", err, "file_id", f.ID, "size", len(data))
-	}
-	if storage == "fs" {
-		if err := os.WriteFile(path, data, 0o644); err != nil {
-			// 文件写入失败时同步删除索引，避免留下指向不存在文件的记录。
-			_, _ = s.db.ExecContext(ctx, `DELETE FROM file WHERE id = ?`, f.ID)
-			return logError(actionSaveFile, "写入缓存文件失败", err, "file_id", f.ID, "size", len(data))
+		if path != "" {
+			// 索引写失败时删掉刚落盘的文件，避免留下无人引用的孤儿文件。
+			_ = os.Remove(path)
 		}
+		return logError(actionSaveFile, "写入文件索引失败", err, "file_id", f.ID, "size", actual)
 	}
 	slog.Default().Info("文件保存完成", "action", actionSaveFile, "file_id", f.ID,
-		"storage", storage, "size", len(data), "duration_ms", time.Since(start).Milliseconds())
+		"storage", storage, "size", actual, "duration_ms", time.Since(start).Milliseconds())
+	return nil
+}
+
+// storageFor 决定存储位置：声明大小与实际大小任一达到阈值就落盘（取更保守的），
+// 两者都为 0（未知）时也落盘，避免把可能很大的数据写进库。
+func storageFor(declared, actual int64) string {
+	if declared == 0 || declared >= fileThresholdBytes || actual >= fileThresholdBytes {
+		return "fs"
+	}
+	return "db"
+}
+
+// writeFileAtomic 先写同目录临时文件再改名，保证读者不会看到写了一半的内容。
+func writeFileAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".cache-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		os.Remove(name)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(name)
+		return err
+	}
+	if err := os.Chmod(name, 0o644); err != nil {
+		os.Remove(name)
+		return err
+	}
+	if err := os.Rename(name, path); err != nil {
+		os.Remove(name)
+		return err
+	}
 	return nil
 }
 
@@ -132,6 +183,11 @@ func sanitizeSource(s string) string {
 
 // Size 返回缓存库页大小与 files/ 目录文件体积之和。
 func (s *sqliteStore) Size(ctx context.Context) (int64, error) {
+	return s.size(ctx, false)
+}
+
+// size 统计缓存体积；verbose 为 false 时只记 Debug 日志（高频调用）。
+func (s *sqliteStore) size(ctx context.Context, verbose bool) (int64, error) {
 	start := time.Now()
 	var dbBytes int64
 	if err := s.db.QueryRowContext(ctx,
@@ -157,10 +213,53 @@ func (s *sqliteStore) Size(ctx context.Context) (int64, error) {
 		return 0, logError(actionSize, "统计缓存文件体积失败", err)
 	}
 	total := dbBytes + fsBytes
-	slog.Default().Debug("缓存体积统计完成", "action", actionSize,
+	level := slog.LevelDebug
+	if verbose {
+		level = slog.LevelInfo
+	}
+	slog.Default().Log(ctx, level, "缓存体积统计完成", "action", actionSize,
 		"db_bytes", dbBytes, "fs_bytes", fsBytes, "total", total,
 		"duration_ms", time.Since(start).Milliseconds())
 	return total, nil
+}
+
+// OverLimit 判断当前体积是否超过 limit；limit <= 0 视为不限制。
+func (s *sqliteStore) OverLimit(ctx context.Context, limit int64) (bool, error) {
+	if limit <= 0 {
+		return false, nil
+	}
+	total, err := s.size(ctx, false)
+	if err != nil {
+		return false, err
+	}
+	return total > limit, nil
+}
+
+// Clear 清空全部可丢弃内容：message / file / user / chat 与 files/ 下的缓存文件。
+// cache.db 本身保留（docs/026 §10「用户点清理缓存」）。
+func (s *sqliteStore) Clear(ctx context.Context) error {
+	start := time.Now()
+	s.fileMu.Lock()
+	defer s.fileMu.Unlock()
+	for _, table := range []string{"message", "file", "user", "chat"} {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM `+table); err != nil {
+			return logError(actionClear, "清空缓存表失败", err, "table", table)
+		}
+	}
+	if err := os.RemoveAll(filepath.Join(s.dir, "files")); err != nil {
+		return logError(actionClear, "删除缓存文件目录失败", err)
+	}
+	if err := os.MkdirAll(filepath.Join(s.dir, "files"), 0o755); err != nil {
+		return logError(actionClear, "重建缓存文件目录失败", err)
+	}
+	// 回收页空间，让 Size 反映真实占用。
+	if _, err := s.db.ExecContext(ctx, `VACUUM`); err != nil {
+		slog.Default().Warn("清理后收缩数据库失败", "action", actionClear, "err", err)
+	}
+	_ = s.setMeta("total_bytes", 0)
+	slog.Default().Info("缓存已清空", "action", actionClear,
+		"duration_ms", time.Since(start).Milliseconds())
+	return nil
 }
 
 // Evict 按 last_access 升序淘汰最久未访问的消息与文件，直到体积低于 limit*0.9。

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -37,11 +38,16 @@ const (
 	actionSaveFile     = "cache.SaveFile"
 	actionSize         = "cache.Size"
 	actionEvict        = "cache.Evict"
+	actionClear        = "cache.Clear"
 )
 
 type sqliteStore struct {
 	db  *sql.DB
 	dir string
+	// fileMu 串行化 SaveFile / LoadFile 的落盘与索引更新：同一文件并发下载时
+	// 只有一个写者，读侧不会在改名过程中看到半截文件（docs/026 §6.2 一致性）。
+	// 并发下载去重由调用方（app 的下载调度）保证，这里只保护存储本身。
+	fileMu sync.Mutex
 }
 
 var _ Store = (*sqliteStore)(nil)

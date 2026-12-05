@@ -38,6 +38,11 @@ type Store interface {
 	// 容量
 	Size(ctx context.Context) (int64, error)
 	Evict(ctx context.Context, limit int64) (int64, error)
+	// OverLimit 判断当前体积是否超过 limit（docs/026 §7.1）。
+	OverLimit(ctx context.Context, limit int64) (bool, error)
+	// Clear 删除缓存库中的全部消息、文件与实体，并删除 files/ 下的缓存文件；
+	// 保留 cache.db 本身（设置页「清理缓存」，docs/026 §8.2、§10）。
+	Clear(ctx context.Context) error
 
 	Close() error
 }

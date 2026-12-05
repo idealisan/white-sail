@@ -345,3 +345,132 @@ func TestEntitiesRoundTrip(t *testing.T) {
 		t.Errorf("会话往返不一致: got=%T", gotChat)
 	}
 }
+
+// TestSaveFileRechecksActualSize 声明的大小与实际不符时，以实际大小复核分流：
+// 声明 8 KB、实际 17 KB 必须落盘而不是写进库（AC-C6 的「元数据说谎」防护）。
+func TestSaveFileRechecksActualSize(t *testing.T) {
+	s, dir := openTestStore(t)
+	ctx := context.Background()
+	data := bytes.Repeat([]byte{0x5A}, 17*1024)
+	entry := FileEntry{ID: "photo:200:m", Source: "photo", TelegramID: 200, SizeKind: "m", SizeBytes: 8 * 1024}
+	if err := s.SaveFile(ctx, entry, data); err != nil {
+		t.Fatalf("SaveFile 失败: %v", err)
+	}
+	var storage string
+	if err := s.(*sqliteStore).db.QueryRowContext(ctx,
+		`SELECT storage FROM file WHERE id = ?`, entry.ID).Scan(&storage); err != nil {
+		t.Fatal(err)
+	}
+	if storage != "fs" {
+		t.Errorf("实际 17 KB 应落盘，实际存储=%s", storage)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "files", "photo", "200-m")); err != nil {
+		t.Errorf("应落盘到 files/photo/200-m: %v", err)
+	}
+	// 声明 20 KB、实际 1 KB 时仍按声明落盘，避免下次读时被当成小文件。
+	small := bytes.Repeat([]byte{0x11}, 1024)
+	entry2 := FileEntry{ID: "photo:201:m", Source: "photo", TelegramID: 201, SizeKind: "m", SizeBytes: 20 * 1024}
+	if err := s.SaveFile(ctx, entry2, small); err != nil {
+		t.Fatalf("SaveFile 失败: %v", err)
+	}
+	if err := s.(*sqliteStore).db.QueryRowContext(ctx,
+		`SELECT storage FROM file WHERE id = ?`, entry2.ID).Scan(&storage); err != nil {
+		t.Fatal(err)
+	}
+	if storage != "fs" {
+		t.Errorf("声明 20 KB 应落盘，实际存储=%s", storage)
+	}
+}
+
+// TestFileAtomicWriteNoTempLeft 原子写后目标路径可用，且目录里不残留临时文件。
+func TestFileAtomicWriteNoTempLeft(t *testing.T) {
+	s, dir := openTestStore(t)
+	ctx := context.Background()
+	entry := FileEntry{ID: "photo:202:y", Source: "photo", TelegramID: 202, SizeKind: "y", SizeBytes: 20 * 1024}
+	if err := s.SaveFile(ctx, entry, bytes.Repeat([]byte{1}, 20*1024)); err != nil {
+		t.Fatalf("SaveFile 失败: %v", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(dir, "files", "photo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".cache-") {
+			t.Errorf("残留临时文件: %s", e.Name())
+		}
+	}
+}
+
+// TestLoadFileDropsMissing fs 文件被外部删除时，索引应一并清理并回退未命中。
+func TestLoadFileDropsMissing(t *testing.T) {
+	s, dir := openTestStore(t)
+	ctx := context.Background()
+	entry := FileEntry{ID: "photo:203:m", Source: "photo", TelegramID: 203, SizeKind: "m", SizeBytes: 20 * 1024}
+	if err := s.SaveFile(ctx, entry, bytes.Repeat([]byte{2}, 20*1024)); err != nil {
+		t.Fatalf("SaveFile 失败: %v", err)
+	}
+	if err := os.Remove(filepath.Join(dir, "files", "photo", "203-m")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.LoadFile(ctx, entry.ID); err != nil || ok {
+		t.Fatalf("文件缺失时应视为未命中: ok=%v err=%v", ok, err)
+	}
+	var count int
+	if err := s.(*sqliteStore).db.QueryRowContext(ctx,
+		`SELECT count(*) FROM file WHERE id = ?`, entry.ID).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Error("失效文件索引应被删除")
+	}
+}
+
+// TestOverLimitAndClear 验证超过上限判定与「清理缓存」（AC-C7 / §10）。
+func TestOverLimitAndClear(t *testing.T) {
+	s, dir := openTestStore(t)
+	ctx := context.Background()
+	for i := 0; i < 3; i++ {
+		entry := FileEntry{
+			ID: fmt.Sprintf("photo:%d:m", 3000+i), PeerID: 9001, Source: "photo",
+			TelegramID: int64(3000 + i), SizeKind: "m", SizeBytes: 20 * 1024,
+		}
+		if err := s.SaveFile(ctx, entry, bytes.Repeat([]byte{byte(i)}, 20*1024)); err != nil {
+			t.Fatalf("SaveFile 失败: %v", err)
+		}
+	}
+	if err := s.SaveMessages(ctx, syntheticText(9001, 1, 1700000000, "synthetic")); err != nil {
+		t.Fatalf("SaveMessages 失败: %v", err)
+	}
+	size, err := s.Size(ctx)
+	if err != nil {
+		t.Fatalf("Size 失败: %v", err)
+	}
+	over, err := s.OverLimit(ctx, size/2)
+	if err != nil || !over {
+		t.Fatalf("应判定超限: over=%v err=%v", over, err)
+	}
+	if over, _ := s.OverLimit(ctx, size*2); over {
+		t.Error("未超限时不应判定超限")
+	}
+	if err := s.Clear(ctx); err != nil {
+		t.Fatalf("Clear 失败: %v", err)
+	}
+	for _, id := range []string{"photo:3000:m", "photo:3001:m", "photo:3002:m"} {
+		if _, ok, _ := s.LoadFile(ctx, id); ok {
+			t.Errorf("Clear 后 %s 仍可读取", id)
+		}
+	}
+	if _, ok, _ := s.LoadMessage(ctx, 9001, 1); ok {
+		t.Error("Clear 后消息仍可读取")
+	}
+	if entries, err := os.ReadDir(filepath.Join(dir, "files")); err != nil || len(entries) != 0 {
+		t.Errorf("Clear 后 files/ 应为空: count=%d err=%v", len(entries), err)
+	}
+	after, err := s.Size(ctx)
+	if err != nil {
+		t.Fatalf("Clear 后 Size 失败: %v", err)
+	}
+	if after >= size {
+		t.Errorf("Clear 后体积应下降: before=%d after=%d", size, after)
+	}
+}
