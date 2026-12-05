@@ -119,7 +119,7 @@ func (s *sqliteStore) SaveFile(ctx context.Context, f FileEntry, data []byte) er
 	if err := s.updateTotalBytes(ctx); err != nil {
 		slog.Default().Warn("更新缓存总体积失败", "action", actionSaveFile, "err", err)
 	}
-	slog.Default().Info("文件保存完成", "action", actionSaveFile, "file_id", f.ID,
+	slog.Default().Debug("文件保存完成", "action", actionSaveFile, "file_id", f.ID,
 		"storage", storage, "size", actual, "duration_ms", time.Since(start).Milliseconds())
 	return nil
 }

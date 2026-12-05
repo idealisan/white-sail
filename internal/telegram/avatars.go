@@ -46,7 +46,7 @@ func (c *client) Avatar(ctx context.Context, peerID int64) ([]byte, error) {
 			"elapsed_ms", time.Since(started).Milliseconds())
 		return nil, fmt.Errorf("下载头像: %w", err)
 	}
-	slog.Info("telegram avatar downloaded", "peer_id", peerID, "bytes", buf.Len(),
+	slog.Debug("telegram avatar downloaded", "peer_id", peerID, "bytes", buf.Len(),
 		"elapsed_ms", time.Since(started).Milliseconds())
 	return buf.Bytes(), nil
 }

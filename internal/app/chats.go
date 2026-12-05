@@ -54,6 +54,14 @@ func (a *App) loadChats() {
 	a.allChats = chats
 	a.lastMessages = last
 	a.mu.Unlock()
+	// 先把缓存里的头像接上，再渲染首个快照（含联系人、会话列表）。
+	a.loadAvatarPaths(chats)
+	contacts = contacts[:0]
+	for _, chat := range chats {
+		if chat.Type == "private" {
+			contacts = append(contacts, a.contactRowFrom(chat))
+		}
+	}
 	a.setState(func(snapshot *view.State) { snapshot.Contacts = contacts })
 	a.applyChatFilter()
 	a.syncAvatars(chats)
@@ -204,6 +212,45 @@ func (a *App) loadSelfProfile() {
 }
 
 // avatarPathFor 返回已缓存的会话头像文件路径；没有时返回空串。
+// loadAvatarPaths 在启动时把缓存库里的头像写进渲染目录并记下路径，让首屏
+// 直接用缓存里的头像（不再等 syncAvatars 逐个走网络）。
+// 之前启动时 avatars 映射是空的，contactRowFrom / messageRows 都拿不到路径，
+// 界面先画首字占位，直到 syncAvatars 重新下载才补上——看起来像「缓存没生效」。
+func (a *App) loadAvatarPaths(chats []store.ChatRecord) {
+	if a.cache == nil || len(chats) == 0 {
+		return
+	}
+	loaded := 0
+	for _, chat := range chats {
+		id := avatarCacheID(chat.ID)
+		data, ok, err := a.cache.LoadFile(a.ctx, id)
+		if err != nil || !ok || len(data) == 0 {
+			continue
+		}
+		path := a.avatarTempPath(id)
+		// 渲染文件已存在且大小一致时直接复用，避免每次启动重写全部头像。
+		if info, statErr := os.Stat(path); statErr == nil && info.Size() == int64(len(data)) {
+			a.mu.Lock()
+			a.avatars[chat.ID] = path
+			a.mu.Unlock()
+			loaded++
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			continue
+		}
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			continue
+		}
+		a.mu.Lock()
+		a.avatars[chat.ID] = path
+		a.mu.Unlock()
+		loaded++
+	}
+	// 只记数量与耗时，不记录任何头像内容或 peer 资料。
+	slog.Info("头像缓存已载入", "action", "app.avatars", "count", loaded)
+}
+
 func (a *App) avatarPathFor(chatID int64) string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
@@ -337,14 +384,8 @@ func (a *App) syncAvatars(chats []store.ChatRecord) {
 					slog.Debug("chat avatar unavailable", "action", "app.avatars", "chat_id", id, "err", err)
 					return
 				}
-				a.refreshContacts()
-				a.applyChatFilter()
-				a.mu.RLock()
-				selected := a.state.SelectedChatID
-				a.mu.RUnlock()
-				if selected == id {
-					a.refreshMessages(id)
-				}
+				// 头像下载完立即推一次快照；两处都会整表重建，回调内刷新另一处没必要。
+				a.refreshAvatars()
 			}(chat.ID)
 		}
 		wg.Wait()
@@ -363,6 +404,19 @@ func (a *App) refreshContacts() {
 		}
 	}
 	a.setState(func(s *view.State) { s.Contacts = contacts })
+}
+
+// refreshAvatars 在头像下载完成后刷新与会话相关的两个列表（会话列表 + 联系人），
+// 并同步当前会话消息里的发送者头像。
+func (a *App) refreshAvatars() {
+	a.refreshContacts()
+	a.applyChatFilter()
+	a.mu.RLock()
+	selected := a.state.SelectedChatID
+	a.mu.RUnlock()
+	if selected != 0 {
+		a.refreshMessages(selected)
+	}
 }
 
 // applyChatFilter 在 state 的会话副本上做标题搜索与未读 / 群组过滤。

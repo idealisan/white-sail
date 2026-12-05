@@ -13,6 +13,7 @@ import (
 
 	"github.com/gotd/td/tg"
 
+	"github.com/idealisan/white-sail/internal/cache"
 	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/view"
@@ -233,4 +234,61 @@ func lastID(msgs []*tg.Message) int {
 		return 0
 	}
 	return msgs[len(msgs)-1].ID
+}
+
+// TestAvatarPathFromCacheOnFirstSnapshot 启动时首屏必须直接用缓存库里的头像：
+// loadChats 的第一个快照就要带 AvatarPath，且不再发起任何网络下载
+// （2026-12-05：此前启动时内存映射为空，界面先画首字占位，直到 syncAvatars
+// 逐个重新下载才补上，看起来像缓存完全没生效）。
+func TestAvatarPathFromCacheOnFirstSnapshot(t *testing.T) {
+	st := newFakeStore()
+	st.settings.APIID = 1
+	st.settings.APIHash = "0123456789abcdef"
+	st.chats = []store.ChatRecord{
+		{ID: 2001, Type: "private", Title: "合成用户丙", SortKey: 100},
+		{ID: 2002, Type: "private", Title: "合成用户丁", SortKey: 99},
+	}
+	pngBytes := syntheticPNG(t, 90, 160, 200)
+	fc := newFakeCache()
+	for _, id := range []int64{2001, 2002} {
+		if err := fc.SaveFile(context.Background(), cache.FileEntry{
+			ID: avatarCacheID(id), PeerID: id, Source: "photo", TelegramID: id, SizeKind: "a",
+		}, pngBytes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	downloads := 0
+	client := &fakeClient{avatar: func(int64) ([]byte, error) {
+		downloads++
+		return pngBytes, nil
+	}}
+	a := newTestAppWithCache(t, st, client, fc)
+	renderer := &fakeRenderer{}
+	a.BindRenderer(renderer)
+	a.setState(func(s *view.State) { s.Screen = view.ScreenMain })
+	a.loadChats()
+	// 取「会话列表里出现过全部会话」的第一个快照。
+	renderer.mu.Lock()
+	var firstWithAvatar int
+	found := false
+	for _, snap := range renderer.states {
+		if len(snap.Chats) < 2 {
+			continue
+		}
+		n := 0
+		for _, c := range snap.Chats {
+			if c.AvatarPath != "" {
+				n++
+			}
+		}
+		firstWithAvatar, found = n, true
+		break
+	}
+	renderer.mu.Unlock()
+	if !found || firstWithAvatar != 2 {
+		t.Fatalf("首屏快照应已带 2 个头像路径，实际 %d", firstWithAvatar)
+	}
+	if downloads != 0 {
+		t.Fatalf("命中缓存时不应再下载头像，实际 %d 次", downloads)
+	}
 }
