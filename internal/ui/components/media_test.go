@@ -550,3 +550,32 @@ func TestMediaCaptionInsideBubbleOrNotClipped(t *testing.T) {
 		}
 	}
 }
+
+// TestMediaGenericBubbleLayout 位置 / 投票 / 联系人等兜底媒体：固定宽 240 气泡内
+// 占位块必须落在气泡内容区（此前占位块写死 240，等于气泡宽再加 padding，
+// 左右各挤出气泡一截）；时间必须收进气泡内右下，不再外置悬在气泡下边缘之外
+// （2026-12-05 修复）。
+func TestMediaGenericBubbleLayout(t *testing.T) {
+	for _, kind := range []view.MessageKind{view.KindContact, view.KindLocation, view.KindPoll, view.KindOther} {
+		for _, outgoing := range []bool{false, true} {
+			msg := view.MessageRow{ID: 1, ChatID: 1, Kind: kind, Text: "说明文字",
+				TimeLabel: "12:30", Outgoing: outgoing, Status: view.MessageRead}
+			tester := renderMedia(t, msg, false)
+			bubble := findLabel(t, tester, "气泡")
+			card := findLabel(t, tester, "媒体卡片：其他")
+			time := findLabel(t, tester, "消息时间")
+			if card.X < bubble.X || card.X+card.W > bubble.X+bubble.W+0.5 {
+				t.Fatalf("kind=%v outgoing=%v 占位块越出气泡: bubble=%+v card=%+v", kind, outgoing, bubble, card)
+			}
+			if time.X < bubble.X || time.Y < bubble.Y || time.Y+time.H > bubble.Y+bubble.H+0.5 {
+				t.Fatalf("kind=%v outgoing=%v 时间应在气泡内: bubble=%+v time=%+v", kind, outgoing, bubble, time)
+			}
+			if _, ok := tester.Find("消息时间"); !ok {
+				t.Fatalf("kind=%v outgoing=%v 缺少气泡内时间", kind, outgoing)
+			}
+			if bubble.W < 239 || bubble.W > 241 {
+				t.Fatalf("kind=%v outgoing=%v 兜底气泡宽 = %.1f, want ≈240", kind, outgoing, bubble.W)
+			}
+		}
+	}
+}

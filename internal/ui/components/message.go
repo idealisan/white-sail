@@ -25,11 +25,15 @@ type MessageItemProps struct {
 }
 
 // usesMediaTime 判断媒体消息是否把时间画进媒体（胶囊 / 气泡内 Default 型），
-// 不再使用外置时间（docs/034 §5.3）。链接等未纳入 P1 改造的类型仍走旧外置时间。
+// 不再使用外置时间（docs/034 §5.3）。
+// 2026-12-05 修复：链接 / 位置 / 投票 / 联系人 / 其他也改为气泡内右下时间，
+// 此前外置时间落在固定宽 240 的气泡下边缘之外，会悬在气泡外（纯文本消息不受影响）。
 func usesMediaTime(k view.MessageKind) bool {
 	switch k {
 	case view.KindPhoto, view.KindGIF, view.KindVideo, view.KindVideoNote,
-		view.KindVoice, view.KindAudio, view.KindFile, view.KindSticker:
+		view.KindVoice, view.KindAudio, view.KindFile, view.KindSticker,
+		view.KindLink, view.KindLocation, view.KindContact, view.KindPoll,
+		view.KindDice, view.KindGame, view.KindStory, view.KindOther:
 		return true
 	}
 	return false
@@ -81,7 +85,7 @@ func messageTime(c *ui.Context, text string) {
 // messageMedia 按类型选择媒体容器（docs/034 §5.1）：
 // 封面类无 caption、圆形视频、贴纸 → 无气泡直接放消息区；
 // 封面类有 caption、条状类 → 圆角 16 的满宽贴边气泡；
-// 链接 / 其他 → 保持 018-B 的旧气泡（外置时间）。
+// 链接 / 位置 / 投票 / 联系人等 → 固定宽 240 的旧气泡，时间收进气泡内右下。
 func messageMedia(c *ui.Context, msg view.MessageRow) {
 	p := MediaProps{
 		Kind: msg.Kind, Media: msg.Media, Caption: msg.Text,
@@ -114,11 +118,13 @@ func messageMedia(c *ui.Context, msg view.MessageRow) {
 			Content:   func(c *ui.Context) { MediaBlock(c, p) },
 		})
 	default:
-		// 链接 / 位置 / 投票等未纳入 P1 的类型：保持旧气泡与外置时间。
+		// 链接 / 位置 / 投票 / 联系人等未纳入 P1 的类型：固定宽 240 气泡。
+		// 时间改到气泡内右下（此前外置时间落在气泡下边缘之外，2026-12-05 修复）。
 		p.CaptionColor = captionOnBubble(c, msg.Outgoing)
 		Bubble(c, BubbleProps{
 			Outgoing: msg.Outgoing, Status: msg.Status,
 			FixedWidth: mediaCardWidth,
+			TimeLabel:  msg.TimeLabel,
 			Content:    func(c *ui.Context) { MediaBlock(c, p) },
 		})
 	}

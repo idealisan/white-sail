@@ -151,9 +151,11 @@ func mediaKindLabel(k view.MessageKind) string {
 	}
 }
 
-// mediaGenericBlock 是其他媒体（位置/投票等）的通用占位块。
+// mediaGenericBlock 是其他媒体（位置/投票/联系人等）的通用占位块。
+// 宽度铺满气泡内容区、高度按固定宽高比推导：气泡已是固定宽度 mediaCardWidth，
+// 占位块不能再写死 240（那样会等于气泡宽再加 padding，挤出气泡左右各一截）。
 func mediaGenericBlock(c *ui.Context, label, hint string) {
-	ui.Box(c).Width(mediaCardWidth).Height(120).Radius(8).
+	ui.Box(c).Height(mediaCardWidth / 2).
 		Background(mediaPlaceholderBG(c)).AlignItems(ui.Center).Justify(ui.Center).
 		Label("媒体卡片：其他").Role(ui.RoleImage).
 		Children(func() {
