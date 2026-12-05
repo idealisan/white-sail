@@ -20,7 +20,8 @@ func privacyTestProps() (SettingGroupProps, map[string]string) {
 			values[key] = value
 			return nil
 		},
-		Values: values,
+		Values:      values,
+		OpenSubPage: func(string) {},
 	}, values
 }
 
@@ -29,6 +30,7 @@ func newPrivacyTester(p SettingGroupProps) *ui.Tester {
 }
 
 // 隐私与安全分组应渲染 docs/033 第②节的主要条目（带分组前缀 Label）。
+// 安全区的 7 个叶子已改为子页面入口，不再内联渲染子区块。
 func TestPrivacyGroupRendersItems(t *testing.T) {
 	p, _ := privacyTestProps()
 	tester := newPrivacyTester(p)
@@ -59,9 +61,6 @@ func TestPrivacyGroupRendersItems(t *testing.T) {
 		"privacy-input-file-extensions",
 		"privacy-switch-top-peers",
 		"privacy-choice-self-destruct",
-		"privacy-choice-ttl-value",
-		"privacy-input-ttl-custom",
-		"privacy-choice-auto-end",
 	}
 	for _, label := range labels {
 		if _, ok := tester.Find(label); !ok {
@@ -72,6 +71,10 @@ func TestPrivacyGroupRendersItems(t *testing.T) {
 		if !tester.HasText(text) {
 			t.Fatalf("隐私文案缺失 %q，实际文本: %v", text, tester.Texts())
 		}
+	}
+	// 子区块已迁出分组，分组内不应再出现内联的 TTL 选择项。
+	if _, ok := tester.Find("privacy-choice-ttl-value"); ok {
+		t.Fatal("分组内不应再内联渲染 TTL 子区块")
 	}
 }
 
@@ -114,16 +117,47 @@ func TestPrivacyGroupChoiceWritesSetting(t *testing.T) {
 	}
 }
 
-// 安全区入口点击应记录访问。
-func TestPrivacyGroupEntryWritesSetting(t *testing.T) {
+// 安全区叶子入口点击应触发 p.OpenSubPage 并传入正确的 id。
+func TestPrivacyGroupEntryOpensSubPage(t *testing.T) {
+	cases := []struct {
+		label, id string
+	}{
+		{"privacy-entry-2fa", subPrivacyCloudPass},
+		{"privacy-entry-ttl", subPrivacyTTL},
+		{"privacy-entry-local-passcode", subPrivacyLocalPass},
+		{"privacy-entry-passkeys", subPrivacyPasskeys},
+		{"privacy-entry-blocked", subPrivacyBlocked},
+		{"privacy-entry-websites", subPrivacyWebsites},
+		{"privacy-entry-sessions", subPrivacySessions},
+	}
+	for _, tc := range cases {
+		t.Run(tc.label, func(t *testing.T) {
+			p, _ := privacyTestProps()
+			var opened string
+			p.OpenSubPage = func(id string) { opened = id }
+			tester := newPrivacyTester(p)
+			tester.Frame()
+			if err := tester.Click(tc.label); err != nil {
+				t.Fatalf("点击 %s 失败: %v", tc.label, err)
+			}
+			if opened != tc.id {
+				t.Fatalf("OpenSubPage(%q)，期望 %q", opened, tc.id)
+			}
+		})
+	}
+}
+
+// 登录邮箱仍是分组内本地条目：点击应写设置值，而非打开子页面。
+func TestPrivacyLoginEmailEntryWritesSetting(t *testing.T) {
 	p, values := privacyTestProps()
+	p.OpenSubPage = func(id string) { t.Fatalf("登录邮箱不应打开子页面，却打开了 %q", id) }
 	tester := newPrivacyTester(p)
 	tester.Frame()
-	if err := tester.Click("privacy-entry-blocked"); err != nil {
-		t.Fatalf("点击屏蔽用户入口失败: %v", err)
+	if err := tester.Click("privacy-entry-login-email"); err != nil {
+		t.Fatalf("点击登录邮箱入口失败: %v", err)
 	}
 	tester.Frame()
-	if values[keyPrivacyBlocked] != "opened" {
-		t.Fatalf("入口点击后值 = %q，期望 opened", values[keyPrivacyBlocked])
+	if values[keyPrivacyLoginEmail] != "opened" {
+		t.Fatalf("入口点击后值 = %q，期望 opened", values[keyPrivacyLoginEmail])
 	}
 }

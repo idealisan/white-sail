@@ -118,7 +118,7 @@ func privacyInputItem(c *ui.Context, p SettingGroupProps, key, title, subtitle, 
 	})
 }
 
-// privacyEntry 渲染子页面入口行：右侧箭头，点击记录一次访问。
+// privacyEntry 渲染入口行：右侧箭头，点击记录一次访问（用于分组内本地条目）。
 func privacyEntry(c *ui.Context, p SettingGroupProps, key, name, title, subtitle, trailing string) {
 	SettingItem(c, SettingItemProps{
 		Title: title, Subtitle: subtitle, Label: "privacy-entry-" + name,
@@ -127,18 +127,23 @@ func privacyEntry(c *ui.Context, p SettingGroupProps, key, name, title, subtitle
 	})
 }
 
+// privacyOpenSubPageEntry 渲染子页面入口行：点击调用 p.OpenSubPage(id) 打开叶子子页面。
+func privacyOpenSubPageEntry(c *ui.Context, p SettingGroupProps, id, name, title, subtitle, trailing string) {
+	SettingItem(c, SettingItemProps{
+		Title: title, Subtitle: subtitle, Label: "privacy-entry-" + name,
+		Trailing: trailing + " ›",
+		OnClick:  func() { p.OpenSubPage(id) },
+	})
+}
+
 // PrivacyGroupSection 渲染「隐私与安全」分组（docs/033 第②节）。
+// 安全区的 7 个叶子（屏蔽用户/网站/会话/TTL/Passkeys/云密码/本地密码）
+// 改为子页面入口，不再在本分组内联渲染子区块。
 func PrivacyGroupSection(c *ui.Context, p SettingGroupProps) {
 	privacySecurityCard(c, p)
 	privacyVisibilityCard(c, p)
 	privacyOtherCard(c, p)
 	privacySelfDestructCard(c, p)
-	privacyCloudPasswordCard(c, p)
-	privacyLocalPasscodeCard(c, p)
-	privacyTTLSubCard(c, p)
-	privacyBlockedSubCard(c, p)
-	privacySessionsSubCard(c, p)
-	privacyWebsitesSubCard(c, p)
 }
 
 // privacyVisibilityOptions 是统一隐私规则：所有人 / 联系人 / 无人。
@@ -154,21 +159,21 @@ func privacyVisibilityOptions() []privacyOption {
 // 屏蔽用户、已登录网站、活跃会话。
 func privacySecurityCard(c *ui.Context, p SettingGroupProps) {
 	settingsCard(c, func() {
-		privacyEntry(c, p, keyPrivacy2FA, "2fa", "两步验证密码", "为账号增加一层云密码保护", "设置")
+		privacyOpenSubPageEntry(c, p, subPrivacyCloudPass, "2fa", "两步验证密码", "为账号增加一层云密码保护", "设置")
 		settingsCardDivider(c, 150)
-		privacyEntry(c, p, keyPrivacyTTL, "ttl", "自动删除消息", "设置默认的历史保留时间", "关闭")
+		privacyOpenSubPageEntry(c, p, subPrivacyTTL, "ttl", "自动删除消息", "设置默认的历史保留时间", "关闭")
 		settingsCardDivider(c, 150)
-		privacyEntry(c, p, keyPrivacyPasscode, "local-passcode", "本地密码锁", "锁定本机应用", "关闭")
+		privacyOpenSubPageEntry(c, p, subPrivacyLocalPass, "local-passcode", "本地密码锁", "锁定本机应用", "关闭")
 		settingsCardDivider(c, 150)
-		privacyEntry(c, p, keyPrivacyPasskeys, "passkeys", "通行密钥", "使用生物识别登录", "管理")
+		privacyOpenSubPageEntry(c, p, subPrivacyPasskeys, "passkeys", "通行密钥", "使用生物识别登录", "管理")
 		settingsCardDivider(c, 150)
 		privacyEntry(c, p, keyPrivacyLoginEmail, "login-email", "登录邮箱", "用于接收登录验证码", "未设置")
 		settingsCardDivider(c, 150)
-		privacyEntry(c, p, keyPrivacyBlocked, "blocked", "屏蔽的用户", "查看与管理屏蔽列表", "0")
+		privacyOpenSubPageEntry(c, p, subPrivacyBlocked, "blocked", "屏蔽的用户", "查看与管理屏蔽列表", "0")
 		settingsCardDivider(c, 150)
-		privacyEntry(c, p, keyPrivacyWebsites, "websites", "已登录的网站", "查看已授权机器人与网站", "0")
+		privacyOpenSubPageEntry(c, p, subPrivacyWebsites, "websites", "已登录的网站", "查看已授权机器人与网站", "0")
 		settingsCardDivider(c, 150)
-		privacyEntry(c, p, keyPrivacySessions, "sessions", "活跃会话", "查看已登录设备", "0")
+		privacyOpenSubPageEntry(c, p, subPrivacySessions, "sessions", "活跃会话", "查看已登录设备", "0")
 	})
 	HintSetting(c, "会话列表每 24 小时自动刷新。")
 }
@@ -229,86 +234,3 @@ func privacySelfDestructCard(c *ui.Context, p SettingGroupProps) {
 	})
 }
 
-// privacyCloudPasswordCard 云密码（2FA）子区块：入口、提示、登录邮箱。
-func privacyCloudPasswordCard(c *ui.Context, p SettingGroupProps) {
-	settingsCard(c, func() {
-		privacyEntry(c, p, keyPrivacy2FA, "cloud-password-manage", "管理云密码", "修改或关闭两步验证", "管理")
-		settingsCardDivider(c, 150)
-		privacyInputItem(c, p, keyPrivacyEmailHint, "密码提示",
-			"帮助回忆云密码的提示语", "password-hint", "", "输入提示语")
-		settingsCardDivider(c, 150)
-		privacyInputItem(c, p, keyPrivacyLoginEmail, "登录邮箱输入",
-			"用于接收验证码的邮箱", "login-email-input", "", "输入邮箱")
-	})
-}
-
-// privacyLocalPasscodeCard 本地密码子区块：创建/修改、锁定超时。
-func privacyLocalPasscodeCard(c *ui.Context, p SettingGroupProps) {
-	settingsCard(c, func() {
-		privacyEntry(c, p, keyPrivacyPasscode, "passcode-manage", "修改本地密码", "创建或关闭本地密码锁", "管理")
-		settingsCardDivider(c, 150)
-		privacyEnumItem(c, p, keyPrivacyLockTime, "锁定超时",
-			"离开应用后多久自动锁定", "lock-time", "5m", []privacyOption{
-				{value: "immediate", label: "立即"},
-				{value: "1m", label: "1 分钟"},
-				{value: "5m", label: "5 分钟"},
-				{value: "1h", label: "1 小时"},
-			})
-	})
-}
-
-// privacyTTLSubCard 全局 TTL 子区块：自动删除时间、自定义时间、应用到现有聊天。
-func privacyTTLSubCard(c *ui.Context, p SettingGroupProps) {
-	settingsCard(c, func() {
-		privacyEnumItem(c, p, keyPrivacyTTLValue, "消息自动删除时间",
-			"新消息的默认保留时长", "ttl-value", "off", []privacyOption{
-				{value: "off", label: "关闭"},
-				{value: "24h", label: "24 小时"},
-				{value: "7d", label: "7 天"},
-				{value: "1m", label: "1 个月"},
-				{value: "custom", label: "自定义"},
-			})
-		settingsCardDivider(c, 150)
-		privacyInputItem(c, p, keyPrivacyTTLCustom, "自定义时间",
-			"输入自定义保留时长", "ttl-custom", "", "例如 30 天")
-		settingsCardDivider(c, 150)
-		privacyEntry(c, p, keyPrivacyApplyTTL, "apply-ttl", "应用到现有聊天", "批量设置已有聊天的保留时间", "应用")
-	})
-}
-
-// privacyBlockedSubCard 屏蔽用户子区块：添加入口与说明（不展示真实用户数据）。
-func privacyBlockedSubCard(c *ui.Context, p SettingGroupProps) {
-	settingsCard(c, func() {
-		privacyEntry(c, p, keyPrivacyBlocked, "blocked-add", "添加屏蔽用户", "选择要屏蔽的用户", "添加")
-	})
-	HintSetting(c, "屏蔽列表支持搜索并逐个解除屏蔽。")
-}
-
-// privacySessionsSubCard 活跃会话子区块：当前会话、终止其他、未完成与其他会话。
-func privacySessionsSubCard(c *ui.Context, p SettingGroupProps) {
-	settingsCard(c, func() {
-		privacyEntry(c, p, keyPrivacyCurrent, "current-session", "当前会话", "本机设备信息", "本机")
-		settingsCardDivider(c, 150)
-		privacyEntry(c, p, keyPrivacyTerminate, "terminate-all", "终止其他所有会话", "退出其他已登录设备", "终止")
-		settingsCardDivider(c, 150)
-		privacyEntry(c, p, keyPrivacyIncomplete, "incomplete-sessions", "未完成的登录", "查看待确认的登录请求", "0")
-		settingsCardDivider(c, 150)
-		privacyEntry(c, p, keyPrivacyOther, "other-sessions", "其他会话", "查看或重命名已登录设备", "0")
-		settingsCardDivider(c, 150)
-		privacyEnumItem(c, p, keyPrivacyAutoEnd, "不活跃则自动终止",
-			"长期不使用的会话自动退出", "auto-end", "off", []privacyOption{
-				{value: "off", label: "关闭"},
-				{value: "1w", label: "1 周"},
-				{value: "1m", label: "1 个月"},
-				{value: "3m", label: "3 个月"},
-			})
-	})
-}
-
-// privacyWebsitesSubCard 已登录网站子区块：断开所有连接。
-func privacyWebsitesSubCard(c *ui.Context, p SettingGroupProps) {
-	settingsCard(c, func() {
-		privacyEntry(c, p, keyPrivacyWebsites, "websites-disconnect", "断开所有连接", "退出所有已授权网站与机器人", "断开")
-	})
-	HintSetting(c, "每个已登录条目可查看 IP、位置与登录时间并单独断开。")
-}
