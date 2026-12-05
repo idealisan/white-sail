@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -265,6 +266,12 @@ func (s *sqliteStore) Settings() (settings domain.Settings, err error) {
 				list = []domain.ProxyEntry{}
 			}
 			settings.ProxyList = list
+		default:
+			// 其它设置项（docs/033 各分组）按原始字符串收集到 Extras。
+			if settings.Extras == nil {
+				settings.Extras = map[string]string{}
+			}
+			settings.Extras[key] = value
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -305,6 +312,15 @@ func (s *sqliteStore) SaveSettings(settings domain.Settings) (err error) {
 		{keyAPIHash, settings.APIHash},
 		{keyProxyEnabled, strconv.FormatBool(settings.ProxyEnabled)},
 		{keyProxyList, string(proxyJSON)},
+	}
+	// 扩展设置项：排序保证写入顺序稳定（日志和测试可复现）。
+	extraKeys := make([]string, 0, len(settings.Extras))
+	for k := range settings.Extras {
+		extraKeys = append(extraKeys, k)
+	}
+	sort.Strings(extraKeys)
+	for _, k := range extraKeys {
+		entries = append(entries, [2]string{k, settings.Extras[k]})
 	}
 	for _, entry := range entries {
 		if _, err := stmt.Exec(entry[0], entry[1]); err != nil {

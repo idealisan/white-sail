@@ -53,7 +53,7 @@ func TestSettingsPanelRendersMenuAndSelects(t *testing.T) {
 func TestSettingsMenuItemSelectedUsesAccent(t *testing.T) {
 	tester, th := renderTheme(t, func(c *ui.Context) {
 		SettingsMenu(c, SettingsMenuProps{Section: view.SettingsProxy})
-	}, 340, 400)
+	}, 340, 900)
 	row, ok := tester.Find("网络代理")
 	if !ok {
 		t.Fatalf("找不到「网络代理」菜单项，实际文本: %v", tester.Texts())

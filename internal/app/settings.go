@@ -55,6 +55,41 @@ func (a *App) OnEditCredentials() {
 	})
 }
 
+// OnSettingChanged 通用设置回写：把扩展设置项的 key/value 写入本地 SQLite，
+// 并同步到 state.SettingValues 供 UI 立即刷新（docs/034）。
+// 只记录 key 与值长度，绝不记录值本身（值可能含隐私）。
+func (a *App) OnSettingChanged(key, value string) {
+	if key == "" {
+		return
+	}
+	a.mu.RLock()
+	settings := a.settings
+	a.mu.RUnlock()
+	if settings.Extras == nil {
+		settings.Extras = map[string]string{}
+	}
+	if settings.Extras[key] == value {
+		return
+	}
+	settings.Extras[key] = value
+	if err := a.st.SaveSettings(settings); err != nil {
+		a.fail("app.setting_changed", err, "保存设置失败")
+		return
+	}
+	a.mu.Lock()
+	a.settings = settings
+	a.mu.Unlock()
+	a.setState(func(s *view.State) {
+		if s.SettingValues == nil {
+			s.SettingValues = map[string]string{}
+		}
+		s.SettingValues[key] = value
+		s.Error = ""
+	})
+	slog.Info("app setting changed", "action", "app.setting_changed",
+		"key", key, "value_len", len(value))
+}
+
 // OnSaveCredential 就地保存设置页编辑弹层提交的单个凭据字段（docs/032）。
 // api_id 必须是正整数；api_hash 非空。凭据变更后关闭旧客户端，并更新 state 回显。
 func (a *App) OnSaveCredential(field, value string) {

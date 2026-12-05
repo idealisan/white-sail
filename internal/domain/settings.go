@@ -16,6 +16,22 @@ type Settings struct {
 	APIHash              string
 	ProxyEnabled         bool
 	ProxyList            []ProxyEntry
+
+	// Extras 存放后来新增的设置项的原始字符串值（docs/033 各分组）。
+	// 用统一的键值映射，避免每加一个设置项都要改本结构体和 store。
+	// key 命名规范见 docs/034；调用方负责把 bool/int 等解析为目标类型。
+	Extras map[string]string
+}
+
+// Extra 返回某个扩展设置项的值，不存在时返回 defaultValue。
+func (s Settings) Extra(key, defaultValue string) string {
+	if s.Extras == nil {
+		return defaultValue
+	}
+	if v, ok := s.Extras[key]; ok {
+		return v
+	}
+	return defaultValue
 }
 
 // ProxyEntry 是一个用户自备的代理条目。Pass 属于敏感信息，禁止写入日志与视图状态。

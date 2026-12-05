@@ -30,6 +30,16 @@ var SettingsMenuEntries = []SettingsMenuEntry{
 		Glyph: "日", GlyphColor: ui.RGB(245, 158, 11)},
 	{Label: "通知", Section: view.SettingsNotifications, Group: "通用",
 		Glyph: "铃", GlyphColor: ui.RGB(228, 75, 66)},
+	{Label: "隐私与安全", Section: view.SettingsPrivacy, Group: "通用",
+		Glyph: "锁", GlyphColor: ui.RGB(220, 38, 38)},
+	{Label: "聊天设置", Section: view.SettingsChat, Group: "通用",
+		Glyph: "聊", GlyphColor: ui.RGB(13, 148, 136)},
+	{Label: "文件夹", Section: view.SettingsFolders, Group: "通用",
+		Glyph: "夹", GlyphColor: ui.RGB(124, 58, 237)},
+	{Label: "高级", Section: view.SettingsAdvanced, Group: "高级",
+		Glyph: "高", GlyphColor: ui.RGB(120, 120, 128)},
+	{Label: "设备与通话", Section: view.SettingsDevices, Group: "高级",
+		Glyph: "设", GlyphColor: ui.RGB(10, 132, 255)},
 	{Label: "Telegram API 凭据", Section: view.SettingsCredentials, Group: "高级",
 		Glyph: "钥", GlyphColor: ui.RGB(120, 120, 128)},
 	{Label: "网络代理", Section: view.SettingsProxy, Group: "高级",
@@ -135,6 +145,18 @@ func SettingsTitle(section view.SettingsSection) string {
 		return "外观"
 	case view.SettingsNotifications:
 		return "通知"
+	case view.SettingsPrivacy:
+		return "隐私与安全"
+	case view.SettingsChat:
+		return "聊天设置"
+	case view.SettingsFolders:
+		return "文件夹"
+	case view.SettingsAdvanced:
+		return "高级"
+	case view.SettingsDevices:
+		return "设备与通话"
+	case view.SettingsPower:
+		return "省电模式"
 	case view.SettingsCredentials:
 		return "Telegram API 凭据"
 	case view.SettingsProxy:
@@ -152,6 +174,12 @@ type SettingsContentProps struct {
 	Section    view.SettingsSection
 	Stacked    bool                // 窄屏覆盖页：顶部显示返回箭头（AC-39）
 	BackButton func(c *ui.Context) // Stacked 时渲染返回按钮（栈式返回逻辑由上层注入）
+
+	// SettingValues / GetSetting / SetSetting 是 docs/033 新增分组的通用设置总线。
+	// 团队组件只需用 key 读写，不碰 store/state 细节（docs/034）。
+	SettingValues map[string]string
+	GetSetting    func(key, defaultValue string) string
+	SetSetting    func(key, value string)
 
 	// 账号分节
 	AccountPhone, AccountPhoneFull      string
@@ -210,6 +238,18 @@ func SettingsContent(c *ui.Context, p SettingsContentProps) {
 					})
 				case view.SettingsProxy:
 					SettingsProxySection(c, p.ProxySection)
+				case view.SettingsPrivacy:
+					PrivacyGroupSection(c, settingGroupProps(p))
+				case view.SettingsChat:
+					ChatGroupSection(c, settingGroupProps(p))
+				case view.SettingsFolders:
+					FoldersGroupSection(c, settingGroupProps(p))
+				case view.SettingsAdvanced:
+					AdvancedGroupSection(c, settingGroupProps(p))
+				case view.SettingsDevices:
+					DevicesGroupSection(c, settingGroupProps(p))
+				case view.SettingsPower:
+					PowerGroupSection(c, settingGroupProps(p))
 				case view.SettingsAbout:
 					AboutSection(c, AboutSectionProps{Version: p.Version})
 				default:

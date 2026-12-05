@@ -85,6 +85,13 @@ const (
 	SettingsCredentials   SettingsSection = "credentials"
 	SettingsProxy         SettingsSection = "proxy"
 	SettingsAbout         SettingsSection = "about"
+	// docs/033 新增分组。
+	SettingsPrivacy  SettingsSection = "privacy"
+	SettingsChat     SettingsSection = "chat"
+	SettingsFolders  SettingsSection = "folders"
+	SettingsAdvanced SettingsSection = "advanced"
+	SettingsDevices  SettingsSection = "devices"
+	SettingsPower    SettingsSection = "power"
 )
 
 // MessageStatus 是消息的发送状态，对应 ✓ / ✓✓。
@@ -286,6 +293,9 @@ type State struct {
 	SettingsSection      SettingsSection
 	NotificationsEnabled bool
 	Version              string
+	// SettingValues 是 docs/033 各设置扩展项的当前值（key → 原始字符串）。
+	// 由 app 从 store 投影而来；UI 通过 OnSettingChanged 回写。
+	SettingValues map[string]string
 
 	// 代理展示字段。密码绝不进入 State，只在视图本地草稿中存在（AC-22）。
 	ProxyEnabled bool
@@ -317,6 +327,8 @@ type EventHandler interface {
 	OnFilter(filter ChatFilter)
 	OnThemeChanged(theme ThemeMode)
 	OnNotificationsChanged(enabled bool)
+	// OnSettingChanged 通用设置回写：把 key/value 持久化到本地 SQLite（docs/034）。
+	OnSettingChanged(key, value string)
 	OnEditCredentials()
 	// OnSaveCredential 就地保存单个凭据字段（field 为 api_id / api_hash），
 	// 供设置页的编辑弹层使用（docs/032）。
@@ -359,6 +371,7 @@ type Callbacks struct {
 	OnFilterFn               func(filter ChatFilter)
 	OnThemeChangedFn         func(theme ThemeMode)
 	OnNotificationsChangedFn func(enabled bool)
+	OnSettingChangedFn       func(key, value string)
 	OnEditCredentialsFn      func()
 	OnSaveCredentialFn       func(field, value string)
 	OnLogoutFn               func()
@@ -474,6 +487,12 @@ func (c Callbacks) OnEditCredentials() {
 func (c Callbacks) OnSaveCredential(field, value string) {
 	if c.OnSaveCredentialFn != nil {
 		c.OnSaveCredentialFn(field, value)
+	}
+}
+
+func (c Callbacks) OnSettingChanged(key, value string) {
+	if c.OnSettingChangedFn != nil {
+		c.OnSettingChangedFn(key, value)
 	}
 }
 func (c Callbacks) OnLogout() {
