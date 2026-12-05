@@ -47,7 +47,7 @@
 <div class="note"><strong>v2 修订（2026-12-05 用户反馈）：</strong>现有媒体卡片与气泡的
   <strong>布局与尺寸规则（§5）与「媒体套用文本气泡规则」整体推翻，不以现状为基线</strong>。
   重新设计以 <strong>Telegram 官方客户端设计</strong>为基准（本机参考实现
-  <code>/Users/songcheng/Developer/tdesktop-personal</code>），方案以 <strong>SVG 线框图先行</strong>
+  <code>本地 Telegram Desktop 官方源码仓库（只读参考）</code>），方案以 <strong>SVG 线框图先行</strong>
   （按 docs/002 规范）呈现确认。§2 现状盘点仅作缺口分析保留；§5、§9、§10 待 v2 规则重写。</div>
 
 <h2>1. 范围与目标</h2>
@@ -68,19 +68,19 @@
     <tr><th style="width:14%">类型</th><th style="width:30%">现状</th><th>P1 缺口</th></tr>
   </thead>
   <tbody>
-    <tr><td>图片 photo</td><td><code>mediaPhotoPlaceholder</code>：灰底 📷 + 尺寸提示，高度按宽高比收敛 [120,320]</td>
+    <tr><td>图片 photo</td><td><code>mediaPhotoPlaceholder</code>：灰底相机占位图标 + 尺寸提示，高度按宽高比收敛 [120,320]</td>
         <td>组件未成独立叶子；需并入统一封面体系（供 P2 换真图）</td></tr>
     <tr><td>动画 GIF</td><td>落入 <code>mediaGenericBlock</code> 灰块，仅显示「动图」文字</td>
         <td><strong>缺专用封面组件</strong>；缺 GIF 角标</td></tr>
-    <tr><td>视频 video</td><td><code>mediaVideoPlaceholder</code>：封面 + ▶ + 右下时长角标</td>
+    <tr><td>视频 video</td><td><code>mediaVideoPlaceholder</code>：封面 + 播放图标 + 右下时长角标</td>
         <td>角标为独立贴片，需抽成可复用角标组件</td></tr>
     <tr><td>视频消息 video note</td><td><strong>与普通视频共用</strong>同一占位（方形封面）</td>
         <td><strong>缺圆形（round）专用组件</strong>，与 Telegram 行为不符</td></tr>
-    <tr><td>语音 voice</td><td><code>mediaAudioBar</code>：▶ 圆钮 + 文件名 + 时长·大小</td>
+    <tr><td>语音 voice</td><td><code>mediaAudioBar</code>：播放圆钮 + 文件名 + 时长·大小</td>
         <td><strong>缺波形占位</strong>；voice 与 music 共用一种条</td></tr>
     <tr><td>音频 audio（音乐）</td><td>同上共用 <code>mediaAudioBar</code></td>
         <td><strong>缺封面小图 + 标题（Title）</strong>的音乐条样式</td></tr>
-    <tr><td>文件 file</td><td><code>mediaFileRow</code>：📄 + 文件名 + 大小</td>
+    <tr><td>文件 file</td><td><code>mediaFileRow</code>：文件类型图标 + 文件名 + 大小</td>
         <td>图标不分类型；长文件名无截断策略</td></tr>
     <tr><td>贴纸 sticker</td><td>落入 <code>mediaGenericBlock</code> 灰块「贴纸」</td>
         <td><strong>缺专用组件</strong>；Telegram 贴纸消息无气泡，现被包在媒体气泡里</td></tr>
@@ -121,12 +121,12 @@
     <tr><td><code>MediaCoverBadge</code>（新，内部）</td>
         <td>角标组件：右下时长角标、左下 GIF 角标（黑底 55%、Radius 4、10 DIP 白字）</td></tr>
     <tr><td><code>MediaPhotoCard</code> / <code>MediaGIFCard</code> / <code>MediaVideoCard</code> / <code>MediaVideoNoteCard</code>（新）</td>
-        <td>四类封面薄封装：photo 无角标；GIF = 封面 + GIF 角标（+ 时长）；video = 封面 + ▶ + 时长角标；
-            video note = <strong>圆形封面</strong> + ▶ + 时长</td></tr>
+        <td>四类封面薄封装：photo 无角标；GIF = 封面 + GIF 角标（+ 时长）；video = 封面 + 播放图标 + 时长角标；
+            video note = <strong>圆形封面</strong> + 播放图标 + 时长</td></tr>
     <tr><td><code>MediaVoiceBar</code> / <code>MediaAudioBar</code>（新拆分）</td><td rowspan="2"><code>components/media_bars.go</code>（新增）</td>
-        <td>语音条：▶ 圆钮 + <strong>静态波形占位</strong>（固定 12 根竖条，合成且稳定）+ 时长·大小</td></tr>
+        <td>语音条：播放圆钮 + <strong>静态波形占位</strong>（固定 12 根竖条，合成且稳定）+ 时长·大小</td></tr>
     <tr><td><code>MediaFileRow</code></td>
-        <td>音乐条：▶ 圆钮 + 40×40 封面占位方块 + 标题（Title 或 FileName）+ 时长·大小；
+        <td>音乐条：播放圆钮 + 40×40 封面占位方块 + 标题（Title 或 FileName）+ 时长·大小；
             文件行：类型图标 + 文件名（超长按 rune 截断）+ 大小</td></tr>
     <tr><td><code>MediaSticker</code>（新）</td><td><code>components/media_sticker.go</code>（新增）</td>
         <td>贴纸块：按 Width/Height 定尺寸的占位方块，<strong>渲染在气泡外</strong>（见 §5.3）</td></tr>
@@ -169,7 +169,7 @@
     <tr><td>封面盒</td><td>宽 <code>mediaCardWidth=240</code>；高 = 240 × (H/W)，收敛到 [120,320]；宽高未知回退 4:3=180；Radius 8</td></tr>
     <tr><td>时长角标</td><td>右下内缩 6/6，黑底 55%、Radius 4、10 DIP 白字；<code>DurationSec≤0</code> 不渲染</td></tr>
     <tr><td>GIF 角标</td><td>左下内缩 6/6，同款样式，文案「GIF」；<code>KindGIF</code> 恒显示</td></tr>
-    <tr><td>▶ 播放标记</td><td>封面正中 30 DIP ▶（video/GIF/video note 有；photo 无）</td></tr>
+    <tr><td>播放图标 播放标记</td><td>封面正中 30 DIP 播放图标（video/GIF/video note 有；photo 无）</td></tr>
     <tr><td>caption</td><td>媒体块下方，Gap 6，13 DIP 可选中；incoming <code>Text</code> / outgoing <code>AccentText</code>（现状不变）</td></tr>
   </tbody>
 </table>
@@ -177,7 +177,7 @@
 <h3>5.2 视频消息（video note，圆形）</h3>
 <ul>
   <li>圆形封面：<strong>直径 160 DIP</strong>、水平居中于 240 内容区（上下留 0，靠 Column 居中），
-      占位底色沿用 <code>mediaPlaceholderBG</code>，中央 ▶。</li>
+      占位底色沿用 <code>mediaPlaceholderBG</code>，中央 播放图标。</li>
   <li>时长显示：圆形<strong>内底部居中</strong>（黑底 55% 小条、10 DIP 白字）；
       开发时若 mygo 的圆角 Box 不裁剪子元素导致溢出圆外，回退方案为「圆下方居中 11 DIP muted 文字」，
       以截图为证选择其一。</li>
@@ -204,10 +204,10 @@
   <thead><tr><th>元素</th><th>语音 <code>KindVoice</code></th><th>音乐 <code>KindAudio</code></th></tr></thead>
   <tbody>
     <tr><td>卡片</td><td colspan="2">宽 240、Radius 10、<code>SurfaceHover</code> 底、Padding 8/10（沿用现 audio bar）</td></tr>
-    <tr><td>播放钮</td><td colspan="2">36×36 圆形 Accent 底 + ▶（现状）</td></tr>
+    <tr><td>播放钮</td><td colspan="2">36×36 圆形 Accent 底 + 播放图标（现状）</td></tr>
     <tr><td>主体</td>
         <td>静态波形占位：12 根竖条（固定高度序列，合成、截图稳定），muted 色，高约 24</td>
-        <td>40×40 封面占位方块（Radius 6 灰底 + 🎵）+ 右侧标题行</td></tr>
+        <td>40×40 封面占位方块（Radius 6 灰底 + 音符占位图标）+ 右侧标题行</td></tr>
     <tr><td>标题</td><td>（无）</td><td><code>Title</code>，空则回退 <code>FileName</code>，再回退「音频」；按 rune 截断</td></tr>
     <tr><td>副行</td><td colspan="2">「时长 · 大小」，缺哪项省哪项（<code>mediaSubline</code> 现状）</td></tr>
   </tbody>
@@ -215,8 +215,9 @@
 
 <h3>5.5 文件行</h3>
 <ul>
-  <li>图标按扩展名分类：<code>mediaFileIcon(name)</code> —— pdf→📕、表格→📗、代码/文本→📘、
-      图片→🖼、音频→🎵、视频→🎬、压缩→📦，未知→📄（emoji 实现，无字体资源依赖）。</li>
+  <li>图标按扩展名分类：<code>mediaFileIcon(name)</code> —— PDF 红色文档、表格绿色文档、代码/文本蓝色文档、
+      图片、音频、视频、压缩包各自异色，未知用通用文档图标；图形实现用主题色绘制或沿用现有占位图标风格，
+      不引入 emoji 字体依赖（开发时定，避免跨平台字形差异）。</li>
   <li>文件名超长：单行按 rune 截断（复用 <code>truncateRunes</code>，60 字），大小行照旧。</li>
 </ul>
 
@@ -282,8 +283,8 @@
 <h2>9. 风险</h2>
 <ul>
   <li>mygo 圆角 Box 对子元素的裁剪行为未验证 —— video note 时长角标位置可能要按截图微调（已备回退方案 §5.2）。</li>
-  <li>emoji 字体渲染在三平台（darwin/linux/windows）可能不一致 —— 文件类型图标依赖 emoji，
-      若某平台缺字形则回退 📄；截屏在本机（darwin）产出。</li>
+  <li>文件类型图标若依赖系统图标字体，三平台（darwin/linux/windows）字形可能不一致 ——
+      方案改为不引入 emoji 字体依赖（§5.5）；截屏在本机产出。</li>
   <li>贴纸去气泡属于视觉行为变化，需用户在截屏确认时重点看（§11-Q1/Q2）；
       StatusTicks 内联模式是新增代码路径，贴纸尾行需独立像素用例覆盖。</li>
 </ul>
