@@ -99,6 +99,10 @@
   <li>props 不可变，回调命名 <code>OnXxx</code>；渲染层不复制 view 数据结构。</li>
   <li>数据单向：<code>view.State → App.view → MessageList → MessageItem → Bubble/MediaBlock</code>。</li>
   <li>所有尺寸/颜色/文案可被合成数据驱动，截图像素级可回归。</li>
+  <li><strong>无障碍 Label 强制</strong>：P1 新增或改动的每个控件都必须设置
+      <code>Label(...)</code>（mygo 无障碍体系，Role 按控件语义选配）。Label 一物三用：
+      屏幕阅读器可读的无障碍名称、测试中按名抓取几何的锚点、运行时调试抓布局的查询键
+      （见 §4.4）。</li>
 </ul>
 
 <h2>4. 组件设计</h2>
@@ -161,7 +165,38 @@
       GIF/video note 用既有 <code>Kind</code> 区分 —— 现有字段全部够用。</li>
 </ul>
 
-<h2>5. 布局规则（P1 的「布局正确处理」核心）</h2>
+<h3>4.4 无障碍 Label 与布局抓取</h3>
+<ul>
+  <li><strong>机制（已验证 mygo v0.9.0 支持）</strong>：<code>Element.Label(s)</code> 设置无障碍名称；
+      测试与运行时可用 <code>Tester.Find(label) (Rect, bool)</code> 按 label 抓取控件几何、
+      <code>Tester.Access(name) (AccessInfo, bool)</code> 查单个节点（含 Role 与 Bounds）、
+      <code>Tester.AccessAll()</code> dump 整棵无障碍树 —— 布局错位时先抓 label 几何定位层级，
+      再看对应层截图，无需逐像素肉眼排查。</li>
+  <li><strong>Label 命名规范</strong>（中文描述性，与现有「头像：我」风格一致，组内唯一）：</li>
+</ul>
+<table>
+  <thead><tr><th style="width:30%">层级</th><th>Label 清单</th></tr></thead>
+  <tbody>
+    <tr><td>媒体卡片（八个组件各一）</td>
+        <td><code>媒体卡片：图片</code> / <code>媒体卡片：GIF</code> / <code>媒体卡片：视频</code> /
+            <code>媒体卡片：视频消息</code> / <code>媒体卡片：语音</code> / <code>媒体卡片：音乐</code> /
+            <code>媒体卡片：文件</code> / <code>媒体卡片：贴纸</code></td></tr>
+    <tr><td>卡片内部元素</td>
+        <td><code>媒体封面</code>、<code>播放图标</code>、<code>角标：时长</code>、<code>角标：GIF</code>、
+            <code>媒体波形</code>、<code>音乐封面</code>、<code>文件图标</code>、<code>媒体说明文字</code></td></tr>
+    <tr><td>气泡级</td><td><code>气泡</code>、<code>状态勾</code></td></tr>
+    <tr><td>消息条目级</td>
+        <td><code>消息时间</code>、<code>消息头像</code>、
+            <code>消息条目：#&lt;message id&gt;</code>（用 <code>MessageRow.ID</code> 唯一化）</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li>组件级几何断言优先用 label 定位（<code>Find</code> 取 Rect 断言位置/尺寸），
+      像素扫描（<code>scanPixels</code>）作为颜色类断言的兜底；每个 label 至少被一个测试用例引用，
+      防止 label 改名后失效。</li>
+</ul>
+
+<h2>5. 布局规则（P1 的「布局正确处理」核心；v2 按 Telegram 官方设计重写中）</h2>
 <h3>5.1 封面类（图片 / GIF / 视频）</h3>
 <table>
   <thead><tr><th>元素</th><th>规则</th></tr></thead>
@@ -239,28 +274,74 @@
   <li>TUI 不做圆形/波形等图形化表达（终端无此需求），P1 范围以 GUI 组件为准。</li>
 </ul>
 
-<h2>7. 测试与截屏计划</h2>
+<h2>7. 测试与截屏计划（v2：四级分层截图 + label 布局抓取）</h2>
+<h3>7.1 四级分层虚拟渲染截图</h3>
+<p>每一级都用 headless <code>ui.Tester</code> 虚拟渲染生成 PNG（不启动真实窗口），任何一级布局出问题时
+先看该级截图即可定位层级，再向下钻取；虽然 P1 改动理论上不影响 message block 以上级别，仍全部出图保险。</p>
+<table>
+  <thead>
+    <tr><th style="width:7%">级别</th><th style="width:16%">名称</th><th style="width:30%">渲染对象</th>
+        <th style="width:24%">产出目录（TMP/ 下）</th><th>定位价值</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>L1</td><td>卡片级</td>
+        <td>单个媒体组件本体：八类（图片/GIF/视频/视频消息/语音/音乐/文件/贴纸）逐个单独渲染，
+            深浅色各一张</td>
+        <td><code>TMP/uigen/p1/l1-card/</code></td>
+        <td>组件自身几何、角标、内部排布问题一眼可见</td></tr>
+    <tr><td>L2</td><td>气泡级</td>
+        <td><code>Bubble</code> 嵌入媒体：incoming/outgoing × 有/无 caption 组合，含状态勾与尖角</td>
+        <td><code>TMP/uigen/p1/l2-bubble/</code></td>
+        <td>媒体与气泡 padding、宽度、状态勾留位的组合问题</td></tr>
+    <tr><td>L3</td><td>message block 级</td>
+        <td><code>MessageItem</code> 整条：头像 + 时间 + 气泡/贴纸（贴纸含尾行），incoming/outgoing</td>
+        <td><code>TMP/uigen/p1/l3-item/</code></td>
+        <td>条目内头像/时间/气泡相对位置问题</td></tr>
+    <tr><td>L4</td><td>整窗级</td>
+        <td>完整 App 窗口（现有 <code>gui_shot_test.go</code> 机制，扩展八类媒体 case）</td>
+        <td><code>TMP/uigen/p1/l4-window/</code></td>
+        <td>保险：确认未影响 message block 以上的列表/会话栏/导航等</td></tr>
+  </tbody>
+</table>
+<ul>
+  <li><strong>文件命名</strong>：<code>&lt;级别&gt;-&lt;组件&gt;-&lt;incoming|outgoing&gt;-&lt;light|dark&gt;.png</code>，
+      如 <code>l1-card-photo-incoming-light.png</code>、<code>l3-item-sticker-outgoing-dark.png</code>；
+      L2 有 caption 的加 <code>-caption</code> 后缀。</li>
+  <li><strong>实现载体</strong>：L1–L3 新增 <code>components/media_shot_test.go</code>
+      （照 <code>renderComponent</code> / <code>media_shot_test.go</code> 既有模式，环境变量
+      <code>WS_SHOT_OUT</code> 未设置则 skip，与 <code>gui_shot_test.go</code> 约定一致）；
+      L4 扩展 <code>gui_shot_test.go</code> case 表。</li>
+  <li><strong>审查方式</strong>：截图只进 <code>TMP/</code>（docs/023 规则），提交的是生成截图的代码；
+      给用户审查时按级别分组呈现，布局问题按 L1→L2→L3→L4 顺序排查。</li>
+</ul>
+<h3>7.2 测试矩阵</h3>
 <table>
   <thead><tr><th style="width:22%">层级</th><th style="width:38%">内容</th><th>产出</th></tr></thead>
   <tbody>
     <tr><td>组件级测试<br><code>components/media_test.go</code> 扩展</td>
-        <td>八类组件各至少 1 个几何/像素用例：封面高度比例与收敛、时长角标 bbox、GIF 角标左下、
-            video note 圆形 bbox（直径 160、居中）、贴纸无气泡（气泡填充色 0 命中）+ 尾行时间/状态勾、
-            波形竖条数、音乐条标题回退链、文件图标映射、caption 位置；深浅色各跑。</td>
+        <td>八类组件各至少 1 个几何用例，<strong>优先用 label 定位</strong>（<code>Find("角标：时长")</code>
+            取 Rect 断言右下位置、<code>Find("媒体卡片：视频消息")</code> 断言圆形直径与居中），
+            颜色类断言用 <code>scanPixels</code> 兜底：封面高度比例与收敛、GIF 角标左下、
+            贴纸无气泡（气泡填充色 0 命中）+ 尾行时间/状态勾、波形竖条数、音乐条标题回退链、
+            文件图标映射、caption 位置；深浅色各跑。</td>
         <td><code>go test ./internal/ui/components</code> 全绿</td></tr>
+    <tr><td>无障碍与布局抓取测试<br><code>components</code> 新增</td>
+        <td><code>AccessAll()</code> 断言每个媒体控件都有非空名称（防 label 漏配）；
+            关键控件用 <code>Access(name)</code> 断言 Role 与 Bounds；
+            每个 label 至少被一个用例引用（防改名失效）。</td>
+        <td>全绿</td></tr>
     <tr><td>消息级测试<br><code>components/message_test.go</code></td>
-        <td>贴纸分支不渲染 Bubble、外置时间仍在；八类 <code>MessageItem</code> 渲染不 panic；
+        <td>贴纸分支不渲染 Bubble、尾行时间/状态勾在位；八类 <code>MessageItem</code> 渲染不 panic；
             文本气泡像素回归（改动前后 bbox 一致）。</td>
         <td>全绿</td></tr>
     <tr><td>mock 端到端<br><code>internal/ui/mock_flow_test.go</code></td>
         <td>用 <code>testutil</code> 合成八类消息（补 sticker/GIF/video note/voice/audio 构造器），
             断言 <code>view.State</code> 投影后 GUI 正确分发到各组件（HasText/Find 断言）。</td>
         <td>全绿</td></tr>
-    <tr><td>渲染截屏<br><code>gui_shot_test.go</code></td>
-        <td>扩展 case：八类媒体 × 浅色/深色（现有 gui-23/24 拆分细化为 gui-23…gui-30 或分组覆盖），
-            含 outgoing/incoming、有/无 caption、窄窗口 800×600；文本消息旧截图<strong>像素级不变</strong>。</td>
-        <td><code>WS_SHOT_OUT=TMP/uigen/gui go test ./internal/ui -run TestRenderScreens</code>，
-            PNG 只进 <code>TMP/</code>（docs/023 规则）</td></tr>
+    <tr><td>四级截图<br>§7.1</td>
+        <td>L1–L4 全量出图；L4 覆盖八类 × 深浅色 + outgoing/incoming + 有/无 caption + 窄窗口 800×600；
+            文本消息旧截图<strong>像素级不变</strong>。</td>
+        <td><code>TMP/uigen/p1/</code> 分级目录全套 PNG</td></tr>
     <tr><td>全量回归</td><td><code>gofmt</code>、<code>go build ./...</code>、<code>go test -count=1 ./...</code></td><td>全绿</td></tr>
   </tbody>
 </table>
@@ -271,13 +352,15 @@
 <ol>
   <li>拆分文件与组件：<code>media_cover.go</code> / <code>media_bars.go</code> / <code>media_sticker.go</code>，
       <code>MediaBlock</code> 分发表改造（行为对现有 photo/video/audio/file 保持兼容）。</li>
+  <li>为全部新增/改动控件补 <code>Label</code>（§4.4 清单）与语义 Role。</li>
   <li><code>MessageItem</code> 新增贴纸无气泡分支 + 尾行「时间 + 状态勾」（唯一触碰 message.go 的改动，
       StatusTicks 增加内联模式）。</li>
   <li>TUI Kind 标签同步修正。</li>
-  <li>组件级 + 消息级 + mock 端到端测试补齐，全量 <code>go test</code> 绿。</li>
-  <li>gui_shot case 扩展，生成八类深浅色截屏到 <code>TMP/uigen/gui</code>。</li>
+  <li>组件级 + 无障碍 label + 消息级 + mock 端到端测试补齐，全量 <code>go test</code> 绿。</li>
+  <li>四级分层截图（§7.1）：<code>media_shot_test.go</code> 出 L1–L3，<code>gui_shot_test.go</code> 出 L4，
+      生成到 <code>TMP/uigen/p1/</code> 分级目录。</li>
   <li>小步 commit + push（每个步骤至少一个提交），提交信息标注 AC（本文档 §10）。</li>
-  <li>把测试结果与截屏交用户确认 → 用户真实数据实测 → 验收 → 发 PR（P1 独立 PR）。</li>
+  <li>把四级测试结果与截图交用户确认 → 用户真实数据实测 → 验收 → 发 PR（P1 独立 PR）。</li>
 </ol>
 
 <h2>9. 风险</h2>
@@ -298,8 +381,12 @@
       深浅主题、incoming/outgoing、窄窗口均不崩坏。</li>
   <li><strong>AC-P1-3</strong>：改动仅限 message item/气泡内部；view 契约零变更；
       文本消息截图像素级不变。</li>
-  <li><strong>AC-P1-4</strong>：全部测试基于合成/mock 数据通过，截屏产出到 <code>TMP/</code> 并经用户确认。</li>
+  <li><strong>AC-P1-4</strong>：全部测试基于合成/mock 数据通过；四级分层截图（L1 卡片 / L2 气泡 /
+      L3 message block / L4 整窗）产出到 <code>TMP/uigen/p1/</code> 分级目录并经用户确认。</li>
   <li><strong>AC-P1-5</strong>：<code>gofmt</code>、<code>go build ./...</code>、<code>go test -count=1 ./...</code> 全绿。</li>
+  <li><strong>AC-P1-6</strong>：P1 新增/改动的每个控件都有非空无障碍 Label（<code>AccessAll()</code>
+      断言通过），且借 label 可在测试与运行时抓取控件几何（<code>Find</code>/<code>Access</code>），
+      每个 label 至少被一个测试用例引用。</li>
 </ul>
 
 <h2>11. 已确认决策（2026-12-05 用户确认）</h2>

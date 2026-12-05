@@ -102,7 +102,9 @@
       未确认不得动手写实现代码。</li>
   <li><strong>开发</strong>：按确认后的方案实现，小步 commit 并 push，提交信息标注相关 AC 或需求编号。</li>
   <li><strong>mock 测试 + 渲染截屏</strong>：基于 telegram mock server 数据的自动化测试
-      （合成数据，不触碰真实会话），以及基于渲染的截屏（gui_shot 类测试），产出测试结果与截屏给用户。</li>
+      （合成数据，不触碰真实会话），以及基于渲染的截屏 —— UI 改动按<strong>四级分层截图</strong>
+      （卡片 / 气泡 / message block / 整窗，方案见各阶段方案文档，如 034 §7.1）逐级产出，
+      便于定位问题层级，产出测试结果与截屏给用户。</li>
   <li><strong>用户确认测试结果</strong>：截屏与测试通过用户确认后，才进入下一步。</li>
   <li><strong>真实数据测试</strong>：由<strong>用户亲自进行</strong>（涉及数据隐私，代理不做、不看、不截屏）。
       macOS 上提供 .app 包供用户双击启动实测。</li>
