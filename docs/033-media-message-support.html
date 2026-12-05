@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>033 - 媒体消息支持（分阶段需求与流程）</title>
+<style>
+  :root { --fg:#1f2328; --muted:#656d76; --border:#d0d7de; --bg:#fff; --code-bg:#f6f8fa; --warn:#9a6700; --warn-bg:#fff8c5; --done:#1a7f37; --doing:#0969da; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:0 1rem 4rem; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif; font-size:15px; line-height:1.7; color:var(--fg); background:var(--bg); }
+  .wrap { max-width:1040px; margin:0 auto; }
+  header.doc-head { border-bottom:2px solid var(--border); padding:2rem 0 1rem; margin-bottom:1.5rem; }
+  header.doc-head h1 { margin:0 0 .3rem; font-size:1.9rem; }
+  h2 { margin-top:2.4rem; padding-bottom:.35rem; border-bottom:1px solid var(--border); font-size:1.35rem; }
+  h3 { margin-top:1.6rem; font-size:1.1rem; }
+  p,ul,ol { margin:.7rem 0; } ul,ol { padding-left:1.6rem; } li { margin:.35rem 0; }
+  code,pre { font-family:Consolas,"Courier New",monospace; }
+  code { font-size:.88em; background:var(--code-bg); border:1px solid var(--border); border-radius:4px; padding:.1em .35em; }
+  pre { background:var(--code-bg); border:1px solid var(--border); border-radius:6px; padding:.8rem 1rem; overflow:auto; font-size:.86rem; }
+  table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.92rem; }
+  th,td { border:1px solid var(--border); padding:.5rem .7rem; text-align:left; vertical-align:top; }
+  th { background:var(--code-bg); font-weight:600; }
+  .note { border-left:4px solid var(--warn); background:var(--warn-bg); padding:.7rem 1rem; margin:1rem 0; border-radius:0 6px 6px 0; }
+  .note strong { color:var(--warn); }
+  .todo { color:var(--warn); font-weight:600; }
+  .doing { color:var(--doing); font-weight:600; }
+  .done { color:var(--done); font-weight:600; }
+  footer { margin-top:3rem; border-top:1px solid var(--border); padding-top:1rem; color:var(--muted); font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="doc-head">
+  <h1>033 — 媒体消息支持（分阶段需求与流程）</h1>
+  <div class="sub">支持各种媒体类型的消息：UI → 非视频内容 → 视频串流播放 → 下载与边缘 case</div>
+</header>
+
+<table>
+  <tr><th>文档编号</th><td>033</td></tr>
+  <tr><th>状态</th><td class="doing">进行中（阶段一：方案设计）</td></tr>
+  <tr><th>日期</th><td>2026-12-05</td></tr>
+  <tr><th>分支</th><td><code>media-message-support</code>（基于最新 main 创建）</td></tr>
+  <tr><th>相关</th><td>001 产品设计、018/019/024 组件化与媒体消息、023 渲染截图测试、025 富化需求</td></tr>
+</table>
+
+<div class="note">
+  <strong>基线与作废说明：</strong>本分支基于最新 main（<code>7cb7b58</code>，含 telegram mock 测试基础设施）创建。
+  旧 <code>media-support</code> 分支（含 media-ui / media-engine / media-loader / media-play / media-download
+  子项目合并与后续布局修复，以及 docs/028–030）经确认<strong>整体作废、质量不合格，不合入本分支</strong>，
+  旧分支与其 worktree 原样保留仅作留档。本分支文档编号从 main 已有的 <code>027</code> 之后重新编排，
+  避开已作废的 <code>028–030</code> 与并行分支 settings-layout 的 <code>031/032</code>，本页为 <code>033</code>。
+</div>
+
+<h2>1. 总体目标</h2>
+<p>让 White Sail 的消息界面完整支持各种媒体类型的消息：图片、动画（GIF）、语音与音频、视频（含视频消息）、
+文件与贴纸等。从 UI 入手分四个阶段推进，每个阶段独立设计、独立验证、独立验收，全部完成后合并发 PR。</p>
+
+<h2>2. 阶段划分</h2>
+<table>
+  <thead>
+    <tr><th style="width:8%">阶段</th><th style="width:26%">名称</th><th>范围</th><th style="width:14%">状态</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>P1</td>
+      <td>UI 组件创建与适配</td>
+      <td>各类媒体消息的 UI 组件创建与适配；消息气泡内媒体区域的布局正确处理
+          （尺寸、宽高比、角标、时间、caption 等元素的排布，不同媒体类型与窄窗口下不崩坏）。
+          <strong>范围严格限定：改动仅限 message item 区域内部，最好仅限消息气泡内部</strong>；
+          组件化设计下不触碰消息列表滚动、会话栏、导航栏等气泡之外的结构。</td>
+      <td class="doing">进行中（方案设计）</td>
+    </tr>
+    <tr>
+      <td>P2</td>
+      <td>非视频内容全面支持</td>
+      <td>非视频类内容的完整链路：图片/动画缩略图、音频文件（语音/音乐）展示与波形或时长信息、
+          视频文件缩略图的缓存与显示等。</td>
+      <td class="todo">未开始</td>
+    </tr>
+    <tr>
+      <td>P3</td>
+      <td>视频串流播放</td>
+      <td>视频消息的串流播放（边下边播），播放器 UI 与控制交互。</td>
+      <td class="todo">未开始</td>
+    </tr>
+    <tr>
+      <td>P4</td>
+      <td>下载与边缘 case</td>
+      <td>资源与文件下载功能支持（保存到本地、下载进度、失败重试），以及其他边缘 case
+          （失败态、过期文件、超大文件、无缩略图、损坏媒体等）。</td>
+      <td class="todo">未开始</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>3. 每阶段工作流程（强制）</h2>
+<ol>
+  <li><strong>方案设计</strong>：阅读相关代码与既有文档，产出本阶段设计方案（组件划分、数据流、布局规则、
+      测试与截屏计划），更新到 <code>docs/</code> 对应文档。</li>
+  <li><strong>用户确认方案</strong>：把方案要点汇报给用户，等待明确确认后才进入开发。
+      未确认不得动手写实现代码。</li>
+  <li><strong>开发</strong>：按确认后的方案实现，小步 commit 并 push，提交信息标注相关 AC 或需求编号。</li>
+  <li><strong>mock 测试 + 渲染截屏</strong>：基于 telegram mock server 数据的自动化测试
+      （合成数据，不触碰真实会话），以及基于渲染的截屏（gui_shot 类测试），产出测试结果与截屏给用户。</li>
+  <li><strong>用户确认测试结果</strong>：截屏与测试通过用户确认后，才进入下一步。</li>
+  <li><strong>真实数据测试</strong>：由<strong>用户亲自进行</strong>（涉及数据隐私，代理不做、不看、不截屏）。
+      macOS 上提供 .app 包供用户双击启动实测。</li>
+  <li><strong>验收</strong>：用户确认验收通过。</li>
+  <li>该阶段完成；四个阶段全部完成后<strong>发 PR</strong>（每阶段是否单独发 PR 视用户指示，见 §6 待确认项）。</li>
+</ol>
+
+<h2>4. 硬性约束</h2>
+<ul>
+  <li><strong>纯 Go 无 cgo</strong>：项目禁止引入 <code>import "C"</code>；任何 C 依赖必须走 purego 或选择纯 Go 替代。
+      旧分支 mediakit（cgo + FFMPEG）方案已随旧分支一并作废，本分支不得沿用。</li>
+  <li><strong>单二进制、低依赖、无配置文件</strong>：媒体缓存等一律放数据目录，设置存 SQLite。</li>
+  <li><strong>数据隐私</strong>：调试、测试、截图只用合成数据或 mock 数据；不读取、不打印、不转述真实用户消息与媒体；
+      真实数据实测只由用户本人进行，代理仅负责编译并启动程序，不截屏、不分析。</li>
+  <li><strong>UI 与业务解耦</strong>：app 层只依赖 <code>internal/view</code> 契约，媒体能力通过 view 快照暴露给视图。</li>
+  <li><strong>P1 改动范围</strong>：UI 层采用组件化设计，第一阶段改动仅限 message item 区域内部
+      （理想情况下仅限消息气泡内部），不外溢到气泡之外的任何 UI 结构。</li>
+  <li><strong>日志规范</strong>：按 docs/005 使用 <code>log/slog</code>，只记元数据（chat_id / message_id / 错误码等），不记内容。</li>
+  <li><strong>低内存优先</strong>：保持 <code>GOGC=25</code>；媒体缓存需有上限与淘汰策略，避免内存与磁盘膨胀。</li>
+</ul>
+
+<h2>5. 验收标准（整体）</h2>
+<ul>
+  <li>各阶段方案均经用户确认后才开发；各阶段 mock 测试 + 渲染截屏均经用户确认后才进入真实数据测试。</li>
+  <li>每阶段完成后 <code>gofmt</code>、<code>go build ./...</code>、<code>go test -count=1 ./...</code> 全部通过。</li>
+  <li>渲染截屏覆盖：各媒体类型（图片 / 动画 / 语音 / 音频 / 视频 / 文件 / 贴纸）、
+      incoming 与 outgoing、有无 caption、窄窗口、深浅主题。</li>
+  <li>真实数据实测由用户完成并确认验收；代理不接触真实会话数据。</li>
+  <li>全部阶段验收通过后发 PR，PR 描述引用本文档与各阶段方案文档。</li>
+</ul>
+
+<h2>6. 待与用户确认的问题</h2>
+<ul>
+  <li>每阶段是否各发一个 PR，还是四个阶段全部完成后统一发一个 PR？</li>
+  <li>各阶段方案文档是集中在本文档内分章节更新，还是每阶段单独建编号文档（034、035…）？</li>
+  <li>P1 组件范围是否覆盖：图片、动画、语音、音频（音乐）、视频、视频消息、文件、贴纸 —— 有无需要排除或额外增加的类型？</li>
+</ul>
+
+<h2>7. 进度记录</h2>
+<table>
+  <thead>
+    <tr><th style="width:12%">日期</th><th>事项</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>2026-12-05</td><td>创建分支 <code>media-message-support</code> 与对应 worktree（基于最新 main）；
+        确认旧 <code>media-support</code> 分支工作整体作废；建立本文档。</td></tr>
+    <tr><td>2026-12-05</td><td>P1 方案设计进行中。</td></tr>
+  </tbody>
+</table>
+
+<footer>White Sail · 文档 033 · 需求与流程变化时同步更新此页</footer>
+</div>
+</body>
+</html>
