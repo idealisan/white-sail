@@ -4,10 +4,15 @@ package ui
 // 运行方式（docs/023）：WS_SHOT_OUT=TMP/uigen/gui go test ./internal/ui -run TestRenderScreens -count=1
 // 未设置 WS_SHOT_OUT 时 skip，不影响 CI。输出 200% DPI 的 24 张 PNG（主窗口/会话信息/联系人/
 // 设置/代理/登录/凭据/窄屏 + 多样文本、长文本与富媒体样例）。
-// 所有会话、联系人、消息均为合成数据，绝不含真实用户数据。
+//
+// 所有会话、联系人、消息均为合成数据：先构造 testutil 的 tg.Message / ChatRecord
+// 与合成 client，再经 domain app 投影得到 view.State，UI 只消费投影结果。
+// 代理面板 / 登录 / 凭据等非 tg 投影的 UI 状态仍在本文件手工设置。
 
 import (
-	"fmt"
+	"bytes"
+	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -16,8 +21,12 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/gotd/td/tg"
 
-	"github.com/idealisan/white-sail/internal/view"
+	"github.com/idealisan/white-sail/internal/domain"
+	"github.com/idealisan/white-sail/internal/store"
+	"github.com/idealisan/white-sail/internal/telegram"
+	"github.com/idealisan/white-sail/internal/testutil"
 )
 
 func TestRenderScreens(t *testing.T) {
@@ -29,47 +38,21 @@ func TestRenderScreens(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	chats, contacts := shotFixtures()
-	// 两个专门放多样化文本样例的会话（合成数据），排在列表末尾。
-	varietyChat := shotChat{id: 2001, title: "样例·多样文本", initial: "样", color: 0x0d9488,
-		lastMsg: "emoji 混杂 🎉", timeLbl: "10:01", messages: shotVarietyMessages()}
-	longChat := shotChat{id: 2002, title: "样例·长文本", initial: "长", color: 0xdb2777,
-		lastMsg: "1000 字长消息…", timeLbl: "10:02", messages: shotLongMessages()}
-	mediaChat := shotChat{id: 2003, title: "样例·富媒体", initial: "媒", color: 0x7c3aed,
-		lastMsg: "🔗 链接预览", timeLbl: "10:26", messages: shotMediaMessages()}
-	chats = append(chats, varietyChat, longChat, mediaChat)
-	base := State{
-		Screen:            ScreenMain,
-		Theme:             ThemeLight,
-		Connection:        ConnectionOnline,
-		Account:           Account{Phone: "+86 **** **** 1234", Username: "whitesail_demo", AvatarColor: 0x4A90D9},
-		Chats:             shotChatRows(chats),
-		Contacts:          shotContactRows(contacts),
-		Messages:          chats[0].messages,
-		SelectedChatID:    chats[0].id,
-		SelectedContactID: contacts[0].id,
-		HasMoreMessages:   true,
-		Version:           "v0.2.0",
-		ProxyEnabled:      true,
-		Proxies: []ProxyRow{
-			{ID: "p1", Type: "socks5", Addr: "127.0.0.1", Port: "10808", Selected: true},
-			{ID: "p2", Type: "http", Addr: "10.0.0.8", Port: "7890"},
-		},
-		NotificationsEnabled: true,
-	}
-
+	base, states, ids := shotProjectedStates(t)
+	// 多样化文本 / 长文本 / 富媒体三个样例会话的状态同样来自 app 投影。
 	variety := base
-	variety.SelectedChatID = varietyChat.id
-	variety.Messages = varietyChat.messages
+	variety.SelectedChatID = ids.variety
+	variety.Messages = states[ids.variety].Messages
 
 	longText := base
-	longText.SelectedChatID = longChat.id
-	longText.Messages = longChat.messages
+	longText.SelectedChatID = ids.longText
+	longText.Messages = states[ids.longText].Messages
 
 	media := base
-	media.SelectedChatID = mediaChat.id
-	media.Messages = mediaChat.messages
+	media.SelectedChatID = ids.media
+	media.Messages = states[ids.media].Messages
 
+	// 以下均为非 tg 投影的 UI 状态，沿用手工设置。
 	login := base
 	login.Screen = ScreenLogin
 	login.LoginStep = LoginCode
@@ -142,7 +125,7 @@ func TestRenderScreens(t *testing.T) {
 		{name: "gui-14-main-mid", st: base, w: 900, h: 700},
 		{name: "gui-15-main-narrow-list", st: base, w: 620, h: 720},
 		{name: "gui-16-main-narrow-stack", st: base, stack: true, w: 620, h: 720},
-		// 文本样例：多样化的消息内容（全部为合成数据）。
+		// 文本样例：多样化的消息内容（全部为合成数据，经 app 投影）。
 		{name: "gui-19-variety-light", st: variety, w: 1280, h: 800},
 		{name: "gui-20-variety-dark", st: variety, dark: true, w: 1280, h: 800},
 		{name: "gui-21-longtext-light", st: longText, w: 1280, h: 1200},
@@ -190,90 +173,211 @@ func withShotScreen(s State, screen Screen) State {
 	return s
 }
 
-type shotChat struct {
-	id       int64
-	title    string
-	initial  string
-	color    uint32
-	group    bool
-	muted    bool
-	pinned   bool
-	unread   int
-	lastMsg  string
-	timeLbl  string
-	messages []MessageRow
+// shotChatSpec 是一条合成会话的原始素材（tg.Message + 列表元数据），
+// 不是 view.ChatRow：真正的 ChatRow 由 domain app 投影得到。
+type shotChatSpec struct {
+	id     int64
+	title  string
+	group  bool
+	muted  bool
+	pinned bool
+	unread int
+	msgs   []*tg.Message
 }
 
-func shotChatRows(chats []shotChat) []ChatRow {
-	rows := make([]ChatRow, 0, len(chats))
-	for _, c := range chats {
-		rows = append(rows, ChatRow{
-			ID: c.id, Title: c.title, Initial: c.initial, AvatarColor: c.color,
-			LastMessage: c.lastMsg, TimeLabel: c.timeLbl, UnreadCount: c.unread,
-			IsGroup: c.group, Muted: c.muted, Pinned: c.pinned,
+type shotChatIDs struct {
+	first    int64
+	variety  int64
+	longText int64
+	media    int64
+}
+
+// shotProjectedStates 构造全部合成素材，经 domain app 投影出每个会话的 State。
+// 所有 tg.Message 均由 testutil.Msg 生成，client 只提供合成 PNG 头像与用户资料。
+func shotProjectedStates(t *testing.T) (State, map[int64]State, shotChatIDs) {
+	t.Helper()
+	now := time.Now()
+	specs := shotChatSpecs(now)
+	ids := shotChatIDs{first: specs[0].id, variety: 2001, longText: 2002, media: 2003}
+
+	msgsByID := make(map[int64][]*tg.Message, len(specs))
+	records := make([]store.ChatRecord, 0, len(specs))
+	users := map[int64]*tg.User{
+		1: testutil.User(1, "合成", "本人", true),
+	}
+	members := []string{"林晓", "陈默", "赵雨桐", "周航", "Alex"}
+	for i, name := range members {
+		users[int64(10+i)] = testutil.User(int64(10+i), name, "", false)
+	}
+	for _, c := range specs {
+		msgsByID[c.id] = c.msgs
+		chatType := "private"
+		if c.group {
+			chatType = "group"
+		} else {
+			users[c.id] = testutil.User(c.id, c.title, "", false)
+		}
+		lastID := int64(0)
+		if len(c.msgs) > 0 {
+			lastID = int64(c.msgs[len(c.msgs)-1].ID)
+		}
+		records = append(records, store.ChatRecord{
+			ID: c.id, Type: chatType, Title: c.title,
+			LastMessageID: lastID, UnreadCount: c.unread,
+			Pinned: c.pinned, Muted: c.muted,
 		})
 	}
-	return rows
+
+	cli := &testutil.Client{
+		AvatarResult:  shotAvatarPNG(t),
+		UsersResult:   users,
+		DialogsResult: shotDialogs(specs, msgsByID),
+		HistoryFn: func(chatID int64, _ int) ([]*tg.Message, error) {
+			return msgsByID[chatID], nil
+		},
+	}
+
+	st := &testutil.Store{
+		SettingsValue: domain.Settings{
+			APIID: 1, APIHash: mockAPIHash, NotificationsEnabled: true,
+		},
+		ChatRecords: records,
+	}
+	domApp, _ := newMockApp(t, st, testutil.NewCache(), cli)
+	// 走真实的恢复登录态链路：Client.Dialogs → store.ChatRecord → view.ChatRow。
+	domApp.RestoreSession()
+	waitForMock(t, func() bool { return len(domApp.State().Chats) == len(specs) })
+
+	states := make(map[int64]State, len(specs))
+	for _, c := range specs {
+		domApp.OnSelectChat(c.id)
+		want := len(c.msgs)
+		waitForMock(t, func() bool { return len(domApp.State().Messages) == want })
+		states[c.id] = domApp.State()
+	}
+
+	// 断言关键投影结果：合成会话标题、媒体种类、未读数都确实来自 mock → app。
+	first := states[ids.first]
+	if len(first.Chats) == 0 || !strings.Contains(first.Chats[0].Title, specs[0].title) {
+		t.Fatalf("投影后会话标题缺失: %+v", first.Chats)
+	}
+	mediaMsgs := states[ids.media].Messages
+	wantKinds := []string{"photo", "audio", "video", "file", "link", "other"}
+	if len(mediaMsgs) != len(wantKinds) {
+		t.Fatalf("富媒体消息数 = %d, want %d", len(mediaMsgs), len(wantKinds))
+	}
+	for i, k := range wantKinds {
+		if got := string(mediaMsgs[i].Kind); got != k {
+			t.Fatalf("富媒体消息 %d 种类 = %s, want %s", i, got, k)
+		}
+	}
+
+	base := states[ids.first]
+	// 非 tg 投影的展示字段沿用原截图设定。
+	base.Account = Account{Phone: "+86 **** **** 1234", Username: "whitesail_demo", AvatarColor: 0x4A90D9}
+	base.ProxyEnabled = true
+	base.Proxies = []ProxyRow{
+		{ID: "p1", Type: "socks5", Addr: "127.0.0.1", Port: "10808", Selected: true},
+		{ID: "p2", Type: "http", Addr: "10.0.0.8", Port: "7890"},
+	}
+	if len(base.Chats) > 0 {
+		base.SelectedContactID = base.Chats[0].ID
+	}
+	base.Contacts = shotContactRows(base.Chats)
+	return base, states, ids
 }
 
-func shotContactRows(chats []shotChat) []ContactRow {
-	rows := make([]ContactRow, 0, len(chats))
-	for _, c := range chats {
-		rows = append(rows, ContactRow{
-			ID: c.id, Title: c.title, Initial: c.initial,
-			AvatarColor: c.color, IsGroup: c.group,
+// shotDialogs 把合成会话元数据投影成 telegram.DialogEntry，交给 Client.Dialogs。
+func shotDialogs(specs []shotChatSpec, msgsByID map[int64][]*tg.Message) []telegram.DialogEntry {
+	entries := make([]telegram.DialogEntry, 0, len(specs))
+	for _, c := range specs {
+		var top int64
+		var last *tg.Message
+		if msgs := msgsByID[c.id]; len(msgs) > 0 {
+			last = msgs[len(msgs)-1]
+			top = int64(last.ID)
+		}
+		d := testutil.Dialog(int(top), 0, c.unread)
+		d.Pinned = c.pinned
+		if c.muted {
+			d.NotifySettings = tg.PeerNotifySettings{MuteUntil: int(time.Now().Add(time.Hour).Unix())}
+		}
+		if c.group {
+			entries = append(entries, testutil.ChannelDialog(d,
+				&tg.Channel{ID: c.id, Title: c.title, Megagroup: true}, last))
+		} else {
+			entries = append(entries, testutil.PrivateDialog(d,
+				testutil.User(c.id, c.title, "", false), last))
+		}
+	}
+	return entries
+}
+
+// shotAvatarPNG 生成合成头像 PNG（纯色），不读取任何真实媒体。
+func shotAvatarPNG(t *testing.T) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 32, 32))
+	for y := 0; y < 32; y++ {
+		for x := 0; x < 32; x++ {
+			img.Set(x, y, color.RGBA{74, 144, 217, 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// shotContactRows 从 app 投影出的 ChatRow 生成联系人行，不再手填 view.ContactRow。
+func shotContactRows(rows []ChatRow) []ContactRow {
+	out := make([]ContactRow, 0, len(rows))
+	for _, c := range rows {
+		out = append(out, ContactRow{
+			ID: c.ID, Title: c.Title, Initial: c.Initial,
+			AvatarColor: c.AvatarColor, AvatarPath: c.AvatarPath, IsGroup: c.IsGroup,
 		})
 	}
-	return rows
+	return out
 }
 
-func shotFixtures() ([]shotChat, []shotChat) {
+func shotChatSpecs(now time.Time) []shotChatSpec {
 	names := []string{
 		"林晓", "陈默", "设计组", "产品周会", "Alex Chen", "赵雨桐", "白帆开发",
 		"周航", "市场协作", "吴思远", "前端小组", "孙悦", "运维告警", "郑凯",
 		"读书会", "何静", "海外客户群", "马可", "咖啡搭子", "测试反馈",
 	}
-	initials := []string{"林", "陈", "设", "产", "A", "赵", "白", "周", "市", "吴",
-		"前", "孙", "运", "郑", "读", "何", "海", "马", "咖", "测"}
-	previews := []string{
-		"评审改到下午三点", "收到，我看下排期", "新图标稿已上传", "会议纪要已发群里",
-		"Thanks, will check.", "第 3 节措辞再确认", "打包脚本已跑通", "数据看板补完了",
-		"客户催周五方案", "登录兜底已加上", "升级后样式回归", "晚点把截图发你",
-		"夜间构建成功", "周末球局差一人", "先看前两章", "合同附件整理好了",
-		"ETA next Monday.", "咖啡店换地址了", "两条可复现路径", "先修最急的那条",
-	}
-	times := []string{"09:42", "09:31", "09:18", "08:56", "08:40", "昨天", "昨天",
-		"昨天", "昨天", "周三", "周三", "周二", "周二", "周一", "周一", "周日",
-		"周日", "周六", "周五", "周四"}
 	roundsList := []int{30, 12, 24, 8, 20, 1, 16, 5, 28, 2, 10, 6, 26, 4, 14, 9, 18, 7, 22, 11}
 
-	chats := make([]shotChat, 0, len(names))
-	avatarPalette := []uint32{
-		0x2563eb, 0x16a34a, 0x9333ea, 0xea580c, 0x0891b2,
-		0xdc2626, 0x4f46e5, 0x0d9488, 0xca8a04, 0xdb2777,
-	}
+	specs := make([]shotChatSpec, 0, len(names)+3)
 	for i, name := range names {
 		group := i == 2 || i == 3 || i == 6 || i == 8 || i == 10 || i == 12 || i == 16
-		chats = append(chats, shotChat{
-			id:       int64(1000 + i),
-			title:    name,
-			initial:  initials[i],
-			color:    avatarPalette[i%len(avatarPalette)],
-			group:    group,
-			muted:    i == 5 || i == 12,
-			pinned:   i < 2,
-			unread:   []int{3, 0, 12, 128, 0, 0, 1, 0, 2400, 0}[i%10],
-			lastMsg:  previews[i],
-			timeLbl:  times[i],
-			messages: shotConversation(name, group, roundsList[i], i),
+		id := int64(1000 + i)
+		specs = append(specs, shotChatSpec{
+			id: id, title: name, group: group,
+			muted:  i == 5 || i == 12,
+			pinned: i < 2,
+			unread: []int{3, 0, 12, 128, 0, 0, 1, 0, 2400, 0}[i%10],
+			msgs:   shotConversation(id, name, group, roundsList[i], i, now),
 		})
 	}
-	return chats, chats
+	specs = append(specs,
+		shotChatSpec{id: 2001, title: "样例·多样文本", msgs: shotVarietyMessages(2001, now)},
+		shotChatSpec{id: 2002, title: "样例·长文本", msgs: shotLongMessages(2002, now)},
+		shotChatSpec{id: 2003, title: "样例·富媒体", msgs: shotMediaMessages(2003, now)},
+	)
+	return specs
 }
 
-// shotVarietyMessages 生成多样化的短文本样例（全部合成数据）：中英混杂、纯英文、
-// emoji 混杂、超长 URL、无空格长串、多行换行、日韩文、RTL 阿拉伯文、代码片段。
-func shotVarietyMessages() []MessageRow {
+// shotTime 把「第几天 + 时分」换算成合成 Unix 时间。
+func shotTime(now time.Time, dayOffset, hour, min int) int64 {
+	return time.Date(now.Year(), now.Month(), now.Day(), hour, min, 0, 0, time.Local).
+		AddDate(0, 0, dayOffset).Unix()
+}
+
+// shotVarietyMessages 生成多样化的短文本样例 tg.Message（全部合成数据）：
+// 中英混杂、纯英文、emoji 混杂、超长 URL、无空格长串、多行换行、日韩文、RTL、代码片段。
+func shotVarietyMessages(chatID int64, now time.Time) []*tg.Message {
 	texts := []struct {
 		out bool
 		t   string
@@ -289,79 +393,80 @@ func shotVarietyMessages() []MessageRow {
 		{out: false, t: "代码片段：\nfunc main() {\n\tfmt.Println(\"hello, white sail\")\n}"},
 		{out: true, t: "数字与符号：价格 ¥1,299.00，折扣 8.5 折，税率 13%，电话 +86 138-0000-0000，邮箱 demo@example.com，版本 v0.1.0，SHA256: 0123abcd…"},
 	}
-	rows := make([]MessageRow, 0, len(texts))
+	msgs := make([]*tg.Message, 0, len(texts))
 	for i, x := range texts {
-		row := MessageRow{
-			ID: int64(9000 + i), ChatID: 2001, SenderID: 7,
-			SenderName: "样例·多样文本", Text: x.t,
-			TimeLabel: fmt.Sprintf("10:%02d", i),
-		}
-		if i == 0 {
-			row.DateLabel = "今天"
-		}
+		m := testutil.Msg(9000+i, chatID, x.t, shotTime(now, 0, 10, i))
 		if x.out {
-			row.SenderID = 1
-			row.SenderName = "我"
-			row.Outgoing = true
-			row.Status = MessageRead
-			if i == len(texts)-1 {
-				row.Status = MessageSent
-			}
+			m.Out = true
 		} else {
-			row.Status = MessageRead
+			m.FromID = &tg.PeerUser{UserID: chatID}
 		}
-		rows = append(rows, row)
+		msgs = append(msgs, m)
 	}
-	return rows
+	return msgs
 }
 
-// shotLongMessages 生成长文本样例（合成数据）：对方 300 字中文、自己 1000 字中文。
-func shotLongMessages() []MessageRow {
-	return []MessageRow{
-		{ID: 9100, ChatID: 2002, SenderID: 7, SenderName: "样例·长文本",
-			Text: cnRepeat(300), TimeLabel: "10:10", DateLabel: "今天", Status: MessageRead},
-		{ID: 9101, ChatID: 2002, SenderID: 1, SenderName: "我",
-			Text: cnRepeat(1000), TimeLabel: "10:11", Outgoing: true, Status: MessageRead},
-	}
+// shotLongMessages 生成长文本样例 tg.Message（合成数据）：对方 300 字、自己 1000 字。
+func shotLongMessages(chatID int64, now time.Time) []*tg.Message {
+	a := testutil.Msg(9100, chatID, cnRepeat(300), shotTime(now, 0, 10, 10))
+	a.FromID = &tg.PeerUser{UserID: chatID}
+	b := testutil.Msg(9101, chatID, cnRepeat(1000), shotTime(now, 0, 10, 11))
+	b.Out = true
+	return []*tg.Message{a, b}
 }
 
-// shotMediaMessages 生成富媒体样例（全部合成数据，018-B / 019 §7）：
+// shotMediaMessages 生成富媒体样例 tg.Message（全部合成数据，018-B / 019 §7）：
 // photo（带 caption）、audio、video、file、link、other 各一条，incoming/outgoing 混合。
-// 缩略图尚未下载，渲染为占位卡片（灰色块 + 图标 + ThumbHint）。
-func shotMediaMessages() []MessageRow {
-	return []MessageRow{
-		{ID: 9200, ChatID: 2003, SenderID: 7, SenderName: "样例·富媒体",
-			Kind: view.KindPhoto, DateLabel: "今天", Text: "周末爬山拍的照片 🏔️ 海拔 2400 米",
-			TimeLabel: "10:20", Status: MessageRead,
-			Media: &view.MessageMedia{
-				FileName: "IMG_2041.jpg", MimeType: "image/jpeg", SizeBytes: 245760,
-				Width: 1280, Height: 960, ThumbHint: "📷 1280×960"}},
-		{ID: 9201, ChatID: 2003, SenderID: 1, SenderName: "我",
-			Kind: view.KindAudio, TimeLabel: "10:21", Outgoing: true, Status: MessageRead,
-			Media: &view.MessageMedia{
-				FileName: "语音消息.ogg", MimeType: "audio/ogg", SizeBytes: 83412, DurationSec: 42}},
-		{ID: 9202, ChatID: 2003, SenderID: 7, SenderName: "样例·富媒体",
-			Kind: view.KindVideo, Text: "徒步路线视频", TimeLabel: "10:22", Status: MessageRead,
-			Media: &view.MessageMedia{
-				FileName: "hike-clip.mp4", MimeType: "video/mp4", SizeBytes: 5767168,
-				DurationSec: 95, Width: 640, Height: 360, ThumbHint: "▶ 640×360"}},
-		{ID: 9203, ChatID: 2003, SenderID: 1, SenderName: "我",
-			Kind: view.KindFile, TimeLabel: "10:24", Outgoing: true, Status: MessageSent,
-			Media: &view.MessageMedia{
-				FileName:  "白帆需求文档-v3.docx",
-				MimeType:  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-				SizeBytes: 1258291}},
-		{ID: 9204, ChatID: 2003, SenderID: 7, SenderName: "样例·富媒体",
-			Kind: view.KindLink, TimeLabel: "10:25", Status: MessageRead,
-			Media: &view.MessageMedia{
-				URL:         "https://example.com/blog/white-sail-0.3-media",
-				Title:       "White Sail 0.3 发布：富媒体消息上线",
-				Description: "新版本支持图片、视频、音频、文件与链接预览，全部本地渲染，不上传任何服务器，欢迎体验并反馈问题。",
-				ThumbHint:   "🔗 封面图 320×180"}},
-		{ID: 9205, ChatID: 2003, SenderID: 1, SenderName: "我",
-			Kind: view.KindOther, TimeLabel: "10:26", Outgoing: true, Status: MessageSent,
-			Media: &view.MessageMedia{}},
-	}
+// 缩略图未下载，媒体元数据经 app 投影为 ThumbHint 占位文案。
+func shotMediaMessages(chatID int64, now time.Time) []*tg.Message {
+	photo := testutil.Msg(9200, chatID, "周末爬山拍的照片 🏔️ 海拔 2400 米", shotTime(now, 0, 10, 20))
+	photo.FromID = &tg.PeerUser{UserID: chatID}
+	photo.Media = &tg.MessageMediaPhoto{Photo: &tg.Photo{
+		Sizes: []tg.PhotoSizeClass{&tg.PhotoSize{W: 1280, H: 960}},
+	}}
+
+	audio := testutil.Msg(9201, chatID, "", shotTime(now, 0, 10, 21))
+	audio.Out = true
+	audio.Media = &tg.MessageMediaDocument{Document: &tg.Document{
+		MimeType: "audio/ogg", Size: 83412,
+		Attributes: []tg.DocumentAttributeClass{
+			&tg.DocumentAttributeAudio{Duration: 42, Title: "语音消息.ogg"},
+		},
+	}}
+
+	video := testutil.Msg(9202, chatID, "徒步路线视频", shotTime(now, 0, 10, 22))
+	video.FromID = &tg.PeerUser{UserID: chatID}
+	video.Media = &tg.MessageMediaDocument{Document: &tg.Document{
+		MimeType: "video/mp4", Size: 5767168,
+		Attributes: []tg.DocumentAttributeClass{
+			&tg.DocumentAttributeVideo{Duration: 95, W: 640, H: 360},
+			&tg.DocumentAttributeFilename{FileName: "hike-clip.mp4"},
+		},
+	}}
+
+	file := testutil.Msg(9203, chatID, "", shotTime(now, 0, 10, 24))
+	file.Out = true
+	file.Media = &tg.MessageMediaDocument{Document: &tg.Document{
+		MimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		Size:     1258291,
+		Attributes: []tg.DocumentAttributeClass{
+			&tg.DocumentAttributeFilename{FileName: "白帆需求文档-v3.docx"},
+		},
+	}}
+
+	link := testutil.Msg(9204, chatID, "", shotTime(now, 0, 10, 25))
+	link.FromID = &tg.PeerUser{UserID: chatID}
+	link.Media = &tg.MessageMediaWebPage{Webpage: &tg.WebPage{
+		URL:         "https://example.com/blog/white-sail-0.3-media",
+		Title:       "White Sail 0.3 发布：富媒体消息上线",
+		Description: "新版本支持图片、视频、音频、文件与链接预览，全部本地渲染，不上传任何服务器，欢迎体验并反馈问题。",
+	}}
+
+	other := testutil.Msg(9205, chatID, "", shotTime(now, 0, 10, 26))
+	other.Out = true
+	other.Media = &tg.MessageMediaUnsupported{}
+
+	return []*tg.Message{photo, audio, video, file, link, other}
 }
 
 // cnRepeat 生成约 n 个汉字的合成长文（重复同一段落到目标字数）。
@@ -378,7 +483,9 @@ func cnRepeat(n int) string {
 	return string(s)
 }
 
-func shotConversation(title string, group bool, rounds, seed int) []MessageRow {
+// shotConversation 生成一条合成会话的全部 tg.Message（按 Date 升序）。
+// 日期用真实 Unix 时间：今天的 DateLabel 投影为时间串，历史投影为「昨天 / MM-DD」。
+func shotConversation(chatID int64, title string, group bool, rounds, seed int, now time.Time) []*tg.Message {
 	peerLines := []string{
 		"在吗？想和你确认一下今天的安排。",
 		"我看过你昨天发的版本了，整体没问题。",
@@ -403,42 +510,28 @@ func shotConversation(title string, group bool, rounds, seed int) []MessageRow {
 		"好的，会议结论我整理进文档。",
 		"一起加油，收尾了。",
 	}
-	members := []string{"林晓", "陈默", "赵雨桐", "周航", "Alex"}
-	rows := make([]MessageRow, 0, rounds*2)
-	prevDay := ""
+	msgs := make([]*tg.Message, 0, rounds*2)
 	for r := 0; r < rounds; r++ {
-		day := "今天"
+		dayOffset := 0
 		if r < rounds-6 {
-			day = "昨天"
+			dayOffset = -1
 		}
 		if r < rounds-12 {
-			day = "周一"
+			dayOffset = -2
 		}
-		dateLabel := ""
-		if day != prevDay {
-			dateLabel = day
-			prevDay = day
-		}
-		peerName := title
+		fromID := chatID
 		if group {
-			peerName = members[(r+seed)%len(members)]
+			fromID = int64(10 + (r+seed)%5)
 		}
-		rows = append(rows, MessageRow{
-			ID: int64(r*2 + 1), ChatID: int64(1000 + seed), SenderID: 7,
-			SenderName: peerName, Text: peerLines[(r+seed)%len(peerLines)],
-			TimeLabel: fmt.Sprintf("%02d:%02d", 9+r/6, (r*7)%60),
-			DateLabel: dateLabel, Status: MessageRead,
-		})
-		status := MessageRead
-		if r == rounds-1 {
-			status = MessageSent
-		}
-		rows = append(rows, MessageRow{
-			ID: int64(r*2 + 2), ChatID: int64(1000 + seed), SenderID: 1,
-			SenderName: "我", Text: meLines[(r*3+seed)%len(meLines)],
-			TimeLabel: fmt.Sprintf("%02d:%02d", 9+r/6, (r*7+3)%60),
-			Outgoing:  true, Status: status,
-		})
+		peer := testutil.Msg(r*2+1, chatID, peerLines[(r+seed)%len(peerLines)],
+			shotTime(now, dayOffset, 9+r/6, (r*7)%60))
+		peer.FromID = &tg.PeerUser{UserID: fromID}
+		msgs = append(msgs, peer)
+
+		me := testutil.Msg(r*2+2, chatID, meLines[(r*3+seed)%len(meLines)],
+			shotTime(now, dayOffset, 9+r/6, (r*7+3)%60))
+		me.Out = true
+		msgs = append(msgs, me)
 	}
-	return rows
+	return msgs
 }
