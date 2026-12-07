@@ -46,6 +46,21 @@ func TestContactListItemSelectedUsesAccent(t *testing.T) {
 	}
 }
 
+// TestContactListItemNoDivider 联系人 item 底部不应绘制分隔线。
+func TestContactListItemNoDivider(t *testing.T) {
+	th := themeOf(false)
+	tester := renderComponent(func(c *ui.Context) {
+		ContactListItem(c, ContactListItemProps{Contact: shotContact})
+	}, false)
+	_, n := scanPixels(tester.Image(), ui.Rect{X: 0, Y: 62, W: 400, H: 2}, 2,
+		func(r, g, b uint8) bool {
+			return colorDist(r, g, b, th.Border.R, th.Border.G, th.Border.B) <= 2
+		})
+	if n != 0 {
+		t.Fatalf("联系人 item 底部仍有 %d 个分隔线像素", n)
+	}
+}
+
 // 点击联系人行触发 OnSelect(id)，且行内展示名称与类型。
 func TestContactListItemClickFiresOnSelect(t *testing.T) {
 	var got int64

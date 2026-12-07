@@ -22,6 +22,28 @@ func TestNavBarRenders(t *testing.T) {
 			t.Fatalf("导航栏缺少文本 %q: %v", want, tester.Texts())
 		}
 	}
+	for _, want := range []string{"会话图标", "联系人图标", "设置图标"} {
+		if _, ok := tester.Find(want); !ok {
+			t.Fatalf("导航栏缺少 SVG 图标 %q: %v", want, tester.Texts())
+		}
+	}
+}
+
+// TestNavAvatarCentered 顶部头像应在 72×72 格内水平、垂直居中。
+func TestNavAvatarCentered(t *testing.T) {
+	tester := renderComponent(func(c *ui.Context) {
+		NavAvatar(c, NavAvatarProps{Initial: "我"})
+	}, false)
+	avatar, ok := tester.Find("头像：我")
+	if !ok {
+		t.Fatalf("找不到头像: %v", tester.Texts())
+	}
+	if avatar.W < 39 || avatar.W > 41 || avatar.H < 39 || avatar.H > 41 {
+		t.Fatalf("头像尺寸应为 40×40，实际 %+v", avatar)
+	}
+	if avatar.X < 15 || avatar.X > 17 || avatar.Y < 15 || avatar.Y > 17 {
+		t.Fatalf("头像应位于 72×72 格中心 (16,16)，实际 %+v", avatar)
+	}
 }
 
 // TestNavBarClick 点击导航项触发 OnNavigate（携带目标屏幕），点击头像格触发 OnAvatarClick。
@@ -56,10 +78,20 @@ func TestNavBarClick(t *testing.T) {
 func TestNavItemAlone(t *testing.T) {
 	clicks := 0
 	tester := renderComponent(func(c *ui.Context) {
-		NavItem(c, NavItemProps{Label: "会话", Active: true, OnClick: func() { clicks++ }})
+		NavItem(c, NavItemProps{Label: "会话", Icon: navChatSVG, Active: true, OnClick: func() { clicks++ }})
 	}, false)
 	if !tester.HasText("会话") {
 		t.Fatalf("缺少导航项文本: %v", tester.Texts())
+	}
+	icon, ok := tester.Find("会话图标")
+	if !ok {
+		t.Fatalf("缺少导航项 SVG 图标: %v", tester.Texts())
+	}
+	if icon.W < 15 || icon.W > 17 || icon.H < 15 || icon.H > 17 {
+		t.Fatalf("导航图标尺寸应为 16×16，实际 %+v", icon)
+	}
+	if icon.X >= 36 {
+		t.Fatalf("导航图标应位于文字左侧，实际 %+v", icon)
 	}
 	if err := tester.Click("会话"); err != nil {
 		t.Fatalf("点击失败: %v", err)

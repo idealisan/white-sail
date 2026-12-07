@@ -19,14 +19,14 @@ type ContactListItemProps struct {
 	OnSelect func(id int64)
 }
 
-// ContactListItem 渲染联系人列表的一行：整栏矩形 + 底部分隔线，头像 + 名称 + 类型。
-// 只展示会话元数据，不读取消息内容。
+// ContactListItem 渲染联系人列表的一行：整栏矩形，无 item 间分隔线，
+// 头像 + 名称 + 类型。只展示会话元数据，不读取消息内容。
 func ContactListItem(c *ui.Context, p ContactListItemProps) {
 	t := c.Theme()
 	contact := p.Contact
 	selected := p.Selected
 	row := ui.Box(c).Height(64).Padding(10, 14).Radius(0).Cursor(ui.CursorPointer).
-		Label(contact.Title).BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
+		Label(contact.Title)
 	primary := t.Text
 	secondary := t.TextMuted
 	if selected {
@@ -88,8 +88,8 @@ func ContactListPanel(c *ui.Context, p ContactListPanelProps) {
 			}
 			return i
 		}
-		// 列表本身不留内边距、行间不留空隙（2026-12-04 用户要求）：
-		// 每个 item 是占满全宽的矩形，视觉上整列被行高切成若干格。
+		// 列表本身不留内边距、行间不留空隙，item 之间也不画分隔线；
+		// 选中态与 hover 态负责区分当前行。
 		ui.List(c, p.List, len(p.Contacts), func(i int) {
 			if i >= len(p.Contacts) {
 				return

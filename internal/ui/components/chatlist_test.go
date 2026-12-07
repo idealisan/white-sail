@@ -22,6 +22,22 @@ func TestChatListItemRenders(t *testing.T) {
 	}
 }
 
+// TestChatListItemNoDivider 会话 item 底部不应绘制分隔线。
+func TestChatListItemNoDivider(t *testing.T) {
+	th := themeOf(false)
+	chat := view.ChatRow{ID: 7, Title: "合成会话", Initial: "合", LastMessage: "摘要", TimeLabel: "12:00"}
+	tester := renderComponent(func(c *ui.Context) {
+		ChatListItem(c, ChatListItemProps{Chat: chat})
+	}, false)
+	_, n := scanPixels(tester.Image(), ui.Rect{X: 0, Y: 62, W: 400, H: 2}, 2,
+		func(r, g, b uint8) bool {
+			return colorDist(r, g, b, th.Border.R, th.Border.G, th.Border.B) <= 2
+		})
+	if n != 0 {
+		t.Fatalf("会话 item 底部仍有 %d 个分隔线像素", n)
+	}
+}
+
 // TestChatListItemMetaStacking 右侧元信息应上下两行堆叠：未读徽标在上、时间在下，
 // 且两行右缘对齐（019 §5-3 验收）。
 func TestChatListItemMetaStacking(t *testing.T) {

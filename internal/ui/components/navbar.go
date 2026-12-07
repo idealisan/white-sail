@@ -36,11 +36,11 @@ func NavBar(c *ui.Context, p NavBarProps) {
 			AvatarSource: p.AvatarSource,
 			OnClick:      p.OnAvatarClick,
 		})
-		NavItem(c, NavItemProps{Label: "会话", Active: p.Active == view.ScreenMain,
+		NavItem(c, NavItemProps{Label: "会话", Icon: navChatSVG, Active: p.Active == view.ScreenMain,
 			OnClick: func() { p.OnNavigate(view.ScreenMain) }})
-		NavItem(c, NavItemProps{Label: "联系人", Active: p.Active == view.ScreenContacts,
+		NavItem(c, NavItemProps{Label: "联系人", Icon: navContactsSVG, Active: p.Active == view.ScreenContacts,
 			OnClick: func() { p.OnNavigate(view.ScreenContacts) }})
-		NavItem(c, NavItemProps{Label: "设置", Active: p.Active == view.ScreenSettings,
+		NavItem(c, NavItemProps{Label: "设置", Icon: navSettingsSVG, Active: p.Active == view.ScreenSettings,
 			OnClick: func() { p.OnNavigate(view.ScreenSettings) }})
 	})
 }
@@ -55,11 +55,11 @@ type NavAvatarProps struct {
 }
 
 // NavAvatar 渲染第一列顶部的当前用户头像格：72×72 的正方形格内放
-// 40×40 圆形首字头像，点击进入「设置 → 账号」（AC-42）。
+// 40×40 圆形首字头像，水平与垂直均居中，点击进入「设置 → 账号」（AC-42）。
 func NavAvatar(c *ui.Context, p NavAvatarProps) {
 	t := c.Theme()
 	cell := ui.Box(c).Width(72).Height(72).Cursor(ui.CursorPointer).
-		AlignItems(ui.Start).Justify(ui.Center).Padding(0, 0, 0, 12).
+		AlignItems(ui.Center).Justify(ui.Center).
 		Label("账户").Tooltip("账户设置")
 	if cell.Hovered() {
 		cell.Background(t.SurfaceHover)
@@ -78,20 +78,21 @@ func NavAvatar(c *ui.Context, p NavAvatarProps) {
 	}
 }
 
-// NavItemProps 是单个导航格的输入。
+// NavItemProps 是单个导航格的输入。Icon 为 nil 时只显示文字。
 type NavItemProps struct {
 	Label   string
+	Icon    *ui.SVG
 	Active  bool
 	OnClick func()
 }
 
 // NavItem 渲染导航格（014 AC-41~43 + 2026-12-04 用户反馈）：全宽分格占满 72 DIP 列宽、
-// 高 56、无圆角；内容左对齐（左距 12 DIP，垂直居中）；激活态不用整格实心 Accent，
-// 而用 Accent 的浅色（低透明度）底 + Accent 色文字标记；格间无底边分隔线。
+// 高 56、无圆角；SVG 图标在左、文字在右，整组水平与垂直居中；激活态不用整格实心
+// Accent，而用 Accent 的浅色（低透明度）底 + Accent 色图标/文字；格间无底边分隔线。
 func NavItem(c *ui.Context, p NavItemProps) {
 	t := c.Theme()
 	box := ui.Box(c).Width(72).Height(56).Radius(0).Cursor(ui.CursorPointer).
-		AlignItems(ui.Start).Justify(ui.Center).Padding(0, 0, 0, 12).Label(p.Label)
+		AlignItems(ui.Center).Justify(ui.Center).Label(p.Label)
 	if p.Active {
 		box.Background(t.Accent.Alpha(0.14))
 	} else if box.Pressed() {
@@ -104,7 +105,12 @@ func NavItem(c *ui.Context, p NavItemProps) {
 		if p.Active {
 			textColor = t.Accent
 		}
-		ui.Text(c, p.Label).FontSize(13).TextColor(textColor)
+		ui.Row(c).AlignItems(ui.Center).Gap(4).Children(func() {
+			if p.Icon != nil {
+				ui.Icon(c, p.Icon).Size(16, 16).TextColor(textColor).Label(p.Label + "图标")
+			}
+			ui.Text(c, p.Label).FontSize(13).TextColor(textColor)
+		})
 	})
 	if box.Clicked() && p.OnClick != nil {
 		p.OnClick()

@@ -16,15 +16,14 @@ type ChatListItemProps struct {
 	OnSelect func()
 }
 
-// ChatListItem 渲染一行会话：整栏宽度的矩形，用底部分隔线切分，不再使用圆角
-// 或左右留白；左侧头像（真实图片优先）；中间标题（末尾跟免打扰图标）与摘要；
+// ChatListItem 渲染一行会话：整栏宽度的矩形，不使用圆角、左右留白或 item 间
+// 分隔线；左侧头像（真实图片优先）；中间标题（末尾跟免打扰图标）与摘要；
 // 右侧上下两行分别是未读数量和时间。
 func ChatListItem(c *ui.Context, p ChatListItemProps) {
 	t := c.Theme()
 	chat := p.Chat
 	selected := p.Selected
-	row := ui.Box(c).Height(64).Padding(10, 14).Cursor(ui.CursorPointer).Label(chat.Title).
-		BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
+	row := ui.Box(c).Height(64).Padding(10, 14).Cursor(ui.CursorPointer).Label(chat.Title)
 	primary := t.Text
 	secondary := t.TextMuted
 	if selected {
