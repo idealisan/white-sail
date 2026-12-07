@@ -5,7 +5,7 @@ package ui
 // 未设置 WS_SHOT_OUT 时 skip，不影响 CI。输出 200% DPI 的 24 张 PNG（主窗口/会话信息/联系人/
 // 设置/代理/登录/凭据/窄屏 + 多样文本、长文本与富媒体样例）。
 //
-// 所有会话、联系人、消息均为合成数据：先构造 testutil 的 tg.Message / ChatRecord
+// 所有会话、联系人、消息均为合成数据：先构造 testutil 的 domain.Message / ChatRecord
 // 与合成 client，再经 domain app 投影得到 view.State，UI 只消费投影结果。
 // 代理面板 / 登录 / 凭据等非 tg 投影的 UI 状态仍在本文件手工设置。
 
@@ -21,11 +21,9 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/gotd/td/tg"
 
 	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/store"
-	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/testutil"
 )
 
@@ -173,7 +171,7 @@ func withShotScreen(s State, screen Screen) State {
 	return s
 }
 
-// shotChatSpec 是一条合成会话的原始素材（tg.Message + 列表元数据），
+// shotChatSpec 是一条合成会话的原始素材（domain.Message + 列表元数据），
 // 不是 view.ChatRow：真正的 ChatRow 由 domain app 投影得到。
 type shotChatSpec struct {
 	id     int64
@@ -182,7 +180,7 @@ type shotChatSpec struct {
 	muted  bool
 	pinned bool
 	unread int
-	msgs   []*tg.Message
+	msgs   []*domain.Message
 }
 
 type shotChatIDs struct {
@@ -193,16 +191,16 @@ type shotChatIDs struct {
 }
 
 // shotProjectedStates 构造全部合成素材，经 domain app 投影出每个会话的 State。
-// 所有 tg.Message 均由 testutil.Msg 生成，client 只提供合成 PNG 头像与用户资料。
+// 所有 domain.Message 均由 testutil 合成 helper 生成，client 只提供合成 PNG 头像与用户资料。
 func shotProjectedStates(t *testing.T) (State, map[int64]State, shotChatIDs) {
 	t.Helper()
 	now := time.Now()
 	specs := shotChatSpecs(now)
 	ids := shotChatIDs{first: specs[0].id, variety: 2001, longText: 2002, media: 2003}
 
-	msgsByID := make(map[int64][]*tg.Message, len(specs))
+	msgsByID := make(map[int64][]*domain.Message, len(specs))
 	records := make([]store.ChatRecord, 0, len(specs))
-	users := map[int64]*tg.User{
+	users := map[int64]*domain.User{
 		1: testutil.User(1, "合成", "本人", true),
 	}
 	members := []string{"林晓", "陈默", "赵雨桐", "周航", "Alex"}
@@ -232,7 +230,7 @@ func shotProjectedStates(t *testing.T) (State, map[int64]State, shotChatIDs) {
 		AvatarResult:  shotAvatarPNG(t),
 		UsersResult:   users,
 		DialogsResult: shotDialogs(specs, msgsByID),
-		HistoryFn: func(chatID int64, _ int) ([]*tg.Message, error) {
+		HistoryFn: func(chatID int64, _ int) ([]*domain.Message, error) {
 			return msgsByID[chatID], nil
 		},
 	}
@@ -287,12 +285,12 @@ func shotProjectedStates(t *testing.T) (State, map[int64]State, shotChatIDs) {
 	return base, states, ids
 }
 
-// shotDialogs 把合成会话元数据投影成 telegram.DialogEntry，交给 Client.Dialogs。
-func shotDialogs(specs []shotChatSpec, msgsByID map[int64][]*tg.Message) []telegram.DialogEntry {
-	entries := make([]telegram.DialogEntry, 0, len(specs))
+// shotDialogs 把合成会话元数据投影成 domain.Dialog，交给 Client.Dialogs。
+func shotDialogs(specs []shotChatSpec, msgsByID map[int64][]*domain.Message) []domain.Dialog {
+	entries := make([]domain.Dialog, 0, len(specs))
 	for _, c := range specs {
 		var top int64
-		var last *tg.Message
+		var last *domain.Message
 		if msgs := msgsByID[c.id]; len(msgs) > 0 {
 			last = msgs[len(msgs)-1]
 			top = int64(last.ID)
@@ -300,11 +298,10 @@ func shotDialogs(specs []shotChatSpec, msgsByID map[int64][]*tg.Message) []teleg
 		d := testutil.Dialog(int(top), 0, c.unread)
 		d.Pinned = c.pinned
 		if c.muted {
-			d.NotifySettings = tg.PeerNotifySettings{MuteUntil: int(time.Now().Add(time.Hour).Unix())}
+			d.MuteUntil = time.Now().Add(time.Hour).Unix()
 		}
 		if c.group {
-			entries = append(entries, testutil.ChannelDialog(d,
-				&tg.Channel{ID: c.id, Title: c.title, Megagroup: true}, last))
+			entries = append(entries, testutil.ChannelDialog(d, c.id, c.title, last))
 		} else {
 			entries = append(entries, testutil.PrivateDialog(d,
 				testutil.User(c.id, c.title, "", false), last))
@@ -375,9 +372,9 @@ func shotTime(now time.Time, dayOffset, hour, min int) int64 {
 		AddDate(0, 0, dayOffset).Unix()
 }
 
-// shotVarietyMessages 生成多样化的短文本样例 tg.Message（全部合成数据）：
+// shotVarietyMessages 生成多样化的短文本样例 domain.Message（全部合成数据）：
 // 中英混杂、纯英文、emoji 混杂、超长 URL、无空格长串、多行换行、日韩文、RTL、代码片段。
-func shotVarietyMessages(chatID int64, now time.Time) []*tg.Message {
+func shotVarietyMessages(chatID int64, now time.Time) []*domain.Message {
 	texts := []struct {
 		out bool
 		t   string
@@ -393,80 +390,65 @@ func shotVarietyMessages(chatID int64, now time.Time) []*tg.Message {
 		{out: false, t: "代码片段：\nfunc main() {\n\tfmt.Println(\"hello, white sail\")\n}"},
 		{out: true, t: "数字与符号：价格 ¥1,299.00，折扣 8.5 折，税率 13%，电话 +86 138-0000-0000，邮箱 demo@example.com，版本 v0.1.0，SHA256: 0123abcd…"},
 	}
-	msgs := make([]*tg.Message, 0, len(texts))
+	msgs := make([]*domain.Message, 0, len(texts))
 	for i, x := range texts {
-		m := testutil.Msg(9000+i, chatID, x.t, shotTime(now, 0, 10, i))
+		opts := []testutil.MsgOption{testutil.From(chatID)}
 		if x.out {
-			m.Out = true
-		} else {
-			m.FromID = &tg.PeerUser{UserID: chatID}
+			opts = []testutil.MsgOption{testutil.Outgoing}
 		}
-		msgs = append(msgs, m)
+		msgs = append(msgs, testutil.NewMsg(9000+i, chatID, x.t, shotTime(now, 0, 10, i), opts...))
 	}
 	return msgs
 }
 
-// shotLongMessages 生成长文本样例 tg.Message（合成数据）：对方 300 字、自己 1000 字。
-func shotLongMessages(chatID int64, now time.Time) []*tg.Message {
-	a := testutil.Msg(9100, chatID, cnRepeat(300), shotTime(now, 0, 10, 10))
-	a.FromID = &tg.PeerUser{UserID: chatID}
-	b := testutil.Msg(9101, chatID, cnRepeat(1000), shotTime(now, 0, 10, 11))
-	b.Out = true
-	return []*tg.Message{a, b}
+// shotLongMessages 生成长文本样例 domain.Message（合成数据）：对方 300 字、自己 1000 字。
+func shotLongMessages(chatID int64, now time.Time) []*domain.Message {
+	a := testutil.NewMsg(9100, chatID, cnRepeat(300), shotTime(now, 0, 10, 10), testutil.From(chatID))
+	b := testutil.NewMsg(9101, chatID, cnRepeat(1000), shotTime(now, 0, 10, 11), testutil.Outgoing)
+	return []*domain.Message{a, b}
 }
 
-// shotMediaMessages 生成富媒体样例 tg.Message（全部合成数据，018-B / 019 §7）：
+// shotMediaMessages 生成富媒体样例 domain.Message（全部合成数据，018-B / 019 §7）：
 // photo（带 caption）、audio、video、file、link、other 各一条，incoming/outgoing 混合。
 // 缩略图未下载，媒体元数据经 app 投影为 ThumbHint 占位文案。
-func shotMediaMessages(chatID int64, now time.Time) []*tg.Message {
-	photo := testutil.Msg(9200, chatID, "周末爬山拍的照片 🏔️ 海拔 2400 米", shotTime(now, 0, 10, 20))
-	photo.FromID = &tg.PeerUser{UserID: chatID}
-	photo.Media = &tg.MessageMediaPhoto{Photo: &tg.Photo{
-		Sizes: []tg.PhotoSizeClass{&tg.PhotoSize{W: 1280, H: 960}},
-	}}
+func shotMediaMessages(chatID int64, now time.Time) []*domain.Message {
+	photo := testutil.NewMsg(9200, chatID, "周末爬山拍的照片 🏔️ 海拔 2400 米", shotTime(now, 0, 10, 20),
+		testutil.From(chatID),
+		testutil.Media(domain.KindPhoto, &domain.MessageMedia{Width: 1280, Height: 960}))
 
-	audio := testutil.Msg(9201, chatID, "", shotTime(now, 0, 10, 21))
-	audio.Out = true
-	audio.Media = &tg.MessageMediaDocument{Document: &tg.Document{
-		MimeType: "audio/ogg", Size: 83412,
-		Attributes: []tg.DocumentAttributeClass{
-			&tg.DocumentAttributeAudio{Duration: 42, Title: "语音消息.ogg"},
-		},
-	}}
+	audio := testutil.NewMsg(9201, chatID, "", shotTime(now, 0, 10, 21),
+		testutil.Outgoing,
+		testutil.Media(domain.KindAudio, &domain.MessageMedia{
+			FileName: "语音消息.ogg", MimeType: "audio/ogg", SizeBytes: 83412, DurationSec: 42,
+		}))
 
-	video := testutil.Msg(9202, chatID, "徒步路线视频", shotTime(now, 0, 10, 22))
-	video.FromID = &tg.PeerUser{UserID: chatID}
-	video.Media = &tg.MessageMediaDocument{Document: &tg.Document{
-		MimeType: "video/mp4", Size: 5767168,
-		Attributes: []tg.DocumentAttributeClass{
-			&tg.DocumentAttributeVideo{Duration: 95, W: 640, H: 360},
-			&tg.DocumentAttributeFilename{FileName: "hike-clip.mp4"},
-		},
-	}}
+	video := testutil.NewMsg(9202, chatID, "徒步路线视频", shotTime(now, 0, 10, 22),
+		testutil.From(chatID),
+		testutil.Media(domain.KindVideo, &domain.MessageMedia{
+			FileName: "hike-clip.mp4", MimeType: "video/mp4", SizeBytes: 5767168,
+			DurationSec: 95, Width: 640, Height: 360,
+		}))
 
-	file := testutil.Msg(9203, chatID, "", shotTime(now, 0, 10, 24))
-	file.Out = true
-	file.Media = &tg.MessageMediaDocument{Document: &tg.Document{
-		MimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-		Size:     1258291,
-		Attributes: []tg.DocumentAttributeClass{
-			&tg.DocumentAttributeFilename{FileName: "白帆需求文档-v3.docx"},
-		},
-	}}
+	file := testutil.NewMsg(9203, chatID, "", shotTime(now, 0, 10, 24),
+		testutil.Outgoing,
+		testutil.Media(domain.KindFile, &domain.MessageMedia{
+			FileName:  "白帆需求文档-v3.docx",
+			MimeType:  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+			SizeBytes: 1258291,
+		}))
 
-	link := testutil.Msg(9204, chatID, "", shotTime(now, 0, 10, 25))
-	link.FromID = &tg.PeerUser{UserID: chatID}
-	link.Media = &tg.MessageMediaWebPage{Webpage: &tg.WebPage{
-		URL:         "https://example.com/blog/white-sail-0.3-media",
-		Title:       "White Sail 0.3 发布：富媒体消息上线",
-		Description: "新版本支持图片、视频、音频、文件与链接预览，全部本地渲染，不上传任何服务器，欢迎体验并反馈问题。",
-	}}
+	link := testutil.NewMsg(9204, chatID, "", shotTime(now, 0, 10, 25),
+		testutil.From(chatID),
+		testutil.Media(domain.KindLink, &domain.MessageMedia{
+			URL:         "https://example.com/blog/white-sail-0.3-media",
+			Title:       "White Sail 0.3 发布：富媒体消息上线",
+			Description: "新版本支持图片、视频、音频、文件与链接预览，全部本地渲染，不上传任何服务器，欢迎体验并反馈问题。",
+		}))
 
-	other := testutil.Msg(9205, chatID, "", shotTime(now, 0, 10, 26))
-	other.Out = true
-	other.Media = &tg.MessageMediaUnsupported{}
+	other := testutil.NewMsg(9205, chatID, "", shotTime(now, 0, 10, 26),
+		testutil.Outgoing, testutil.Media(domain.KindOther, nil))
 
-	return []*tg.Message{photo, audio, video, file, link, other}
+	return []*domain.Message{photo, audio, video, file, link, other}
 }
 
 // cnRepeat 生成约 n 个汉字的合成长文（重复同一段落到目标字数）。
@@ -483,9 +465,9 @@ func cnRepeat(n int) string {
 	return string(s)
 }
 
-// shotConversation 生成一条合成会话的全部 tg.Message（按 Date 升序）。
+// shotConversation 生成一条合成会话的全部 domain.Message（按 Date 升序）。
 // 日期用真实 Unix 时间：今天的 DateLabel 投影为时间串，历史投影为「昨天 / MM-DD」。
-func shotConversation(chatID int64, title string, group bool, rounds, seed int, now time.Time) []*tg.Message {
+func shotConversation(chatID int64, title string, group bool, rounds, seed int, now time.Time) []*domain.Message {
 	peerLines := []string{
 		"在吗？想和你确认一下今天的安排。",
 		"我看过你昨天发的版本了，整体没问题。",
@@ -510,7 +492,7 @@ func shotConversation(chatID int64, title string, group bool, rounds, seed int, 
 		"好的，会议结论我整理进文档。",
 		"一起加油，收尾了。",
 	}
-	msgs := make([]*tg.Message, 0, rounds*2)
+	msgs := make([]*domain.Message, 0, rounds*2)
 	for r := 0; r < rounds; r++ {
 		dayOffset := 0
 		if r < rounds-6 {
@@ -523,14 +505,12 @@ func shotConversation(chatID int64, title string, group bool, rounds, seed int, 
 		if group {
 			fromID = int64(10 + (r+seed)%5)
 		}
-		peer := testutil.Msg(r*2+1, chatID, peerLines[(r+seed)%len(peerLines)],
-			shotTime(now, dayOffset, 9+r/6, (r*7)%60))
-		peer.FromID = &tg.PeerUser{UserID: fromID}
+		peer := testutil.NewMsg(r*2+1, chatID, peerLines[(r+seed)%len(peerLines)],
+			shotTime(now, dayOffset, 9+r/6, (r*7)%60), testutil.From(fromID))
 		msgs = append(msgs, peer)
 
-		me := testutil.Msg(r*2+2, chatID, meLines[(r*3+seed)%len(meLines)],
-			shotTime(now, dayOffset, 9+r/6, (r*7+3)%60))
-		me.Out = true
+		me := testutil.NewMsg(r*2+2, chatID, meLines[(r*3+seed)%len(meLines)],
+			shotTime(now, dayOffset, 9+r/6, (r*7+3)%60), testutil.Outgoing)
 		msgs = append(msgs, me)
 	}
 	return msgs

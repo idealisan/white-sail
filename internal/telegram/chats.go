@@ -13,12 +13,15 @@ import (
 	"github.com/gotd/td/telegram/message/peer"
 	"github.com/gotd/td/telegram/query"
 	"github.com/gotd/td/tg"
+
+	"github.com/idealisan/white-sail/internal/domain"
 )
 
 const defaultHistoryLimit = 20
 
 // Dialogs 拉取会话列表并按最近活动排序（AC-02）。
-func (c *client) Dialogs(ctx context.Context) ([]DialogEntry, error) {
+// 边界转换：tg 原始会话 / 实体 / 最后一条消息 → 充血 domain.Dialog。
+func (c *client) Dialogs(ctx context.Context) ([]domain.Dialog, error) {
 	started := time.Now()
 	slog.Info("telegram dialogs fetch")
 	elems, err := query.GetDialogs(c.api).Collect(ctx)
@@ -39,7 +42,8 @@ func (c *client) Dialogs(ctx context.Context) ([]DialogEntry, error) {
 	}
 	c.mu.Unlock()
 
-	out := make([]DialogEntry, 0, len(elems))
+	now := time.Now()
+	out := make([]domain.Dialog, 0, len(elems))
 	for _, e := range elems {
 		d, ok := e.Dialog.(*tg.Dialog)
 		if !ok {
@@ -50,27 +54,38 @@ func (c *client) Dialogs(ctx context.Context) ([]DialogEntry, error) {
 		if id == 0 {
 			id = idFromPeer(d.Peer)
 		}
-		entry := DialogEntry{Dialog: d, Last: last}
+		if id == 0 {
+			continue
+		}
+		chatType := domain.ChatGroup
+		title := ""
+		var user *tg.User
 		switch e.Peer.(type) {
 		case *tg.InputPeerUser:
+			chatType = domain.ChatPrivate
 			if u, ok := e.Entities.User(id); ok {
-				entry.User = u
+				user = u
+				title = userDisplayName(u)
 			}
 		default:
-			entry.Chat = chatFromEntities(id, e.Peer, e.Entities)
+			if ch := chatFromEntities(id, e.Peer, e.Entities); ch != nil {
+				chatType = chatKindOf(ch)
+				title = chatTitle(ch)
+			}
 		}
-		out = append(out, entry)
+		out = append(out, dialogFromTG(id, chatType, title, d, last, user, now.Unix()))
 	}
-	sort.SliceStable(out, func(i, j int) bool { return dialogDate(out[i]) > dialogDate(out[j]) })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].SortKey > out[j].SortKey })
 	slog.Info("telegram dialogs fetch ok", "count", len(out), "elapsed_ms", time.Since(started).Milliseconds())
 	return out, nil
 }
 
-func dialogDate(e DialogEntry) int {
-	if e.Last == nil {
-		return 0
+// userDisplayName 取用户展示名（适配器内联，避免为单个字段绕道 domain）。
+func userDisplayName(u *tg.User) string {
+	if u == nil {
+		return ""
 	}
-	return e.Last.Date
+	return userFromTG(u).DisplayName()
 }
 
 // chatFromEntities 按会话 ID 从实体集合中解析出群 / 频道 ChatClass；未知返回 nil。
@@ -91,9 +106,9 @@ func chatFromEntities(id int64, p tg.InputPeerClass, ent peer.Entities) tg.ChatC
 	return nil
 }
 
-// Self 返回当前登录账号的原始资料，用于左侧个人头像与设置页。
+// Self 返回当前登录账号的充血资料，用于左侧个人头像与设置页。
 // 生产客户端走 td.Client 内部存储；测试客户端（无 raw）走 users.getUsers(inputUserSelf)。
-func (c *client) Self(ctx context.Context) (*tg.User, error) {
+func (c *client) Self(ctx context.Context) (*domain.User, error) {
 	var u *tg.User
 	var err error
 	if c.raw != nil {
@@ -112,7 +127,7 @@ func (c *client) Self(ctx context.Context) (*tg.User, error) {
 		c.photos[u.ID] = photoID
 	}
 	c.mu.Unlock()
-	return u, nil
+	return userFromTG(u), nil
 }
 
 // profilePhotoID 从用户头像对象中取 photo ID；没有头像返回 0。
@@ -131,33 +146,33 @@ func chatPhotoID(photo tg.ChatPhotoClass) int64 {
 }
 
 // History 取最新 limit 条历史消息，按时间升序（旧 → 新）返回（AC-04）。
-func (c *client) History(ctx context.Context, chatID int64, limit int) ([]*tg.Message, error) {
+func (c *client) History(ctx context.Context, chatID int64, limit int) ([]*domain.Message, error) {
 	return c.history(ctx, chatID, 0, 0, 0, 0, limit)
 }
 
 // HistoryBefore 取指定时间之前的 limit 条历史消息（AC-04）。
-func (c *client) HistoryBefore(ctx context.Context, chatID int64, before int64, limit int) ([]*tg.Message, error) {
+func (c *client) HistoryBefore(ctx context.Context, chatID int64, before int64, limit int) ([]*domain.Message, error) {
 	return c.history(ctx, chatID, before, 0, 0, 0, limit)
 }
 
 // HistoryAfter 取指定消息之后（更新）的 limit 条消息（AC-04）。
-func (c *client) HistoryAfter(ctx context.Context, chatID int64, afterID int64, limit int) ([]*tg.Message, error) {
+func (c *client) HistoryAfter(ctx context.Context, chatID int64, afterID int64, limit int) ([]*domain.Message, error) {
 	return c.history(ctx, chatID, 0, afterID, 0, 0, limit)
 }
 
 // HistoryFrom 从 offsetID 这条消息（含）开始往更早方向取 limit 条，按时间升序返回。
-func (c *client) HistoryFrom(ctx context.Context, chatID int64, offsetID int64, limit int) ([]*tg.Message, error) {
+func (c *client) HistoryFrom(ctx context.Context, chatID int64, offsetID int64, limit int) ([]*domain.Message, error) {
 	return c.history(ctx, chatID, 0, 0, offsetID, 0, limit)
 }
 
 // HistoryAround 以 offsetId 消息为中心，向上/下各取约 limit/2 条（参照 Telegram
 // Desktop：offsetId=第一条未读、add_offset=-limit/2），按时间升序返回。
 // 这样第一条未读大致位于窗口中部，上方是已读历史、下方是未读。
-func (c *client) HistoryAround(ctx context.Context, chatID int64, offsetID int64, limit int) ([]*tg.Message, error) {
+func (c *client) HistoryAround(ctx context.Context, chatID int64, offsetID int64, limit int) ([]*domain.Message, error) {
 	return c.history(ctx, chatID, 0, 0, offsetID, -(limit / 2), limit)
 }
 
-func (c *client) history(ctx context.Context, chatID int64, before int64, afterID int64, offsetID int64, addOffset int, limit int) ([]*tg.Message, error) {
+func (c *client) history(ctx context.Context, chatID int64, before int64, afterID int64, offsetID int64, addOffset int, limit int) ([]*domain.Message, error) {
 	started := time.Now()
 	slog.Info("telegram history fetch", "chat_id", chatID, "before", before, "after_id", afterID, "limit", limit)
 	p, err := c.peer(chatID)
@@ -195,7 +210,7 @@ func (c *client) history(ctx context.Context, chatID int64, before int64, afterI
 	c.mu.Unlock()
 
 	selfID, hasSelf := c.selfInfo()
-	out := make([]*tg.Message, 0, len(msgs))
+	out := make([]*domain.Message, 0, len(msgs))
 	for _, m := range msgs {
 		msg, ok := m.(*tg.Message)
 		if !ok {
@@ -205,7 +220,7 @@ func (c *client) history(ctx context.Context, chatID int64, before int64, afterI
 		if msg.FromID == nil && hasSelf {
 			msg.SetFromID(&tg.PeerUser{UserID: selfID})
 		}
-		out = append(out, msg)
+		out = append(out, messageFromTG(msg))
 	}
 	// 服务端按时间倒序返回，store 的分页语义是升序。
 	slices.Reverse(out)
@@ -213,8 +228,8 @@ func (c *client) history(ctx context.Context, chatID int64, before int64, afterI
 	return out, nil
 }
 
-// SendText 发送文本消息，返回服务端确认后的消息（AC-05）。
-func (c *client) SendText(ctx context.Context, chatID int64, text string) (*tg.Message, error) {
+// SendText 发送文本消息，返回服务端确认后的充血消息（AC-05）。
+func (c *client) SendText(ctx context.Context, chatID int64, text string) (*domain.Message, error) {
 	started := time.Now()
 	slog.Info("telegram send_text", "chat_id", chatID, "text_len", len(text))
 	p, err := c.peer(chatID)
@@ -253,7 +268,7 @@ func (c *client) SendText(ctx context.Context, chatID int64, text string) (*tg.M
 		}
 	}
 	slog.Info("telegram send_text ok", "chat_id", chatID, "id", msg.ID, "elapsed_ms", time.Since(started).Milliseconds())
-	return msg, nil
+	return messageFromTG(msg), nil
 }
 
 // peerIDForInputPeer 按已解析的 InputPeer 类型构造消息 PeerID。

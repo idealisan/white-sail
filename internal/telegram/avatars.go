@@ -9,16 +9,9 @@ import (
 
 	"github.com/gotd/td/telegram/downloader"
 	"github.com/gotd/td/tg"
-)
 
-// PeersPage 是一次群成员 / 频道订阅者拉取的分页结果。
-type PeersPage struct {
-	Users  []*tg.User
-	Chats  []tg.ChatClass
-	Offset int
-	Total  int
-	Done   bool
-}
+	"github.com/idealisan/white-sail/internal/domain"
+)
 
 // avatarDownloader 是包级下载器：允许 CDN 重定向，避免头像下载失败。
 var avatarDownloader = downloader.NewDownloader().WithAllowCDN(true)
@@ -98,7 +91,8 @@ func (c *client) refreshPhotoID(ctx context.Context, peerID int64, p tg.InputPee
 }
 
 // Users 拉取一组用户资料（昵称、用户名、头像 photo ID），供群成员缓存使用。
-func (c *client) Users(ctx context.Context, ids []int64) ([]*tg.User, error) {
+// 边界转换：tg.User → 充血 domain.User。
+func (c *client) Users(ctx context.Context, ids []int64) ([]*domain.User, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -128,10 +122,10 @@ func (c *client) Users(ctx context.Context, ids []int64) ([]*tg.User, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.storeUsersLocked(res)
-	out := make([]*tg.User, 0, len(res))
+	out := make([]*domain.User, 0, len(res))
 	for _, uc := range res {
 		if u, ok := uc.(*tg.User); ok {
-			out = append(out, u)
+			out = append(out, userFromTG(u))
 		}
 	}
 	return out, nil
@@ -140,14 +134,14 @@ func (c *client) Users(ctx context.Context, ids []int64) ([]*tg.User, error) {
 // Peers 分页拉取群成员或频道订阅者，供群聊 / 频道消息头像与昵称使用。
 // 频道与超级群统一走 channels.getParticipants（搜成员用 Search 过滤器，
 // 否则用 Recent 过滤器）；普通群组暂不支持，直接返回完成。
-func (c *client) Peers(ctx context.Context, chatID int64, offset, limit int, query string) (PeersPage, error) {
+func (c *client) Peers(ctx context.Context, chatID int64, offset, limit int, query string) (domain.PeersPage, error) {
 	p, err := c.peer(chatID)
 	if err != nil {
-		return PeersPage{}, err
+		return domain.PeersPage{}, err
 	}
 	peer, ok := p.(*tg.InputPeerChannel)
 	if !ok {
-		return PeersPage{Done: true}, nil
+		return domain.PeersPage{Done: true}, nil
 	}
 	if limit <= 0 {
 		limit = 200
@@ -166,7 +160,7 @@ func (c *client) Peers(ctx context.Context, chatID int64, offset, limit int, que
 	})
 	if err != nil {
 		slog.Warn("telegram channel participants failed", "chat_id", chatID, "err", err)
-		return PeersPage{}, fmt.Errorf("读取成员: %w", err)
+		return domain.PeersPage{}, fmt.Errorf("读取成员: %w", err)
 	}
 	users, chats, total := parseChannelParticipants(res)
 	c.mu.Lock()
@@ -174,13 +168,12 @@ func (c *client) Peers(ctx context.Context, chatID int64, offset, limit int, que
 	c.storeChatsLocked(chats)
 	c.mu.Unlock()
 
-	members := make([]*tg.User, 0, len(users))
+	members := make([]*domain.User, 0, len(users))
 	for _, uc := range users {
 		if u, ok := uc.(*tg.User); ok {
-			members = append(members, u)
+			members = append(members, userFromTG(u))
 		}
 	}
-	groups := append([]tg.ChatClass(nil), chats...)
 	next := offset + len(users) + len(chats)
 	done := len(users) == 0 && len(chats) == 0
 	if !done && total > 0 && next >= total {
@@ -189,7 +182,7 @@ func (c *client) Peers(ctx context.Context, chatID int64, offset, limit int, que
 	slog.Info("telegram peers fetched", "chat_id", chatID, "offset", offset,
 		"count", len(users)+len(chats), "total", total, "done", done,
 		"elapsed_ms", time.Since(started).Milliseconds())
-	return PeersPage{Users: members, Chats: groups, Offset: next, Total: total, Done: done}, nil
+	return domain.PeersPage{Users: members, Offset: next, Total: total, Done: done}, nil
 }
 
 func parseChannelParticipants(res tg.ChannelsChannelParticipantsClass) ([]tg.UserClass, []tg.ChatClass, int) {

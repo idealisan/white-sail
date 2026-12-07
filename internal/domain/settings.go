@@ -1,10 +1,9 @@
-// Package domain 提供基于 gotd/td/tg 原始类型的纯函数。
+// Package domain 是纯领域层：充血实体、值类型与本地设置。
 //
-// 约定（docs/027）：
-//   - 不复制 gotd 的字段，不新建数据 struct；
-//   - 每个 tg 模型对应一个文件，该模型的所有行为函数都放这个文件；
-//   - 函数名不带类型前缀（Summary 而非 MessageSummary）；
-//   - 本包可依赖 gotd/td/tg；view / ui / tui 不得依赖本包。
+// 约定（docs/035 v2 D1）：
+//   - 不依赖 gotd/td；tg 原始类型只在 internal/telegram 适配器边界转换一次；
+//   - 领域对象自带展示行为与不变量，app/ui 只消费领域类型与 view 投影；
+//   - 缓存端口只传 RawMessage / RawUser / RawChat，TL 字节由适配器编解码。
 package domain
 
 // Settings 用户设置，全部持久化到 SQLite 的 state 表，不生成配置文件。

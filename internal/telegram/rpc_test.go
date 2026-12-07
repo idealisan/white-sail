@@ -12,6 +12,7 @@ import (
 	"github.com/gotd/td/tg"
 	"github.com/gotd/td/tgerr"
 
+	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/telegram/tdmock"
 )
 
@@ -161,9 +162,9 @@ func TestRPC_History(t *testing.T) {
 	if len(out) != 2 || out[0].ID != 1 || out[1].ID != 2 {
 		t.Fatalf("应按时间升序返回 [1,2]，实得 %v", out)
 	}
-	// FromID 为空的消息应补成自己（selfID=777）。
-	if out[0].FromID == nil || out[0].FromID.(*tg.PeerUser).UserID != 777 {
-		t.Fatalf("FromID 应补为 self 777: %+v", out[0].FromID)
+	// FromID 为空的消息应补成自己（selfID=777），转换后体现在 SenderID。
+	if out[0].SenderID != 777 {
+		t.Fatalf("SenderID 应补为 self 777: %+v", out[0].SenderID)
 	}
 	// 默认 limit 20。
 	req := inv.LastRequest().(*tg.MessagesGetHistoryRequest)
@@ -268,14 +269,14 @@ func TestRPC_SendText(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SendText: %v", err)
 	}
-	if !msg.Out || msg.ID != 555 || msg.Date != 1700000000 || msg.Message != "hello" {
+	if !msg.Out || msg.ID != 555 || msg.Date != 1700000000 || msg.Text != "hello" {
 		t.Fatalf("返回消息字段不符: %+v", msg)
 	}
-	if _, ok := msg.PeerID.(*tg.PeerChat); !ok || msg.PeerID.(*tg.PeerChat).ChatID != 5 {
-		t.Fatalf("PeerID 应是 PeerChat(5): %+v", msg.PeerID)
+	if msg.ChatID != 5 {
+		t.Fatalf("ChatID 应是 5: %+v", msg.ChatID)
 	}
-	if msg.FromID == nil || msg.FromID.(*tg.PeerUser).UserID != 777 {
-		t.Fatalf("FromID 应为 self 777: %+v", msg.FromID)
+	if msg.SenderID != 777 {
+		t.Fatalf("SenderID 应为 self 777: %+v", msg.SenderID)
 	}
 	req := inv.LastRequest().(*tg.MessagesSendMessageRequest)
 	if req.Message != "hello" || req.RandomID == 0 {
@@ -295,8 +296,8 @@ func TestRPC_SendTextShortSentAndError(t *testing.T) {
 	if msg.ID != 7 || msg.Date != 99 {
 		t.Fatalf("UpdateShortSentMessage 应取 ID/Date: %+v", msg)
 	}
-	if _, ok := msg.PeerID.(*tg.PeerUser); !ok {
-		t.Fatalf("user 会话 PeerID 应为 PeerUser: %+v", msg.PeerID)
+	if msg.ChatID != 42 {
+		t.Fatalf("user 会话 ChatID 应为 42: %+v", msg.ChatID)
 	}
 
 	inv2 := tdmock.New()
@@ -716,10 +717,10 @@ func TestUpdates_Handle(t *testing.T) {
 
 	type got struct {
 		chatID int64
-		msg    *tg.Message
+		msg    *domain.Message
 	}
 	ch := make(chan got, 8)
-	c.OnUpdate(func(chatID int64, m *tg.Message) { ch <- got{chatID, m} })
+	c.OnUpdate(func(chatID int64, m *domain.Message) { ch <- got{chatID, m} })
 
 	ctx := context.Background()
 	err := c.updates.Handle(ctx, &tg.Updates{
@@ -741,8 +742,8 @@ func TestUpdates_Handle(t *testing.T) {
 		t.Fatalf("第一条应为 chat 5 的消息 1: %+v", first)
 	}
 	// FromID 为空且已登录 → 补 self。
-	if first.msg.FromID == nil || first.msg.FromID.(*tg.PeerUser).UserID != 777 {
-		t.Fatalf("FromID 应补为 777: %+v", first.msg.FromID)
+	if first.msg.SenderID != 777 {
+		t.Fatalf("SenderID 应补为 777: %+v", first.msg.SenderID)
 	}
 	second := <-ch
 	if second.chatID != 6 || second.msg.ID != 2 {
@@ -770,7 +771,7 @@ func TestUpdates_ShortForms(t *testing.T) {
 		id     int
 	}
 	ch := make(chan got, 8)
-	c.OnUpdate(func(chatID int64, m *tg.Message) { ch <- got{chatID, m.ID} })
+	c.OnUpdate(func(chatID int64, m *domain.Message) { ch <- got{chatID, m.ID} })
 	ctx := context.Background()
 
 	// UpdateShortMessage：私聊消息，chatID 就是对方用户 ID。

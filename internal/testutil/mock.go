@@ -1,14 +1,15 @@
 // Package testutil 提供统一的测试 mock：telegram.Client / store.Store / cache.Store
-// 的内存实现，以及构造合成 tg.* 数据的 helper。
+// 的内存实现，以及构造合成充血领域对象的 helper。
 //
 // 约定：所有测试（app / ui / tui）都应从这里取 mock，让数据经过真实的
 // app 投影链路，而不是直接拼 view.MessageRow 等局部数据。所有数据均为合成数据，
-// 不接触真实用户消息、联系人或媒体内容。
+// 不接触真实用户消息、联系人或媒体内容；本包不导入 gotd/td。
 package testutil
 
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -16,8 +17,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/gotd/td/tg"
 
 	"github.com/idealisan/white-sail/internal/cache"
 	"github.com/idealisan/white-sail/internal/domain"
@@ -28,37 +27,86 @@ import (
 
 // ---------- 合成数据 helper ----------
 
-// Msg 构造一条合成消息。
-func Msg(id int, chatID int64, text string, unix int64) *tg.Message {
-	return &tg.Message{
-		ID: id, Message: text, Date: int(unix),
-		PeerID: &tg.PeerChat{ChatID: chatID},
-		FromID: &tg.PeerUser{UserID: 1},
+// freshMessage 复制消息并通过适配器重算 Raw，保证测试里「字段 → TL」一致。
+func freshMessage(m *domain.Message) *domain.Message {
+	if m == nil {
+		return nil
+	}
+	cp := *m
+	if raw, err := telegram.EncodeMessageFromDomain(&cp); err == nil {
+		cp.Raw = raw
+	}
+	return &cp
+}
+
+func freshUser(u *domain.User) *domain.User {
+	if u == nil {
+		return nil
+	}
+	cp := *u
+	if raw, err := telegram.EncodeUserFromDomain(&cp); err == nil {
+		cp.Raw = raw
+	}
+	return &cp
+}
+
+func freshMessages(msgs []*domain.Message) []*domain.Message {
+	out := make([]*domain.Message, 0, len(msgs))
+	for _, m := range msgs {
+		out = append(out, freshMessage(m))
+	}
+	return out
+}
+
+// Msg 构造一条合成充血消息。
+func Msg(id int, chatID int64, text string, unix int64) *domain.Message {
+	return freshMessage(&domain.Message{
+		ID: id, ChatID: chatID, SenderID: 1, Text: text, Date: unix,
+		Kind: domain.KindText, Status: domain.StatusSent,
+	})
+}
+
+// User 构造一个合成充血用户（可设置 self 标记）。
+func User(id int64, first, last string, self bool) *domain.User {
+	return freshUser(&domain.User{ID: id, FirstName: first, LastName: last, Self: self})
+}
+
+// Dialog 构造一个合成 domain.Dialog（已读位置与未读数）。
+func Dialog(topMessage, readInboxMaxID, unread int) domain.Dialog {
+	return domain.Dialog{
+		LastMessageID:  int64(topMessage),
+		ReadInboxMaxID: int64(readInboxMaxID),
+		UnreadCount:    unread,
 	}
 }
 
-// User 构造一个合成用户（可设置 self 标记）。
-func User(id int64, first, last string, self bool) *tg.User {
-	u := &tg.User{ID: id, FirstName: first, LastName: last}
-	if self {
-		u.SetSelf(true)
+// PrivateDialog 构造私聊 domain.Dialog（User + Last）。
+func PrivateDialog(d domain.Dialog, u *domain.User, last *domain.Message) domain.Dialog {
+	d.Type = domain.ChatPrivate
+	d.User = u
+	if u != nil {
+		d.ID = u.ID
+		d.Title = u.DisplayName()
 	}
-	return u
+	d.Last = last
+	if last != nil {
+		d.SortKey = last.Date
+		d.RawLast = last.Raw
+	}
+	return d
 }
 
-// Dialog 构造一个合成 Dialog（设置已读位置与最后一条 ID）。
-func Dialog(topMessage, readInboxMaxID, unread int) *tg.Dialog {
-	return &tg.Dialog{TopMessage: topMessage, ReadInboxMaxID: readInboxMaxID, UnreadCount: unread}
-}
-
-// PrivateDialog 构造私聊 DialogEntry（User + Last）。
-func PrivateDialog(d *tg.Dialog, u *tg.User, last *tg.Message) telegram.DialogEntry {
-	return telegram.DialogEntry{Dialog: d, User: u, Last: last}
-}
-
-// ChannelDialog 构造频道/群 DialogEntry（Chat + Last）。
-func ChannelDialog(d *tg.Dialog, ch *tg.Channel, last *tg.Message) telegram.DialogEntry {
-	return telegram.DialogEntry{Dialog: d, Chat: ch, Last: last}
+// ChannelDialog 构造群 / 频道 domain.Dialog（ID + 标题 + Last）。
+func ChannelDialog(d domain.Dialog, id int64, title string, last *domain.Message) domain.Dialog {
+	d.Type = domain.ChatGroup
+	d.ID = id
+	d.Title = title
+	d.Last = last
+	if last != nil {
+		d.SortKey = last.Date
+		d.RawLast = last.Raw
+	}
+	return d
 }
 
 // ---------- telegram.Client mock ----------
@@ -67,22 +115,22 @@ func ChannelDialog(d *tg.Dialog, ch *tg.Channel, last *tg.Message) telegram.Dial
 type Client struct {
 	mu sync.Mutex
 
-	DialogsResult []telegram.DialogEntry
+	DialogsResult []domain.Dialog
 	DialogsErr    error
-	SelfResult    *tg.User
+	SelfResult    *domain.User
 	AvatarResult  []byte
-	UsersResult   map[int64]*tg.User
+	UsersResult   map[int64]*domain.User
 	AuthResult    telegram.AuthFlow // nil 时用默认 AuthFlow
 	Starts        int               // 记录 Start 调用次数
 	Options       telegram.Options  // NewClient 时记录的选项
 
-	HistoryFn       func(chatID int64, limit int) ([]*tg.Message, error)
-	HistoryBeforeFn func(chatID int64, before int64, limit int) ([]*tg.Message, error)
-	HistoryAfterFn  func(chatID int64, afterID int64, limit int) ([]*tg.Message, error)
-	HistoryAroundFn func(chatID int64, offsetID int64, limit int) ([]*tg.Message, error)
-	SendTextFn      func(chatID int64, text string) (*tg.Message, error)
+	HistoryFn       func(chatID int64, limit int) ([]*domain.Message, error)
+	HistoryBeforeFn func(chatID int64, before int64, limit int) ([]*domain.Message, error)
+	HistoryAfterFn  func(chatID int64, afterID int64, limit int) ([]*domain.Message, error)
+	HistoryAroundFn func(chatID int64, offsetID int64, limit int) ([]*domain.Message, error)
+	SendTextFn      func(chatID int64, text string) (*domain.Message, error)
 
-	callback   func(int64, *tg.Message)
+	callback   func(int64, *domain.Message)
 	StartBlock chan struct{}
 }
 
@@ -104,71 +152,85 @@ func (c *Client) Start(ctx context.Context) error {
 	}
 	return nil
 }
-func (c *Client) Dialogs(context.Context) ([]telegram.DialogEntry, error) {
-	return c.DialogsResult, c.DialogsErr
+func (c *Client) Dialogs(context.Context) ([]domain.Dialog, error) {
+	out := make([]domain.Dialog, len(c.DialogsResult))
+	copy(out, c.DialogsResult)
+	for i := range out {
+		out[i].User = freshUser(out[i].User)
+		out[i].Last = freshMessage(out[i].Last)
+		if out[i].Last != nil {
+			out[i].RawLast = out[i].Last.Raw
+		}
+	}
+	return out, c.DialogsErr
 }
-func (c *Client) Self(context.Context) (*tg.User, error) {
+func (c *Client) Self(context.Context) (*domain.User, error) {
 	if c.SelfResult != nil {
-		return c.SelfResult, nil
+		return freshUser(c.SelfResult), nil
 	}
 	return User(1, "合成", "本人", true), nil
 }
 func (c *Client) Avatar(context.Context, int64) ([]byte, error) { return c.AvatarResult, nil }
-func (c *Client) Users(_ context.Context, ids []int64) ([]*tg.User, error) {
-	out := make([]*tg.User, 0, len(ids))
+func (c *Client) Users(_ context.Context, ids []int64) ([]*domain.User, error) {
+	out := make([]*domain.User, 0, len(ids))
 	for _, id := range ids {
 		if u := c.UsersResult[id]; u != nil {
-			out = append(out, u)
+			out = append(out, freshUser(u))
 		}
 	}
 	return out, nil
 }
-func (c *Client) Peers(context.Context, int64, int, int, string) (telegram.PeersPage, error) {
-	return telegram.PeersPage{Done: true}, nil
+func (c *Client) Peers(context.Context, int64, int, int, string) (domain.PeersPage, error) {
+	return domain.PeersPage{Done: true}, nil
 }
-func (c *Client) History(_ context.Context, chatID int64, limit int) ([]*tg.Message, error) {
+func (c *Client) History(_ context.Context, chatID int64, limit int) ([]*domain.Message, error) {
 	if c.HistoryFn != nil {
-		return c.HistoryFn(chatID, limit)
+		msgs, err := c.HistoryFn(chatID, limit)
+		return freshMessages(msgs), err
 	}
 	return nil, nil
 }
-func (c *Client) HistoryBefore(_ context.Context, chatID int64, before int64, limit int) ([]*tg.Message, error) {
+func (c *Client) HistoryBefore(_ context.Context, chatID int64, before int64, limit int) ([]*domain.Message, error) {
 	if c.HistoryBeforeFn != nil {
-		return c.HistoryBeforeFn(chatID, before, limit)
+		msgs, err := c.HistoryBeforeFn(chatID, before, limit)
+		return freshMessages(msgs), err
 	}
 	return nil, nil
 }
-func (c *Client) HistoryAfter(_ context.Context, chatID int64, afterID int64, limit int) ([]*tg.Message, error) {
+func (c *Client) HistoryAfter(_ context.Context, chatID int64, afterID int64, limit int) ([]*domain.Message, error) {
 	if c.HistoryAfterFn != nil {
-		return c.HistoryAfterFn(chatID, afterID, limit)
+		msgs, err := c.HistoryAfterFn(chatID, afterID, limit)
+		return freshMessages(msgs), err
 	}
 	return nil, nil
 }
-func (c *Client) HistoryAround(_ context.Context, chatID int64, offsetID int64, limit int) ([]*tg.Message, error) {
+func (c *Client) HistoryAround(_ context.Context, chatID int64, offsetID int64, limit int) ([]*domain.Message, error) {
 	if c.HistoryAroundFn != nil {
-		return c.HistoryAroundFn(chatID, offsetID, limit)
+		msgs, err := c.HistoryAroundFn(chatID, offsetID, limit)
+		return freshMessages(msgs), err
 	}
 	return nil, nil
 }
-func (c *Client) SendText(_ context.Context, chatID int64, text string) (*tg.Message, error) {
+func (c *Client) SendText(_ context.Context, chatID int64, text string) (*domain.Message, error) {
 	if c.SendTextFn != nil {
-		return c.SendTextFn(chatID, text)
+		m, err := c.SendTextFn(chatID, text)
+		return freshMessage(m), err
 	}
 	return Msg(99, chatID, text, 1700000000), nil
 }
-func (c *Client) OnUpdate(cb func(int64, *tg.Message)) {
+func (c *Client) OnUpdate(cb func(int64, *domain.Message)) {
 	c.mu.Lock()
 	c.callback = cb
 	c.mu.Unlock()
 }
 
 // Emit 模拟服务端推送一条实时消息（合成数据）。
-func (c *Client) Emit(chatID int64, m *tg.Message) {
+func (c *Client) Emit(chatID int64, m *domain.Message) {
 	c.mu.Lock()
 	cb := c.callback
 	c.mu.Unlock()
 	if cb != nil {
-		cb(chatID, m)
+		cb(chatID, freshMessage(m))
 	}
 }
 func (c *Client) Close() error { return nil }
@@ -239,21 +301,32 @@ func (s *Store) Close() error { return nil }
 // ---------- cache.Store mock ----------
 
 // Cache 是 cache.Store 的内存实现，消息按 (Date,ID) 升序维护。
+// 与生产实现一致：只接受 Raw 非空的全保真条目。
 type Cache struct {
 	mu       sync.Mutex
-	Messages map[int64][]*tg.Message
-	Users    map[int64]*tg.User
+	Messages map[int64][]domain.RawMessage
+	Users    map[int64]domain.RawUser
+	Chats    map[int64]domain.RawChat
 	Files    map[string][]byte
 }
 
 func NewCache() *Cache {
 	return &Cache{
-		Messages: make(map[int64][]*tg.Message),
-		Users:    make(map[int64]*tg.User),
+		Messages: make(map[int64][]domain.RawMessage),
+		Users:    make(map[int64]domain.RawUser),
+		Chats:    make(map[int64]domain.RawChat),
 		Files:    make(map[string][]byte),
 	}
 }
-func (c *Cache) LoadMessage(_ context.Context, chatID int64, id int) (*tg.Message, bool, error) {
+
+func rawLess(a, b domain.RawMessage) bool {
+	if a.Date != b.Date {
+		return a.Date < b.Date
+	}
+	return a.ID < b.ID
+}
+
+func (c *Cache) LoadMessage(_ context.Context, chatID int64, id int) (domain.RawMessage, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, m := range c.Messages[chatID] {
@@ -261,16 +334,16 @@ func (c *Cache) LoadMessage(_ context.Context, chatID int64, id int) (*tg.Messag
 			return m, true, nil
 		}
 	}
-	return nil, false, nil
+	return domain.RawMessage{}, false, nil
 }
-func (c *Cache) SaveMessages(_ context.Context, msgs ...*tg.Message) error {
+func (c *Cache) SaveMessages(_ context.Context, msgs ...domain.RawMessage) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, m := range msgs {
-		if m == nil {
-			continue
+		if len(m.Raw) == 0 {
+			return fmt.Errorf("testutil: 拒绝空 Raw 消息 %d", m.ID)
 		}
-		chatID := domain.ChatID(m)
+		chatID := m.ChatID
 		items := c.Messages[chatID]
 		found := false
 		for i := range items {
@@ -283,7 +356,7 @@ func (c *Cache) SaveMessages(_ context.Context, msgs ...*tg.Message) error {
 		if !found {
 			items = append(items, m)
 		}
-		sort.Slice(items, func(i, j int) bool { return domain.Before(items[i], items[j]) })
+		sort.Slice(items, func(i, j int) bool { return rawLess(items[i], items[j]) })
 		c.Messages[chatID] = items
 	}
 	return nil
@@ -300,19 +373,19 @@ func (c *Cache) DeleteMessage(_ context.Context, chatID int64, id int) error {
 	c.Messages[chatID] = out
 	return nil
 }
-func (c *Cache) History(_ context.Context, chatID int64, limit int) ([]*tg.Message, error) {
+func (c *Cache) History(_ context.Context, chatID int64, limit int) ([]domain.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	items := append([]*tg.Message(nil), c.Messages[chatID]...)
+	items := append([]domain.RawMessage(nil), c.Messages[chatID]...)
 	if limit > 0 && len(items) > limit {
 		items = items[len(items)-limit:]
 	}
 	return items, nil
 }
-func (c *Cache) LoadBefore(_ context.Context, chatID int64, beforeID int, limit int) ([]*tg.Message, error) {
+func (c *Cache) LoadBefore(_ context.Context, chatID int64, beforeID int, limit int) ([]domain.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := make([]*tg.Message, 0)
+	out := make([]domain.RawMessage, 0)
 	for _, m := range c.Messages[chatID] {
 		if m.ID < beforeID {
 			out = append(out, m)
@@ -323,10 +396,10 @@ func (c *Cache) LoadBefore(_ context.Context, chatID int64, beforeID int, limit 
 	}
 	return out, nil
 }
-func (c *Cache) LoadAfter(_ context.Context, chatID int64, afterID int, limit int) ([]*tg.Message, error) {
+func (c *Cache) LoadAfter(_ context.Context, chatID int64, afterID int, limit int) ([]domain.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := make([]*tg.Message, 0)
+	out := make([]domain.RawMessage, 0)
 	for _, m := range c.Messages[chatID] {
 		if m.ID > afterID {
 			out = append(out, m)
@@ -337,35 +410,50 @@ func (c *Cache) LoadAfter(_ context.Context, chatID int64, afterID int, limit in
 	}
 	return out, nil
 }
-func (c *Cache) LastMessage(_ context.Context, chatID int64, id int) (*tg.Message, error) {
+func (c *Cache) LastMessage(_ context.Context, chatID int64, id int) (*domain.RawMessage, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, m := range c.Messages[chatID] {
 		if m.ID == id {
-			return m, nil
+			cp := m
+			return &cp, nil
 		}
 	}
 	return nil, nil
 }
-func (c *Cache) SaveUsers(_ context.Context, users ...*tg.User) error {
+func (c *Cache) SaveUsers(_ context.Context, users ...domain.RawUser) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, u := range users {
-		if u != nil {
+		if u.ID != 0 {
 			c.Users[u.ID] = u
 		}
 	}
 	return nil
 }
-func (c *Cache) FindUser(_ context.Context, id int64) (*tg.User, bool, error) {
+func (c *Cache) FindUser(_ context.Context, id int64) (domain.RawUser, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	u, ok := c.Users[id]
 	return u, ok, nil
 }
-func (c *Cache) SaveChats(context.Context, ...tg.ChatClass) error            { return nil }
-func (c *Cache) FindChat(context.Context, int64) (tg.ChatClass, bool, error) { return nil, false, nil }
-func (c *Cache) LoadFile(context.Context, string) ([]byte, bool, error)      { return nil, false, nil }
+func (c *Cache) SaveChats(_ context.Context, chats ...domain.RawChat) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, ch := range chats {
+		if ch.ID != 0 {
+			c.Chats[ch.ID] = ch
+		}
+	}
+	return nil
+}
+func (c *Cache) FindChat(_ context.Context, id int64) (domain.RawChat, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ch, ok := c.Chats[id]
+	return ch, ok, nil
+}
+func (c *Cache) LoadFile(context.Context, string) ([]byte, bool, error) { return nil, false, nil }
 func (c *Cache) SaveFile(_ context.Context, f cache.FileEntry, data []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -448,24 +536,30 @@ func PNG(r, g, b uint8) []byte {
 // ---------- 消息 option helper ----------
 
 // MsgOption 定制 Msg 生成的消息。
-type MsgOption func(*tg.Message)
+type MsgOption func(*domain.Message)
 
-func Outgoing(m *tg.Message)  { m.Out = true }
-func From(id int64) MsgOption { return func(m *tg.Message) { m.FromID = &tg.PeerUser{UserID: id} } }
-func Media(media tg.MessageMediaClass) MsgOption {
-	return func(m *tg.Message) { m.Media = media }
+func Outgoing(m *domain.Message) { m.Out = true }
+func From(id int64) MsgOption    { return func(m *domain.Message) { m.SenderID = id } }
+
+// Media 设置富媒体种类与展示元数据。
+func Media(kind domain.MessageKind, media *domain.MessageMedia) MsgOption {
+	return func(m *domain.Message) {
+		m.Kind = kind
+		m.Media = media
+	}
 }
+
 func PhotoMsg(w, h int) MsgOption {
-	return Media(&tg.MessageMediaPhoto{Photo: &tg.Photo{Sizes: []tg.PhotoSizeClass{&tg.PhotoSize{W: w, H: h}}}})
+	return Media(domain.KindPhoto, &domain.MessageMedia{Width: w, Height: h})
 }
 
 // NewMsg 用 option 构造合成消息（Msg 的增强版）。
-func NewMsg(id int, chatID int64, text string, unix int64, opts ...MsgOption) *tg.Message {
+func NewMsg(id int, chatID int64, text string, unix int64, opts ...MsgOption) *domain.Message {
 	m := Msg(id, chatID, text, unix)
 	for _, o := range opts {
 		o(m)
 	}
-	return m
+	return freshMessage(m)
 }
 
 // HasMessage 判断状态里的消息行是否含指定 ID 与状态。

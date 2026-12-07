@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/gotd/td/tg"
 
 	domapp "github.com/idealisan/white-sail/internal/app"
+	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/testutil"
@@ -57,23 +57,23 @@ func TestMockDrivenMainScreen(t *testing.T) {
 	}
 	ca := testutil.NewCache()
 	if err := ca.SaveMessages(t.Context(),
-		testutil.Msg(1, chatID, "评审改到下午三点", now.Add(-2*time.Minute).Unix()),
-		mockPhoto(2, chatID, now.Add(-time.Minute).Unix()),
+		testutil.Msg(1, chatID, "评审改到下午三点", now.Add(-2*time.Minute).Unix()).RawMessage(),
+		mockPhoto(2, chatID, now.Add(-time.Minute).Unix()).RawMessage(),
 	); err != nil {
 		t.Fatal(err)
 	}
 
 	cli := &testutil.Client{
 		AvatarResult: syntheticMockPNG(t, 80, 120, 200),
-		DialogsResult: []telegram.DialogEntry{
+		DialogsResult: []domain.Dialog{
 			testutil.PrivateDialog(
 				testutil.Dialog(2, 1, 3),
 				testutil.User(chatID, "合成用户", "甲", false),
 				mockPhoto(2, chatID, now.Add(-time.Minute).Unix()),
 			),
 		},
-		HistoryFn: func(int64, int) ([]*tg.Message, error) {
-			return []*tg.Message{
+		HistoryFn: func(int64, int) ([]*domain.Message, error) {
+			return []*domain.Message{
 				testutil.Msg(1, chatID, "评审改到下午三点", now.Add(-2*time.Minute).Unix()),
 				mockPhoto(2, chatID, now.Add(-time.Minute).Unix()),
 			}, nil
@@ -170,7 +170,7 @@ func TestMockDrivenSendTextRoundTrip(t *testing.T) {
 	release := make(chan struct{})
 
 	cli := &testutil.Client{
-		SendTextFn: func(chatID int64, text string) (*tg.Message, error) {
+		SendTextFn: func(chatID int64, text string) (*domain.Message, error) {
 			called <- struct{}{}
 			<-release
 			m := testutil.Msg(99, chatID, text, time.Now().Unix())

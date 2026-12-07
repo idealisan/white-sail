@@ -6,18 +6,15 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/gotd/td/tg"
-
-	"github.com/idealisan/white-sail/internal/cache"
 	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/telegram"
+	"github.com/idealisan/white-sail/internal/testutil"
 	"github.com/idealisan/white-sail/internal/view"
 )
 
@@ -96,192 +93,10 @@ func (s *fakeStore) SaveChats(in []store.ChatRecord) error {
 	return nil
 }
 
-// fakeCache 是 cache.Store 的内存实现：消息按 chat 分组，按 (Date, ID) 升序。
-// 只用于测试，所有消息都是合成数据。
-type fakeCache struct {
-	mu       sync.Mutex
-	messages map[int64][]*tg.Message
-	users    map[int64]*tg.User
-	chats    map[int64]tg.ChatClass
-	files    map[string][]byte
-	closed   bool
-}
+// fakeCache 直接复用 testutil 的字节缓存 mock。
+type fakeCache = testutil.Cache
 
-func newFakeCache() *fakeCache {
-	return &fakeCache{
-		messages: make(map[int64][]*tg.Message),
-		users:    make(map[int64]*tg.User),
-		chats:    make(map[int64]tg.ChatClass),
-		files:    make(map[string][]byte),
-	}
-}
-
-func (c *fakeCache) LoadMessage(_ context.Context, chatID int64, id int) (*tg.Message, bool, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, m := range c.messages[chatID] {
-		if m.ID == id {
-			return m, true, nil
-		}
-	}
-	return nil, false, nil
-}
-
-func (c *fakeCache) SaveMessages(_ context.Context, msgs ...*tg.Message) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, m := range msgs {
-		if m == nil {
-			continue
-		}
-		chatID := domain.ChatID(m)
-		items := c.messages[chatID]
-		found := false
-		for i := range items {
-			if items[i].ID == m.ID {
-				items[i] = m
-				found = true
-				break
-			}
-		}
-		if !found {
-			items = append(items, m)
-		}
-		sort.Slice(items, func(i, j int) bool { return domain.Before(items[i], items[j]) })
-		c.messages[chatID] = items
-	}
-	return nil
-}
-
-func (c *fakeCache) DeleteMessage(_ context.Context, chatID int64, id int) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	items := c.messages[chatID]
-	out := items[:0]
-	for _, m := range items {
-		if m.ID != id {
-			out = append(out, m)
-		}
-	}
-	c.messages[chatID] = out
-	return nil
-}
-
-func (c *fakeCache) History(_ context.Context, chatID int64, limit int) ([]*tg.Message, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	items := append([]*tg.Message(nil), c.messages[chatID]...)
-	sort.Slice(items, func(i, j int) bool { return domain.Before(items[i], items[j]) })
-	if limit > 0 && len(items) > limit {
-		items = items[len(items)-limit:]
-	}
-	return items, nil
-}
-
-func (c *fakeCache) LoadBefore(_ context.Context, chatID int64, beforeID int, limit int) ([]*tg.Message, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	out := make([]*tg.Message, 0)
-	for _, m := range c.messages[chatID] {
-		if m.ID < beforeID {
-			out = append(out, m)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return domain.Before(out[i], out[j]) })
-	if limit > 0 && len(out) > limit {
-		out = out[len(out)-limit:]
-	}
-	return out, nil
-}
-
-func (c *fakeCache) LoadAfter(_ context.Context, chatID int64, afterID int, limit int) ([]*tg.Message, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	out := make([]*tg.Message, 0)
-	for _, m := range c.messages[chatID] {
-		if m.ID > afterID {
-			out = append(out, m)
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return domain.Before(out[i], out[j]) })
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
-	}
-	return out, nil
-}
-
-func (c *fakeCache) LastMessage(_ context.Context, chatID int64, id int) (*tg.Message, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, m := range c.messages[chatID] {
-		if m.ID == id {
-			return m, nil
-		}
-	}
-	return nil, nil
-}
-
-func (c *fakeCache) SaveUsers(_ context.Context, users ...*tg.User) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, u := range users {
-		if u != nil {
-			c.users[u.ID] = u
-		}
-	}
-	return nil
-}
-
-func (c *fakeCache) FindUser(_ context.Context, id int64) (*tg.User, bool, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	u, ok := c.users[id]
-	return u, ok, nil
-}
-
-func (c *fakeCache) SaveChats(_ context.Context, chats ...tg.ChatClass) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, chat := range chats {
-		if chat == nil {
-			continue
-		}
-		c.chats[domain.ChatIDOf(chat)] = chat
-	}
-	return nil
-}
-
-func (c *fakeCache) FindChat(_ context.Context, id int64) (tg.ChatClass, bool, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	chat, ok := c.chats[id]
-	return chat, ok, nil
-}
-
-func (c *fakeCache) LoadFile(_ context.Context, id string) ([]byte, bool, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	data, ok := c.files[id]
-	return data, ok, nil
-}
-
-func (c *fakeCache) SaveFile(_ context.Context, f cache.FileEntry, data []byte) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.files[f.ID] = append([]byte(nil), data...)
-	return nil
-}
-
-func (c *fakeCache) Size(context.Context) (int64, error) { return 0, nil }
-
-func (c *fakeCache) Evict(context.Context, int64) (int64, error) { return 0, nil }
-
-func (c *fakeCache) Close() error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.closed = true
-	return nil
-}
+func newFakeCache() *fakeCache { return testutil.NewCache() }
 
 func (s *fakeStore) Close() error {
 	s.mu.Lock()
@@ -311,16 +126,16 @@ func (f *fakeAuth) Password(context.Context, string) error { return f.passwordEr
 type fakeClient struct {
 	mu            sync.Mutex
 	auth          *fakeAuth
-	dialogs       []telegram.DialogEntry
-	history       func(int64, int) ([]*tg.Message, error)
-	historyBefore func(int64, int64, int) ([]*tg.Message, error)
-	historyAfter  func(int64, int64, int) ([]*tg.Message, error)
-	historyAround func(int64, int64, int) ([]*tg.Message, error)
-	self          *tg.User
-	users         func([]int64) ([]*tg.User, error)
+	dialogs       []domain.Dialog
+	history       func(int64, int) ([]*domain.Message, error)
+	historyBefore func(int64, int64, int) ([]*domain.Message, error)
+	historyAfter  func(int64, int64, int) ([]*domain.Message, error)
+	historyAround func(int64, int64, int) ([]*domain.Message, error)
+	self          *domain.User
+	users         func([]int64) ([]*domain.User, error)
 	avatar        func(int64) ([]byte, error)
-	send          func(int64, string) (*tg.Message, error)
-	callback      func(int64, *tg.Message)
+	send          func(int64, string) (*domain.Message, error)
+	callback      func(int64, *domain.Message)
 	startBlock    chan struct{}
 	captured      telegram.Options
 	starts        int
@@ -354,39 +169,39 @@ func (f *fakeClient) Start(ctx context.Context) error {
 	return nil
 }
 
-func (f *fakeClient) Dialogs(context.Context) ([]telegram.DialogEntry, error) {
+func (f *fakeClient) Dialogs(context.Context) ([]domain.Dialog, error) {
 	return f.dialogs, nil
 }
 
-func (f *fakeClient) History(_ context.Context, chatID int64, limit int) ([]*tg.Message, error) {
+func (f *fakeClient) History(_ context.Context, chatID int64, limit int) ([]*domain.Message, error) {
 	if f.history != nil {
 		return f.history(chatID, limit)
 	}
 	return nil, nil
 }
 
-func (f *fakeClient) HistoryBefore(_ context.Context, chatID int64, before int64, limit int) ([]*tg.Message, error) {
+func (f *fakeClient) HistoryBefore(_ context.Context, chatID int64, before int64, limit int) ([]*domain.Message, error) {
 	if f.historyBefore != nil {
 		return f.historyBefore(chatID, before, limit)
 	}
 	return nil, nil
 }
 
-func (f *fakeClient) HistoryAfter(_ context.Context, chatID int64, afterID int64, limit int) ([]*tg.Message, error) {
+func (f *fakeClient) HistoryAfter(_ context.Context, chatID int64, afterID int64, limit int) ([]*domain.Message, error) {
 	if f.historyAfter != nil {
 		return f.historyAfter(chatID, afterID, limit)
 	}
 	return nil, nil
 }
 
-func (f *fakeClient) HistoryAround(_ context.Context, chatID int64, offsetID int64, limit int) ([]*tg.Message, error) {
+func (f *fakeClient) HistoryAround(_ context.Context, chatID int64, offsetID int64, limit int) ([]*domain.Message, error) {
 	if f.historyAround != nil {
 		return f.historyAround(chatID, offsetID, limit)
 	}
 	return nil, nil
 }
 
-func (f *fakeClient) Self(context.Context) (*tg.User, error) {
+func (f *fakeClient) Self(context.Context) (*domain.User, error) {
 	return f.self, nil
 }
 
@@ -397,34 +212,34 @@ func (f *fakeClient) Avatar(_ context.Context, chatID int64) ([]byte, error) {
 	return nil, nil
 }
 
-func (f *fakeClient) Users(_ context.Context, ids []int64) ([]*tg.User, error) {
+func (f *fakeClient) Users(_ context.Context, ids []int64) ([]*domain.User, error) {
 	if f.users != nil {
 		return f.users(ids)
 	}
 	return nil, nil
 }
 
-func (f *fakeClient) Peers(context.Context, int64, int, int, string) (telegram.PeersPage, error) {
-	return telegram.PeersPage{Done: true}, nil
+func (f *fakeClient) Peers(context.Context, int64, int, int, string) (domain.PeersPage, error) {
+	return domain.PeersPage{Done: true}, nil
 }
 
-func (f *fakeClient) SendText(_ context.Context, chatID int64, text string) (*tg.Message, error) {
+func (f *fakeClient) SendText(_ context.Context, chatID int64, text string) (*domain.Message, error) {
 	if f.send != nil {
 		return f.send(chatID, text)
 	}
-	return &tg.Message{
-		ID: 99, Message: text, Date: int(time.Now().Unix()), Out: true,
-		PeerID: &tg.PeerChat{ChatID: chatID},
+	return &domain.Message{
+		ID: 99, ChatID: chatID, Text: text, Date: time.Now().Unix(), Out: true,
+		Kind: domain.KindText, Status: domain.StatusSent,
 	}, nil
 }
 
-func (f *fakeClient) OnUpdate(cb func(int64, *tg.Message)) {
+func (f *fakeClient) OnUpdate(cb func(int64, *domain.Message)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.callback = cb
 }
 
-func (f *fakeClient) emit(chatID int64, msg *tg.Message) {
+func (f *fakeClient) emit(chatID int64, msg *domain.Message) {
 	f.mu.Lock()
 	cb := f.callback
 	f.mu.Unlock()
@@ -451,6 +266,14 @@ func clientFactory(c *fakeClient) ClientFactory {
 
 func newTestApp(t *testing.T, st store.Store, c *fakeClient) *App {
 	return newTestAppWithCache(t, st, c, nil)
+}
+
+func rawMessagesOf(msgs []*domain.Message) []domain.RawMessage {
+	out := make([]domain.RawMessage, 0, len(msgs))
+	for _, m := range msgs {
+		out = append(out, m.RawMessage())
+	}
+	return out
 }
 
 func newTestAppWithCache(t *testing.T, st store.Store, c *fakeClient, fc *fakeCache) *App {
@@ -542,13 +365,12 @@ func TestSendTextOptimisticThenSent(t *testing.T) {
 	called := make(chan struct{})
 	release := make(chan struct{})
 	c := &fakeClient{}
-	c.send = func(chatID int64, text string) (*tg.Message, error) {
+	c.send = func(chatID int64, text string) (*domain.Message, error) {
 		close(called)
 		<-release
-		return &tg.Message{
-			ID: 99, Message: text, Date: int(time.Now().Unix()), Out: true,
-			PeerID: &tg.PeerChat{ChatID: chatID},
-		}, nil
+		m := testutil.Msg(99, chatID, text, time.Now().Unix())
+		m.Out = true
+		return m, nil
 	}
 	a := newTestApp(t, st, c)
 	a.setState(func(s *view.State) { s.Screen, s.SelectedChatID = view.ScreenMain, 1 })
@@ -584,10 +406,7 @@ func TestUpdatePersistsAndRefreshesCurrentChat(t *testing.T) {
 		t.Fatalf("ensureClient: %v", err)
 	}
 
-	c.emit(7, &tg.Message{
-		ID: 5, Message: "hi", Date: int(time.Now().Unix()),
-		PeerID: &tg.PeerChat{ChatID: 7},
-	})
+	c.emit(7, testutil.Msg(5, 7, "hi", time.Now().Unix()))
 	waitFor(t, func() bool { return hasMessage(a.State().Messages, 5, view.MessageSent) })
 	msgs, err := fc.History(context.Background(), 7, 20)
 	if err != nil || len(msgs) != 1 || msgs[0].ID != 5 {
@@ -600,10 +419,8 @@ func TestLoadEarlierPrependsCachedMessages(t *testing.T) {
 	fc := newFakeCache()
 	base := time.Now().Unix() - 1000
 	for i := 1; i <= 40; i++ {
-		_ = fc.SaveMessages(context.Background(), &tg.Message{
-			ID: i, Message: fmt.Sprintf("m%d", i), Date: int(base) + i,
-			PeerID: &tg.PeerChat{ChatID: 3},
-		})
+		m := testutil.Msg(i, 3, fmt.Sprintf("m%d", i), base+int64(i))
+		_ = fc.SaveMessages(context.Background(), m.RawMessage())
 	}
 	a := newTestAppWithCache(t, st, &fakeClient{}, fc)
 	a.setState(func(s *view.State) { s.Screen, s.SelectedChatID = view.ScreenMain, 3 })
@@ -819,24 +636,18 @@ func TestLoadEarlierFetchesFromServerWhenLocalCacheShort(t *testing.T) {
 	st := newFakeStore()
 	st.settings = domain.Settings{APIID: 1, APIHash: "0123456789abcdef"}
 	fc := newFakeCache()
-	current := make([]*tg.Message, pageSize)
+	current := make([]*domain.Message, pageSize)
 	for i := range current {
-		current[i] = &tg.Message{
-			ID: i + 1, Date: int(1000 + i), Message: "local",
-			PeerID: &tg.PeerChat{ChatID: 7},
-		}
+		current[i] = testutil.Msg(i+1, 7, "local", int64(1000+i))
 	}
-	_ = fc.SaveMessages(context.Background(), current...)
+	_ = fc.SaveMessages(context.Background(), rawMessagesOf(current)...)
 
-	older := make([]*tg.Message, pageSize)
+	older := make([]*domain.Message, pageSize)
 	for i := range older {
-		older[i] = &tg.Message{
-			ID: 100 + i, Date: int(900 + i), Message: "remote",
-			PeerID: &tg.PeerChat{ChatID: 7},
-		}
+		older[i] = testutil.Msg(100+i, 7, "remote", int64(900+i))
 	}
 	client := &fakeClient{
-		historyBefore: func(chatID int64, before int64, limit int) ([]*tg.Message, error) {
+		historyBefore: func(chatID int64, before int64, limit int) ([]*domain.Message, error) {
 			if chatID != 7 || before != 1000 || limit != pageSize {
 				t.Fatalf("分页参数错误: chat=%d before=%d limit=%d", chatID, before, limit)
 			}
@@ -993,21 +804,16 @@ func TestLoadNewerFetchesFromServerWhenLocalCacheShort(t *testing.T) {
 	st.settings = domain.Settings{APIID: 1, APIHash: "0123456789abcdef"}
 	fc := newFakeCache()
 	for i := 1; i <= 10; i++ {
-		_ = fc.SaveMessages(context.Background(), &tg.Message{
-			ID: i, Date: int(1000 + i), Message: "local",
-			PeerID: &tg.PeerChat{ChatID: 7},
-		})
+		m := testutil.Msg(i, 7, "local", int64(1000+i))
+		_ = fc.SaveMessages(context.Background(), m.RawMessage())
 	}
 
-	newer := make([]*tg.Message, pageSize)
+	newer := make([]*domain.Message, pageSize)
 	for i := range newer {
-		newer[i] = &tg.Message{
-			ID: 100 + i, Date: int(2000 + i), Message: "remote",
-			PeerID: &tg.PeerChat{ChatID: 7},
-		}
+		newer[i] = testutil.Msg(100+i, 7, "remote", int64(2000+i))
 	}
 	client := &fakeClient{
-		historyAfter: func(chatID int64, afterID int64, limit int) ([]*tg.Message, error) {
+		historyAfter: func(chatID int64, afterID int64, limit int) ([]*domain.Message, error) {
 			if chatID != 7 || afterID != 10 || limit != pageSize {
 				t.Fatalf("分页参数错误: chat=%d after=%d limit=%d", chatID, afterID, limit)
 			}
@@ -1028,14 +834,14 @@ func TestLoadNewerFetchesFromServerWhenLocalCacheShort(t *testing.T) {
 // 验证群聊发送者解析：ensureSenders 拉取用户后，消息行显示真实昵称而非群名。
 func TestEnsureSendersResolvesGroupMember(t *testing.T) {
 	client := &fakeClient{
-		users: func(ids []int64) ([]*tg.User, error) {
-			return []*tg.User{{ID: 8, FirstName: "张", LastName: "三"}}, nil
+		users: func(ids []int64) ([]*domain.User, error) {
+			return []*domain.User{{ID: 8, FirstName: "张", LastName: "三"}}, nil
 		},
 	}
 	app := newTestApp(t, newFakeStore(), client)
-	msgs := []*tg.Message{{
-		ID: 1, Message: "hi", Date: 1700000000,
-		PeerID: &tg.PeerChat{ChatID: 7}, FromID: &tg.PeerUser{UserID: 8},
+	msgs := []*domain.Message{{
+		ID: 1, ChatID: 7, SenderID: 8, Text: "hi", Date: 1700000000,
+		Kind: domain.KindText, Status: domain.StatusSent,
 	}}
 	app.ensureSenders(client, msgs)
 	app.mu.RLock()

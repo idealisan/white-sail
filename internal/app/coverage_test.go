@@ -6,11 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotd/td/tg"
-
 	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/telegram"
+	"github.com/idealisan/white-sail/internal/testutil"
 	"github.com/idealisan/white-sail/internal/view"
 )
 
@@ -24,19 +23,13 @@ func loginApp(t *testing.T) (*App, *fakeClient, *fakeStore) {
 		{ID: 42, Type: "private", Title: "Ada", SortKey: 200},
 		{ID: 43, Type: "private", Title: "Bob", SortKey: 100},
 	}
+	ada := testutil.User(42, "Ada", "", false)
+	bob := testutil.User(43, "Bob", "", false)
 	c := &fakeClient{
-		self: &tg.User{ID: 1, FirstName: "Self", Self: true},
-		dialogs: []telegram.DialogEntry{
-			{
-				Dialog: &tg.Dialog{Peer: &tg.PeerUser{UserID: 42}},
-				User:   &tg.User{ID: 42, AccessHash: 1, FirstName: "Ada"},
-				Last:   &tg.Message{ID: 1, Message: "hi", Date: 100, PeerID: &tg.PeerUser{UserID: 42}},
-			},
-			{
-				Dialog: &tg.Dialog{Peer: &tg.PeerUser{UserID: 43}},
-				User:   &tg.User{ID: 43, AccessHash: 2, FirstName: "Bob"},
-				Last:   &tg.Message{ID: 2, Message: "yo", Date: 200, PeerID: &tg.PeerUser{UserID: 43}},
-			},
+		self: testutil.User(1, "Self", "", true),
+		dialogs: []domain.Dialog{
+			testutil.PrivateDialog(testutil.Dialog(1, 1, 0), ada, testutil.Msg(1, 42, "hi", 100)),
+			testutil.PrivateDialog(testutil.Dialog(2, 2, 0), bob, testutil.Msg(2, 43, "yo", 200)),
 		},
 	}
 	a := newTestApp(t, st, c)
@@ -52,7 +45,7 @@ func loginApp(t *testing.T) (*App, *fakeClient, *fakeStore) {
 func TestCoverageAuthFlow(t *testing.T) {
 	st := newFakeStore()
 	st.settings = domain.Settings{APIID: 42, APIHash: "0123456789abcdef"}
-	c := &fakeClient{auth: &fakeAuth{delivery: telegram.CodeDeliveryApp}, self: &tg.User{ID: 1, FirstName: "Self", Self: true}}
+	c := &fakeClient{auth: &fakeAuth{delivery: telegram.CodeDeliveryApp}, self: testutil.User(1, "Self", "", true)}
 	a := newTestApp(t, st, c)
 
 	// 空验证码应报错。
@@ -84,7 +77,7 @@ func TestCoverageAuthFlow(t *testing.T) {
 func TestCoverageAuthFlow2FA(t *testing.T) {
 	st := newFakeStore()
 	st.settings = domain.Settings{APIID: 42, APIHash: "0123456789abcdef"}
-	c := &fakeClient{auth: &fakeAuth{delivery: telegram.CodeDeliverySMS, signInErr: telegram.ErrPasswordRequired}, self: &tg.User{ID: 1, FirstName: "Self", Self: true}}
+	c := &fakeClient{auth: &fakeAuth{delivery: telegram.CodeDeliverySMS, signInErr: telegram.ErrPasswordRequired}, self: testutil.User(1, "Self", "", true)}
 	a := newTestApp(t, st, c)
 
 	a.OnRequestCode("+8613800000000")
@@ -266,7 +259,7 @@ func TestCoverageSendFailureAndRefresh(t *testing.T) {
 	a.OnSelectChat(42)
 
 	// 发送失败 → 乐观消息标记为 failed（覆盖 markPendingFailed）。
-	c.send = func(int64, string) (*tg.Message, error) { return nil, errors.New("rpc boom") }
+	c.send = func(int64, string) (*domain.Message, error) { return nil, errors.New("rpc boom") }
 	a.OnSendText(42, "will fail")
 	waitFor(t, func() bool {
 		for _, m := range a.State().Messages {
@@ -278,10 +271,10 @@ func TestCoverageSendFailureAndRefresh(t *testing.T) {
 	})
 
 	// 实时消息 → handleUpdate；refreshMessagesFor 直接调用覆盖头像刷新路径。
-	c.history = func(int64, int) ([]*tg.Message, error) {
-		return []*tg.Message{{ID: 10, Message: "hello", Date: 300, PeerID: &tg.PeerChat{ChatID: 42}, FromID: &tg.PeerUser{UserID: 1}}}, nil
+	c.history = func(int64, int) ([]*domain.Message, error) {
+		return []*domain.Message{testutil.Msg(10, 42, "hello", 300)}, nil
 	}
-	c.emit(42, &tg.Message{ID: 11, Message: "rt", Date: 301, PeerID: &tg.PeerUser{UserID: 42}, FromID: &tg.PeerUser{UserID: 42}})
+	c.emit(42, testutil.Msg(11, 42, "rt", 301))
 	a.refreshMessagesFor(42)
 	waitFor(t, func() bool {
 		for _, m := range a.State().Messages {

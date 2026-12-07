@@ -6,20 +6,23 @@ import (
 	"sync"
 
 	"github.com/gotd/td/tg"
+
+	"github.com/idealisan/white-sail/internal/domain"
 )
 
-// updateHandler 实现 telegram.UpdateHandler，把 gotd/td 更新转成 (chatID, *tg.Message) 投递（AC-06）。
+// updateHandler 实现 telegram.UpdateHandler，把 gotd/td 更新转成 (chatID, *domain.Message) 投递（AC-06）。
 // 回调通过缓冲 channel 串行投递，避免在 gotd/td 的 update goroutine 中做阻塞操作。
+// tg→domain 转换在投递前完成，gotd 类型不跨出本包。
 type updateHandler struct {
 	mu     sync.RWMutex
-	cb     func(chatID int64, m *tg.Message)
+	cb     func(chatID int64, m *domain.Message)
 	ch     chan updateMessage
 	client *client
 }
 
 type updateMessage struct {
 	chatID int64
-	msg    *tg.Message
+	msg    *domain.Message
 }
 
 func newUpdateHandler() *updateHandler {
@@ -34,7 +37,7 @@ func (h *updateHandler) bind(c *client) {
 	h.mu.Unlock()
 }
 
-func (h *updateHandler) SetCallback(cb func(chatID int64, m *tg.Message)) {
+func (h *updateHandler) SetCallback(cb func(chatID int64, m *domain.Message)) {
 	h.mu.Lock()
 	h.cb = cb
 	h.mu.Unlock()
@@ -83,7 +86,7 @@ func (h *updateHandler) Handle(ctx context.Context, u tg.UpdatesClass) error {
 		// 只记元数据，不记消息正文。
 		slog.Info("telegram update message", "id", msg.ID, "chat_id", chatID, "outgoing", msg.Out)
 		select {
-		case h.ch <- updateMessage{chatID: chatID, msg: msg}:
+		case h.ch <- updateMessage{chatID: chatID, msg: messageFromTG(msg)}:
 		default:
 			slog.Warn("telegram update callback queue full", "id", msg.ID, "chat_id", chatID)
 		}

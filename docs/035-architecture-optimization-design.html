@@ -21,8 +21,9 @@
 </style>
 </head>
 <body>
-<div class="sub">日期：2026-12-07 · 状态：方案 v2（待评审后分期实施） · 来源：<a href="033-architecture-and-testing-audit.html">033 审计报告</a> A1-A7 · 关联：<a href="001-product-design.html">001 产品设计</a>、<a href="024-component-tree.html">024 组件树</a>、<a href="034-testing-strategy.html">034 测试策略</a>、<a href="021-todo.html">021 待办 T7</a></div>
+<div class="sub">日期：2026-12-07 · 状态：实施中（D1 Message/User + telegram 边界转换 + cache 字节端口已完成，Chat 聚合根待续） · 来源：<a href="033-architecture-and-testing-audit.html">033 审计报告</a> A1-A7 · 关联：<a href="001-product-design.html">001 产品设计</a>、<a href="024-component-tree.html">024 组件树</a>、<a href="034-testing-strategy.html">034 测试策略</a>、<a href="021-todo.html">021 待办 T7</a></div>
 <h1>035 - 架构优化方案 v2：充血领域模型</h1>
+<div class="decision"><b>实施进度（2026-12-07）</b>：已完成 domain 充血 Message/User（model.go / user.go / raw.go）、telegram 适配器 tg→domain 一次性转换与 TL 编解码、cache 字节端口（RawMessage/RawUser/RawChat）、app 生产代码与 testutil/app/ui 测试的 domain 化；gotd 直接依赖已圈禁在 <code>internal/telegram</code>（含 tdmock），CI 新增圈禁硬断言。验证口径：<code>go test ./...</code> 全绿，<code>-coverpkg</code> 总覆盖率 78.3%（≥70%），domain/cache/app/testutil/ui 测试零 gotd。<b>尚未完成</b>：D1 的 Chat 聚合根（app 散装会话状态搬迁）、D2 端口下沉、A4/A6/A3/A7。</div>
 
 <h2>1. 背景与架构方向</h2>
 <p>docs/033 审计结论：整体架构健康，优化点 A1-A7；其中 A5（telegram RPC 接口化 + tdmock）与 T3（70% 覆盖率门禁）已完成（686b691 / edc504e，internal 合计 78.5%）。</p>

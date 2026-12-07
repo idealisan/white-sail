@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotd/td/tg"
-
 	domapp "github.com/idealisan/white-sail/internal/app"
 	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/telegram"
@@ -102,10 +100,7 @@ func syntheticMockPNG(t *testing.T, r, g, b uint8) []byte {
 }
 
 // mockPhoto 构造一条纯媒体（图片）合成消息，用于验证会话摘要 [图片]。
-func mockPhoto(id int, chatID int64, unix int64) *tg.Message {
-	m := testutil.Msg(id, chatID, "", unix)
-	m.Media = &tg.MessageMediaPhoto{Photo: &tg.Photo{
-		Sizes: []tg.PhotoSizeClass{&tg.PhotoSize{W: 320, H: 240}},
-	}}
-	return m
+func mockPhoto(id int, chatID int64, unix int64) *domain.Message {
+	return testutil.NewMsg(id, chatID, "", unix,
+		testutil.Media(domain.KindPhoto, &domain.MessageMedia{Width: 320, Height: 240}))
 }

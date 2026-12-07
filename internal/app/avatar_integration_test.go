@@ -11,10 +11,9 @@ import (
 	"image/png"
 	"testing"
 
-	"github.com/gotd/td/tg"
-
+	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/store"
-	"github.com/idealisan/white-sail/internal/telegram"
+	"github.com/idealisan/white-sail/internal/testutil"
 	"github.com/idealisan/white-sail/internal/view"
 )
 
@@ -96,16 +95,16 @@ func TestReadPositionFromServerMock(t *testing.T) {
 	st.settings.APIHash = "0123456789abcdef"
 	fc := newFakeCache() // 故意为空：模拟本地无缓存
 
-	dialog := &tg.Dialog{TopMessage: 100, ReadInboxMaxID: 60, UnreadCount: 40}
+	dialog := testutil.ChannelDialog(testutil.Dialog(100, 60, 40), 500, "合成频道", nil)
 	var gotOffset int64
 	client := &fakeClient{
-		dialogs: []telegram.DialogEntry{{Dialog: dialog, Chat: &tg.Channel{ID: 500, Title: "合成频道"}}},
+		dialogs: []domain.Dialog{dialog},
 		// 参照 tdesktop：以第一条未读 61 为中心，返回 51..70（含未读 61..70）。
-		historyAround: func(chatID int64, offsetID int64, limit int) ([]*tg.Message, error) {
+		historyAround: func(chatID int64, offsetID int64, limit int) ([]*domain.Message, error) {
 			gotOffset = offsetID
-			out := make([]*tg.Message, 0, 20)
+			out := make([]*domain.Message, 0, 20)
 			for i := 51; i <= 70; i++ {
-				out = append(out, &tg.Message{ID: i, Message: "m", Date: int(1700000000) + i, PeerID: &tg.PeerChat{ChatID: 500}})
+				out = append(out, testutil.Msg(i, 500, "m", int64(1700000000+i)))
 			}
 			return out, nil
 		},
@@ -147,18 +146,17 @@ func TestNoFlashLatestOnReadPosition(t *testing.T) {
 	fc := newFakeCache() // 空缓存
 	// 缓存里预置「最新页」81..100，模拟本地只有最新页。
 	for i := 81; i <= 100; i++ {
-		_ = fc.SaveMessages(context.Background(), &tg.Message{
-			ID: i, Message: "latest", Date: int(1700000000) + i, PeerID: &tg.PeerChat{ChatID: 600},
-		})
+		m := testutil.Msg(i, 600, "latest", int64(1700000000+i))
+		_ = fc.SaveMessages(context.Background(), m.RawMessage())
 	}
-	dialog := &tg.Dialog{TopMessage: 100, ReadInboxMaxID: 60}
+	dialog := testutil.ChannelDialog(testutil.Dialog(100, 60, 0), 600, "合成", nil)
 	// Start 阻塞，确保 fetch 不会在断言前完成。
 	release := make(chan struct{})
 	client := &fakeClient{
-		dialogs:    []telegram.DialogEntry{{Dialog: dialog, Chat: &tg.Channel{ID: 600, Title: "合成"}}},
+		dialogs:    []domain.Dialog{dialog},
 		startBlock: release,
-		historyAround: func(int64, int64, int) ([]*tg.Message, error) {
-			return []*tg.Message{{ID: 60, Message: "read", Date: 1700000060, PeerID: &tg.PeerChat{ChatID: 600}}}, nil
+		historyAround: func(int64, int64, int) ([]*domain.Message, error) {
+			return []*domain.Message{testutil.Msg(60, 600, "read", 1700000060)}, nil
 		},
 	}
 	a := newTestAppWithCache(t, st, client, fc)
@@ -189,13 +187,13 @@ func TestLiveUpdateDoesNotMovePinnedView(t *testing.T) {
 	st.settings.APIID = 1
 	st.settings.APIHash = "0123456789abcdef"
 	fc := newFakeCache()
-	dialog := &tg.Dialog{TopMessage: 60, ReadInboxMaxID: 60}
+	dialog := testutil.ChannelDialog(testutil.Dialog(60, 60, 0), 700, "合成", nil)
 	client := &fakeClient{
-		dialogs: []telegram.DialogEntry{{Dialog: dialog, Chat: &tg.Channel{ID: 700, Title: "合成"}}},
-		historyAround: func(int64, int64, int) ([]*tg.Message, error) {
-			out := make([]*tg.Message, 0, 60)
+		dialogs: []domain.Dialog{dialog},
+		historyAround: func(int64, int64, int) ([]*domain.Message, error) {
+			out := make([]*domain.Message, 0, 60)
 			for i := 1; i <= 60; i++ {
-				out = append(out, &tg.Message{ID: i, Message: "m", Date: int(1700000000) + i, PeerID: &tg.PeerChat{ChatID: 700}})
+				out = append(out, testutil.Msg(i, 700, "m", int64(1700000000+i)))
 			}
 			return out, nil
 		},
@@ -212,7 +210,7 @@ func TestLiveUpdateDoesNotMovePinnedView(t *testing.T) {
 	lastBefore := before[len(before)-1].ID
 
 	// 模拟实时新消息（ID 61）推送到当前会话。
-	client.emit(700, &tg.Message{ID: 61, Message: "new", Date: int(1700000061), PeerID: &tg.PeerChat{ChatID: 700}})
+	client.emit(700, testutil.Msg(61, 700, "new", 1700000061))
 
 	after := a.State().Messages
 	if len(after) != len(before) {
@@ -223,12 +221,12 @@ func TestLiveUpdateDoesNotMovePinnedView(t *testing.T) {
 	}
 	// 但新消息应已写入缓存。
 	if msgs, _ := fc.History(context.Background(), 700, 200); len(msgs) == 0 || msgs[len(msgs)-1].ID != 61 {
-		t.Fatalf("新消息应写入缓存，末条=%d", lastID(msgs))
+		t.Fatalf("新消息应写入缓存，末条=%d", lastRawID(msgs))
 	}
 	t.Logf("锁定已读位置时实时新消息不改变视图，且已写缓存 ✓")
 }
 
-func lastID(msgs []*tg.Message) int {
+func lastRawID(msgs []domain.RawMessage) int {
 	if len(msgs) == 0 {
 		return 0
 	}

@@ -33,6 +33,18 @@ jobs:
         run: test -z "$(gofmt -l .)"
       - name: go vet
         run: go vet ./...
+      # docs/035 v2：gotd/td 只允许出现在适配器 internal/telegram（含 tdmock 测试桩）。
+      # domain / cache / app / testutil / ui 测试任何文件直接引用都视为架构漂移。
+      - name: 圈禁 gotd/td 于 internal/telegram
+        run: |
+          set -euo pipefail
+          violations=$(grep -rl 'github.com/gotd/td' --include='*.go' internal cmd | grep -v '^internal/telegram/' || true)
+          if [ -n "$violations" ]; then
+            echo "::error::以下文件直接依赖 gotd/td，违反 docs/035 v2 圈禁："
+            echo "$violations"
+            exit 1
+          fi
+          echo "OK: gotd/td 已圈禁在 internal/telegram"
       - name: go test
         run: go test ./...
       # 覆盖率门禁（docs/034）：internal 全部包合计覆盖率必须 >= 70%。

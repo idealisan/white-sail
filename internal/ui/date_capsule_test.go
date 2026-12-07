@@ -1,6 +1,6 @@
 package ui
 
-// 日期胶囊测试从 telegram mock 出发：消息来自 tg.Message.Date，经 app 投影
+// 日期胶囊测试从 telegram mock 出发：消息来自 domain.Message.Date，经 app 投影
 // 生成 MessageRow.DayKey/DayLabel 与 State.TodayKey，再交给 UI 渲染。
 // 不再手填 DayKey / DayLabel / TodayKey。
 
@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/gotd/td/tg"
 
+	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/testutil"
 )
@@ -19,8 +19,8 @@ func TestDateCapsuleHidesForToday(t *testing.T) {
 	now := time.Now()
 	const chatID int64 = 2
 	cli := &testutil.Client{
-		HistoryFn: func(int64, int) ([]*tg.Message, error) {
-			return []*tg.Message{
+		HistoryFn: func(int64, int) ([]*domain.Message, error) {
+			return []*domain.Message{
 				testutil.Msg(2, chatID, "两天前的消息", now.AddDate(0, 0, -2).Unix()),
 				testutil.Msg(1, chatID, "今天的消息", now.Unix()),
 			}, nil

@@ -5,8 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gotd/td/tg"
-
 	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/telegram"
@@ -110,59 +108,36 @@ func kindToView(k string) view.MessageKind {
 	}
 }
 
-// viewMediaFromTG 从 tg.Message 的媒体投影到 view.MessageMedia（app 做 view 投影）。
-func viewMediaFromTG(m *tg.Message) *view.MessageMedia {
-	if m == nil {
+// viewMediaFromDomain 把充血媒体投影到 view.MessageMedia（app 做 view 投影）。
+func viewMediaFromDomain(m *domain.Message) *view.MessageMedia {
+	if m == nil || m.Media == nil {
 		return nil
 	}
-	media := m.Media
-	if media == nil {
-		return nil
+	d := m.Media
+	return &view.MessageMedia{
+		FileName:    d.FileName,
+		MimeType:    d.MimeType,
+		SizeBytes:   d.SizeBytes,
+		DurationSec: d.DurationSec,
+		Width:       d.Width,
+		Height:      d.Height,
+		URL:         d.URL,
+		Title:       d.Title,
+		Description: d.Description,
+		ThumbHint:   d.ThumbHint,
 	}
-	// 无展示内容的类型（Unsupported / Empty）返回 nil，走纯文本气泡。
-	switch media.(type) {
-	case *tg.MessageMediaEmpty, *tg.MessageMediaUnsupported:
-		return nil
-	}
-	w, h := domain.Dimensions(media)
-	out := &view.MessageMedia{ThumbHint: domain.ThumbHint(media), Width: w, Height: h}
-	switch v := media.(type) {
-	case *tg.MessageMediaDocument:
-		if doc, ok := v.Document.(*tg.Document); ok {
-			out.MimeType = doc.MimeType
-			out.SizeBytes = doc.Size
-			for _, attr := range doc.Attributes {
-				switch a := attr.(type) {
-				case *tg.DocumentAttributeAudio:
-					out.DurationSec = a.Duration
-					if title := a.Title; title != "" {
-						out.FileName = title
-					}
-				case *tg.DocumentAttributeVideo:
-					out.DurationSec = int(a.Duration)
-					out.Width, out.Height = a.W, a.H
-				case *tg.DocumentAttributeFilename:
-					out.FileName = a.FileName
-				}
-			}
-		}
-	case *tg.MessageMediaWebPage:
-		if page, ok := v.Webpage.(*tg.WebPage); ok {
-			out.URL = page.URL
-			out.Title = page.Title
-			out.Description = page.Description
-		}
-	}
-	return out
 }
 
 // chatRowFrom 把会话记录 + 最后一条消息投影到 view.ChatRow。
-func (a *App) chatRowFrom(c store.ChatRecord, last *tg.Message, now time.Time) view.ChatRow {
+func (a *App) chatRowFrom(c store.ChatRecord, last *domain.Message, now time.Time) view.ChatRow {
 	title := domain.ChatTitle(c.Title, c.ID)
 	stamp := c.SortKey
-	text := domain.Summary(last)
-	if text != "" && last != nil && last.Date > 0 {
-		stamp = int64(last.Date)
+	text := ""
+	if last != nil {
+		text = last.Summary()
+		if text != "" && last.Date > 0 {
+			stamp = last.Date
+		}
 	}
 	return view.ChatRow{
 		ID:           c.ID,
@@ -272,8 +247,8 @@ func chatStampLabel(date int64, now time.Time) string {
 	return d.Format("2006-01-02")
 }
 
-// messageRows 把 tg.Message + 乐观消息投影到 view.MessageRow。
-func (a *App) messageRows(msgs []*tg.Message, statuses map[int]view.MessageStatus) []view.MessageRow {
+// messageRows 把充血 Message + 乐观消息投影到 view.MessageRow。
+func (a *App) messageRows(msgs []*domain.Message, statuses map[int]view.MessageStatus) []view.MessageRow {
 	rows := make([]view.MessageRow, 0, len(msgs))
 	var previous int64
 	for _, m := range msgs {
@@ -281,17 +256,17 @@ func (a *App) messageRows(msgs []*tg.Message, statuses map[int]view.MessageStatu
 			continue
 		}
 		name := "我"
-		avatarPath := a.avatarPathFor(domain.ChatID(m))
+		avatarPath := a.avatarPathFor(m.ChatID)
 		senderInitial := "我"
 		senderColor := domain.AvatarColor("我", 0)
 		if m.Out {
 			avatarPath = a.selfAvatarPath()
 		} else {
-			sender := domain.SenderName(m, a.users)
+			sender := m.SenderName(a.users)
 			if sender != "" {
 				name = sender
 			}
-			senderID := domain.SenderID(m)
+			senderID := m.SenderID
 			// 发送者头像优先用用户缓存；没有时用首字占位。
 			if senderID > 0 {
 				if p := a.avatarPathFor(senderID); p != "" {
@@ -307,30 +282,29 @@ func (a *App) messageRows(msgs []*tg.Message, statuses map[int]view.MessageStatu
 		if s, ok := statuses[m.ID]; ok {
 			status = statusToView(s)
 		}
-		date := int64(m.Date)
+		date := m.Date
 		var dateLabelStr string
 		if date > 0 && !sameDayInt(date, previous) {
 			dateLabelStr = chatStampLabel(date, time.Now())
 		}
-		kind := domain.Kind(m.Media)
 		rows = append(rows, view.MessageRow{
 			ID:            int64(m.ID),
-			ChatID:        domain.ChatID(m),
-			SenderID:      domain.SenderID(m),
+			ChatID:        m.ChatID,
+			SenderID:      m.SenderID,
 			SenderName:    name,
 			SenderInitial: senderInitial,
 			SenderColor:   senderColor,
-			Text:          m.Message,
+			Text:          m.Text,
 			AvatarPath:    avatarPath,
-			TimeLabel:     domain.TimeLabel(m, time.Local),
+			TimeLabel:     m.TimeLabel(time.Local),
 			Outgoing:      m.Out,
 			Status:        status,
-			Kind:          kindToView(kind),
-			Media:         viewMediaFromTG(m),
+			Kind:          kindToView(string(m.Kind)),
+			Media:         viewMediaFromDomain(m),
 			DateLabel:     dateLabelStr,
 			Date:          date,
-			DayKey:        domain.DayKey(m, time.Local),
-			DayLabel:      domain.DayLabel(m, time.Local),
+			DayKey:        m.DayKey(time.Local),
+			DayLabel:      m.DayLabel(time.Local),
 		})
 		previous = date
 	}
@@ -346,9 +320,9 @@ func sameDayInt(a, b int64) bool {
 }
 
 // appendUnique 按 ID 去重；乐观消息（ID<=0）由调用方单独管理。
-func appendUnique(dst []*tg.Message, msgs ...*tg.Message) []*tg.Message {
+func appendUnique(dst []*domain.Message, msgs ...*domain.Message) []*domain.Message {
 	seen := make(map[int]bool, len(dst)+len(msgs))
-	out := make([]*tg.Message, 0, len(dst)+len(msgs))
+	out := make([]*domain.Message, 0, len(dst)+len(msgs))
 	for _, m := range dst {
 		if m != nil && m.ID > 0 && !seen[m.ID] {
 			seen[m.ID] = true
