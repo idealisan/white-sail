@@ -71,6 +71,9 @@ type Message struct {
 	Post      bool
 	ReplyTo   int64
 	Status    MessageStatus
+	// Raw 是消息的 TL 原始字节（适配器在边界生成），缓存 raw 列全保真存储用；
+	// 领域行为不依赖它，可为空。
+	Raw []byte
 }
 
 // Summary 生成会话列表摘要：正文压缩空白后展示；纯媒体走 Label。
