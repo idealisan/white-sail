@@ -53,15 +53,29 @@ func DBPath() (string, error) {
 }
 
 func resolve() (Paths, error) {
+	exeDir, homeDir := "", ""
+	if exe, err := os.Executable(); err != nil {
+		slog.Warn("获取程序文件路径失败，跳过程序同目录候选", "ac", "AC-12", "err", err)
+	} else {
+		exeDir = filepath.Dir(exe)
+	}
+	if home, err := os.UserHomeDir(); err != nil {
+		slog.Warn("获取用户目录失败，跳过用户目录候选", "ac", "AC-12", "err", err)
+	} else {
+		homeDir = home
+	}
+	return resolveCandidates(exeDir, homeDir)
+}
+
+// resolveCandidates 按候选顺序解析数据目录（AC-12）：先程序同目录、再用户目录。
+// exeDir / homeDir 传空串表示跳过对应候选（便于测试）。
+func resolveCandidates(exeDir, homeDir string) (Paths, error) {
 	start := time.Now()
 	var attempts []string
 
 	// 第一候选：程序文件同目录，便于绿色部署。
-	exe, err := os.Executable()
-	if err != nil {
-		slog.Warn("获取程序文件路径失败，跳过程序同目录候选", "ac", "AC-12", "err", err)
-	} else {
-		candidate := filepath.Join(filepath.Dir(exe), dataDirName)
+	if exeDir != "" {
+		candidate := filepath.Join(exeDir, dataDirName)
 		attempts = append(attempts, candidate)
 		if err := ensureWritableDir(candidate); err != nil {
 			slog.Warn("程序同目录数据目录不可用，准备回退", "ac", "AC-12", "path", candidate, "err", err)
@@ -72,11 +86,8 @@ func resolve() (Paths, error) {
 	}
 
 	// 第二候选：用户目录，保证程序目录只读时仍可用。
-	home, err := os.UserHomeDir()
-	if err != nil {
-		slog.Warn("获取用户目录失败，跳过用户目录候选", "ac", "AC-12", "err", err)
-	} else {
-		candidate := filepath.Join(home, fallbackDirName)
+	if homeDir != "" {
+		candidate := filepath.Join(homeDir, fallbackDirName)
 		attempts = append(attempts, candidate)
 		if err := ensureWritableDir(candidate); err != nil {
 			slog.Warn("用户目录数据目录不可用", "ac", "AC-12", "path", candidate, "err", err)

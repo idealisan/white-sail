@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>034 - 测试策略：td mock 与覆盖率门禁</title>
+<style>
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; max-width: 980px; margin: 24px auto; padding: 0 16px; line-height: 1.7; color: #1f2328; }
+  h1 { font-size: 24px; } h2 { font-size: 19px; margin-top: 28px; border-bottom: 1px solid #d8dee4; padding-bottom: 4px; } h3 { font-size: 16px; }
+  code { background: #f0f2f5; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  pre { background: #f6f8fa; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12.5px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 10px 0; }
+  th, td { border: 1px solid #d8dee4; padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; }
+  .sub { color: #656d76; font-size: 14px; }
+  .badge { display: inline-block; border-radius: 10px; padding: 1px 10px; font-size: 13px; }
+  .ok { background: #e8f7ee; color: #1a7f37; } .warn { background: #fff8e6; color: #9a6700; }
+  .note { border-left: 4px solid #9a6700; background: #fff8e6; padding: 8px 12px; border-radius: 0 6px 6px 0; font-size: 14px; }
+  .okbox { border-left: 4px solid #1a7f37; background: #e8f7ee; padding: 8px 12px; border-radius: 0 6px 6px 0; font-size: 14px; }
+  footer { margin-top: 32px; color: #656d76; font-size: 13px; border-top: 1px solid #d8dee4; padding-top: 12px; }
+</style>
+</head>
+<body>
+<div class="sub">日期：2026-12-07 · 关联：<a href="033-architecture-and-testing-audit.html">033 审计报告（缺口 T1/T3）</a>、<a href="024-component-tree.html">024 组件树</a>、<a href="021-todo.html">021 待办（T6）</a>、<a href="023-render-screenshot-tests.html">023 截图测试</a>、<a href="005-logging-guidelines.html">005 日志规范</a></div>
+<h1>034 - 测试策略：td mock 与覆盖率门禁</h1>
+
+<h2>1. 目标与范围</h2>
+<ul>
+  <li>关闭 docs/033 审计缺口 <b>T1</b>：td（gotd）库层级的 mock，让 telegram 包的全部 RPC 路径可离线测试，不再只能靠真实账号实测。</li>
+  <li>关闭缺口 <b>T3</b>：CI 实施测试覆盖率门禁，internal 全部包合计覆盖率 <b>≥ 70%</b>，防止回退。</li>
+  <li>铁律不变：所有测试只用合成数据；绝不读取/打印真实用户消息内容；临时文件一律放项目内 <code>TMP/</code>（已 gitignore），不用 <code>t.TempDir()</code> 或系统临时目录。</li>
+</ul>
+
+<h2>2. 测试分层与 mock 体系</h2>
+<table>
+<tr><th style="width:16%">层</th><th style="width:30%">设施</th><th>覆盖内容</th></tr>
+<tr><td>接口层 mock</td><td><code>internal/testutil/mock.go</code>（<code>telegram.Client</code> / <code>AuthFlow</code> / store / cache / Renderer spy，编译期接口断言）+ <code>internal/testutil/appkit</code>（真实 app.App + spy renderer）</td><td>app 层 30+ 集成测试、ui mock_flow / gui_shot 截图，全链路「td 数据 → app 投影 → view.State → 渲染」</td></tr>
+<tr><td><b>td RPC 层 mock</b>（新增）</td><td><code>internal/telegram/tdmock</code> 假 <code>tg.Invoker</code> + telegram 包 <code>NewWithInvoker</code> 测试构造器</td><td>telegram 包内部全部 RPC 路径：Dialogs / History(Before/After/Around) / SendText / Self / Users / Peers / Avatar / 登录三件套（含 2FA）/ updates 分发</td></tr>
+<tr><td>纯函数层</td><td>domain / telegram media / proxy / code delivery 单测</td><td>消息解析各分支、TL 二进制缓存往返、代理配置等</td></tr>
+<tr><td>渲染回归</td><td>gui_shot 24+ case 像素对比、tui-shot 13 case（docs/023）</td><td>视觉回归，合成数据</td></tr>
+</table>
+
+<h2>3. tdmock 设计（gotd invoker 级 mock）</h2>
+<h3>3.1 改造点（telegram 包）</h3>
+<ul>
+  <li><code>internal/telegram/rpc.go</code> 新增 <code>type Invoker = tg.Invoker</code> 别名与 <code>NewWithInvoker(inv, opts, selfID)</code> 测试构造器；client 结构体持有 <code>api *tg.Client</code>（生产为 <code>raw.API()</code>，测试为 <code>tg.NewClient(inv)</code>）与 <code>selfID</code> 缓存，所有 RPC 调用统一走 <code>c.api</code>，<code>selfInfo()</code> 替代 <code>raw.SelfID()</code>；测试客户端 <code>Self</code> 走 <code>users.getUsers(inputUserSelf)</code>；Start/Close 在 raw==nil 时为空操作。</li>
+  <li>client.go / chats.go / avatars.go / updates.go 全部 <code>c.raw.API()</code> → <code>c.api</code>，<code>raw.SelfID()</code> → <code>selfInfo()</code>。</li>
+</ul>
+<h3>3.2 tdmock 包（internal/telegram/tdmock）</h3>
+<ul>
+  <li>假 invoker 按<strong>请求的 Go 类型</strong>路由到注册的 <code>Handler</code>：<code>inv.Handle(&tg.MessagesGetDialogs{}, func(ctx, req) (tg.UpdatesClass, error) {...})</code>。</li>
+  <li>响应经 <code>Encode</code> 进 <code>bin.Buffer</code> 再 <code>output.Decode</code> 回填（gotd 生成代码用 Box Decode，可行），与真实网络路径同构。</li>
+  <li>带调用记录：<code>Calls / LastRequest / RequestsOf / CallCount</code>，便于断言「发了什么请求、发了几次」。</li>
+  <li>2FA 等错误用 <code>tgerr.New(401, "SESSION_PASSWORD_NEEDED")</code> 构造，gotd 侧 <code>tgerr.Is</code> 判定成立。</li>
+  <li>独立成包避免与 testutil 的 import 环（testutil 依赖 telegram 接口，tdmock 只依赖 gotd）。</li>
+</ul>
+<h3>3.3 覆盖的测试（internal/telegram/rpc_test.go，约 15 个）</h3>
+<p>New 参数校验、Dialogs 成功/失败、History 全家桶 + limit 钳制 + 未知 peer、SendText 三种响应与错误、Self 成功/失败、Users、Peers 分页/搜索/非频道/错误、Avatar 全路径（用户 getFullUser + upload.getFile / 无头像 / 频道 / 普通群）、登录三件套含 2FA、updates 全部短格式 + 未绑定、各纯函数 helper。telegram 包覆盖率 18.6% → <b>78.2%</b>。</p>
+
+<h2>4. 覆盖率门禁（CI）</h2>
+<h3>4.1 口径</h3>
+<pre><code>go test -coverpkg=./internal/... -coverprofile=coverage.out ./internal/...
+go tool cover -func=coverage.out | tail -1   # total: (statements)  XX.X%</code></pre>
+<ul>
+  <li>用 <code>-coverpkg=./internal/...</code>，让 testutil / view 这类「被其他包的测试间接执行」的包也计入分子，避免接口包因没有自己的测试文件而永远 0%。</li>
+  <li>总计以 <code>go tool cover -func</code> 末行 <code>total</code> 为准（go tool 会对多包 profile 去重合并）。</li>
+  <li>门禁阈值：<b>70%</b>。CI check job 新增 step「覆盖率门禁 &gt;= 70%」：跑带 coverprofile 的测试 → 打印各包自身覆盖率 → <code>awk</code> 浮点比较，低于 70% 输出 <code>::error::</code> 并 exit 1。原有 <code>go test ./...</code> step 保留。</li>
+</ul>
+<h3>4.2 基线与现状（2026-12-07 实测）</h3>
+<table>
+<tr><th>口径</th><th>实施前</th><th>实施后</th></tr>
+<tr><td><code>-coverpkg</code> 总覆盖率（门禁口径）</td><td>68.2%</td><td><span class="badge ok">78.5%</span></td></tr>
+<tr><td>telegram 包自身</td><td>18.6%</td><td>78.2%</td></tr>
+<tr><td>app / domain / view / config / cache</td><td>65.5% / 35.8% / 0% / 0% / 67.9%</td><td>80.3% / 83.1% / 100% / 88.9% / 70.7%</td></tr>
+</table>
+<p class="sub">补测批次：domain_extra_test.go（日期键/时间标签/Kind 全分支等纯函数）、view_test.go（Callbacks 32 个 Fn 适配器 + 空安全）、config 拆出可注入 exeDir/homeDir 的 <code>resolveCandidates</code> 后的 config_test.go、cache 的 logError/metaInt/回滚日志测试、app/coverage_test.go（登录三件套 + 2FA、搜索/过滤、设置与代理全部 On*、发送失败 markPendingFailed、实时消息 refreshMessagesFor）。</p>
+
+<h2>5. 过程中修复的真实缺陷</h2>
+<ul>
+  <li><b>app 死锁</b>：<code>loadSelfProfile</code> 在持锁路径上对空 <code>Self()</code> 结果解引用会 panic，而 <code>runAsync</code> 的 recover 未释放锁，导致整个 app 永久死锁（测试暴露）。已加 nil 防御（chats.go），并把相关测试的 waitFor 超时 3s → 10s 以容忍 CI 多包并行调度。</li>
+  <li><b>config 不可测</b>：<code>resolve()</code> 直接读 os.Executable / os.UserHomeDir，拆为 <code>resolveCandidates(exeDir, homeDir)</code> 后可注入假目录测试（程序同目录优先、回退用户目录、全部不可用报错三条路径）。</li>
+</ul>
+
+<h2>6. 已知限制</h2>
+<ul>
+  <li>tdmock 覆盖的是「请求-响应」路径；真实网络行为（断线重连、MTProto 传输层、速率限制）仍需真实账号实测，实测由用户手动进行，代理不截屏、不查看用户数据。</li>
+  <li>覆盖率门禁统计的是语句覆盖率，不等于分支/路径充分；富媒体真实下载、RTL/bidi 等仍属后续任务（docs/021）。</li>
+  <li>ui 包自身覆盖率约 59%，门禁按 internal 合计计算，未对单包设阈值；如后续 ui 单包需要门槛再单独加。</li>
+</ul>
+
+<footer>White Sail · 034 测试策略 · 2026-12-07 · 实施提交：tdmock 686b691，覆盖率补测 + CI 门禁随附提交</footer>
+</body>
+</html>

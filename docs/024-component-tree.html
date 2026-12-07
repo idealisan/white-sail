@@ -105,6 +105,7 @@ internal/ui (mygo GUI Renderer)        internal/tui (Bubble Tea Renderer)
 <li>GUI：<code>internal/ui/gui_shot_test.go</code> <code>TestRenderScreens</code>，24+ 个 case（基线 + 文本样例 + 富媒体浅/深色），<code>WS_SHOT_OUT</code> 指向 TMP 目录才生成；已改为 telegram mock 驱动（testutil/appkit，PR #3）。</li>
 <li>TUI：<code>cmd/tui-shot/main.go</code> 13 个 case（… + 12-media-light / 13-media-dark）→ <code>ansi2png.py</code> 转 PNG，产物全在 TMP/。</li>
 <li>统一 mock 测试基础设施：<code>internal/testutil</code> + <code>internal/testutil/appkit</code>（合成 telegram 数据驱动 UI 测试，绝不碰真实会话）。</li>
+  <li>td（gotd）RPC 层 mock：<code>internal/telegram/tdmock</code> 按请求 Go 类型路由的假 <code>tg.Invoker</code>，配合 telegram 包的 <code>NewWithInvoker</code> 测试构造器，可离线覆盖 Dialogs/History/SendText/Self/Avatar/登录/updates 全部 RPC 路径（686b691，详见 docs/034）。</li>
 <li>组件级断言在各 <code>components/*_test.go</code> 与 <code>tui/*_test.go</code>（Tester 像素计数 + 布局断言），回归铁律：改动前后截图逐张像素对比。</li>
 </ul>
 

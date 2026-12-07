@@ -145,6 +145,12 @@ func (a *App) loadSelfProfile() {
 			slog.Warn("load self profile skipped", "action", "app.self_profile", "err", err)
 			return
 		}
+		if u == nil {
+			// 空资料不应 panic；否则在持锁状态下 panic 会让 runAsync 的 recover
+			// 留下永久锁，整个 app 死锁。
+			slog.Warn("load self profile skipped: empty user", "action", "app.self_profile")
+			return
+		}
 		a.mu.Lock()
 		a.users[u.ID] = u
 		a.mu.Unlock()

@@ -473,7 +473,8 @@ func newTestAppWithCache(t *testing.T, st store.Store, c *fakeClient, fc *fakeCa
 
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	// CI 多包并行跑时调度可能较慢，超时放宽到 10s，避免误报超时。
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return

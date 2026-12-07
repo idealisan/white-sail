@@ -3,6 +3,8 @@ package telegram
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -29,7 +31,12 @@ func TestNewValidation(t *testing.T) {
 		t.Fatal("缺 DataDir 应报错")
 	}
 	// 合法参数只构造不联网（td.NewClient 不建立连接）。
-	c, err := New(Options{AppID: 1, AppHash: "x", DataDir: t.TempDir()})
+	// 临时目录一律放项目内 TMP/（AGENTS.md），不用 t.TempDir()。
+	dataDir := filepath.Join("..", "..", "TMP", "telegram-new-validation")
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		t.Fatalf("创建测试数据目录: %v", err)
+	}
+	c, err := New(Options{AppID: 1, AppHash: "x", DataDir: dataDir})
 	if err != nil {
 		t.Fatalf("合法 Options 不应报错: %v", err)
 	}

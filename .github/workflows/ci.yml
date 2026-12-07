@@ -35,6 +35,17 @@ jobs:
         run: go vet ./...
       - name: go test
         run: go test ./...
+      # 覆盖率门禁（docs/034）：internal 全部包合计覆盖率必须 >= 70%。
+      # 用 -coverpkg 让 testutil / view 这类"被别人测试间接覆盖"的包也计入分子。
+      - name: 覆盖率门禁 >= 70%
+        run: |
+          set -euo pipefail
+          go test -coverpkg=./internal/... -coverprofile=coverage.out ./internal/...
+          echo "各包自身覆盖率："
+          go test -cover ./internal/... | sed 's/^/  /'
+          total=$(go tool cover -func=coverage.out | tail -1 | grep -oE '[0-9]+(\.[0-9]+)?%' | tr -d '%')
+          echo "internal 总覆盖率(-coverpkg 口径): ${total}%（门禁 70%）"
+          awk -v t="$total" -v min=70 'BEGIN { if (t+0 < min) { printf "::error::覆盖率 %.1f%% 低于门禁 %d%%\n", t, min; exit 1 } }'
 
   build:
     name: 构建 ${{ matrix.target }}
