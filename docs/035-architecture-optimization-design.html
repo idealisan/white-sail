@@ -44,6 +44,27 @@
        └─ internal/view     中立契约：State / Renderer / EventHandler（渲染层零领域依赖，不变）
             └─ internal/ui / internal/tui   渲染器（只读 view.State，不变）</code></pre>
 
+<h3>1.1 改造前后 gotd 依赖清单（目标）</h3>
+<p>改造前（main 04e433e 实测，直接 import <code>gotd/td</code> 的文件数）：</p>
+<table>
+<tr><th>模块</th><th>生产代码</th><th>测试文件</th><th>改造后目标</th><th>原因</th></tr>
+<tr><td><code>internal/telegram</code></td><td>7</td><td>3</td><td><b>保留全部</b> —— 唯一生产适配器</td><td>持有 td.Client / tg 类型 / bin TL 编解码 / tgerr；负责全部 RPC 与 tg↔domain 边界转换</td></tr>
+<tr><td><code>internal/telegram/tdmock</code></td><td>1（测试桩包）</td><td>—</td><td><b>保留</b></td><td>假 invoker 必须用 tg/bin 构造合成 RPC 响应，是 gotd 的测试桩，天经地义</td></tr>
+<tr><td><code>internal/domain</code></td><td>5</td><td>2</td><td><b>清零</b></td><td>充血模型用自有类型，不再操作 tg.*（现有纯函数迁为实体方法）</td></tr>
+<tr><td><code>internal/cache</code></td><td>3</td><td>1</td><td><b>清零</b></td><td>字节版端口（§4.3），只搬运 TL 原始字节，Encode/Decode 外移 telegram</td></tr>
+<tr><td><code>internal/app</code></td><td>4</td><td>4</td><td><b>清零</b></td><td>持有 domain 聚合根与端口；测试的 fakeClient/合成数据改用 domain 类型</td></tr>
+<tr><td><code>internal/testutil</code> (+appkit)</td><td>1</td><td>—</td><td><b>清零</b></td><td>mock 实现 domain 端口，合成 helper 用 domain 类型构造</td></tr>
+<tr><td><code>internal/ui</code></td><td>0</td><td>4</td><td><b>测试也清零</b></td><td>gui_shot / mock_flow 等测试的合成数据改走 testutil 的 domain helper</td></tr>
+<tr><td><code>internal/view</code> / <code>tui</code> / <code>store</code> / <code>config</code> / <code>cmd/*</code></td><td>0</td><td>0</td><td><b>保持 0</b></td><td>本来就不依赖；cmd 只经 <code>telegram.New</code> 工厂间接依赖，不直接 import gotd</td></tr>
+</table>
+<div class="okbox"><b>收敛结论</b>：改造完成后，直接依赖 gotd 的模块只剩 <code>internal/telegram</code>（生产适配器）和 <code>internal/telegram/tdmock</code>（测试桩），gotd 被完全圈禁在 telegram 包内。建议在 CI check job 加硬断言，把这条边界锁死、防止漂移（AC: gotd 只允许出现在 internal/telegram 之下，其余任何文件——含测试文件——引用即失败）：
+<pre><code># CI check 新增 step：gotd 圈禁断言
+bad=$(grep -rl 'gotd/td' --include='*.go' internal cmd | grep -v '^internal/telegram' || true)
+if [ -n "$bad" ]; then
+  echo "::error::gotd/td 泄漏到 internal/telegram 之外: $bad"
+  exit 1
+fi</code></pre></div>
+
 <h2>2. 原则与保障（所有阶段通用）</h2>
 <div class="okbox">
 <ul>
