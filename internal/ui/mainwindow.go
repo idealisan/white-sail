@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"log/slog"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -234,57 +233,41 @@ func unreadLabel(n int) string {
 	return formatCount(n)
 }
 
-// conversation 渲染右栏：会话头部、消息虚拟列表与输入区。
-// stacked 为 true 时是窄屏覆盖页，头部左侧显示返回箭头（AC-39）。
+// conversation 薄包装器：第三列对话区（会话头部、消息虚拟列表与输入区）委托给
+// components.Conversation（docs/035 v2 A7）；App 只提供投影数据、跨帧状态与事件回调。
 func (a *App) conversation(c *ui.Context, stacked bool) {
-	t := c.Theme()
-	if a.state.SelectedChatID == 0 || len(a.state.Chats) == 0 {
-		ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Text(c, "从左侧选择一个会话开始聊天").FontSize(15).TextColor(t.TextMuted)
-		})
-		return
-	}
-
-	chat := a.findChat(a.state.SelectedChatID)
-	ui.Column(c).Fill().Grow(1).Children(func() {
-		// 头部委托给 components.ConversationHeader（019 §5-4）；窄屏返回箭头的
-		// 日志与栈关闭动画在 OnBack 回调里接线，行为与原 stackBackButton 一致。
-		avatarColor := uint32(0)
-		initial := "?"
-		title := "会话"
-		if chat != nil {
-			avatarColor, initial, title = chat.AvatarColor, chat.Initial, chat.Title
-		}
-		components.ConversationHeader(c, components.ConversationHeaderProps{
-			Stacked:   stacked,
-			BackLabel: "返回会话列表",
-			OnBack: func() {
-				logAction("stack_back", "source", "button", "kind", "content")
-				a.requestStackClose("content")
-			},
-			AvatarColor: avatarColor,
-			Initial:     initial,
-			Title:       title,
-			Connection:  a.state.Connection,
-			OnOpenInfo: func() {
-				logAction("chat_info_open", "chat_id", a.state.SelectedChatID)
-				a.handler.OnOpenChatInfo()
-			},
-		})
-
-		if len(a.state.Messages) == 0 {
-			ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-				ui.Text(c, "还没有消息").FontSize(16).TextColor(t.TextMuted)
-				ui.Text(c, "发送第一条消息吧").FontSize(13).TextColor(t.TextMuted)
-			})
-		} else {
-			// 消息区 + 顶部悬浮日期胶囊叠加。
-			ui.Column(c).Grow(1).Children(func() {
-				a.messages(c)
-				a.floatDateCapsule(c)
-			})
-		}
-		a.composer(c)
+	components.Conversation(c, components.ConversationProps{
+		Stacked:         stacked,
+		Chats:           a.state.Chats,
+		SelectedChatID:  a.state.SelectedChatID,
+		Messages:        a.state.Messages,
+		MessagesLoading: a.state.MessagesLoading,
+		HasMoreMessages: a.state.HasMoreMessages,
+		HasMoreNewer:    a.state.HasMoreNewer,
+		TodayKey:        a.state.TodayKey,
+		Connection:      a.state.Connection,
+		View:            &a.messageView,
+		Draft:           &a.d.message,
+		AvatarSource:    a.avatarSource,
+		OnBack: func() {
+			logAction("stack_back", "source", "button", "kind", "content")
+			a.requestStackClose("content")
+		},
+		OnOpenInfo: func() {
+			logAction("chat_info_open", "chat_id", a.state.SelectedChatID)
+			a.handler.OnOpenChatInfo()
+		},
+		OnLoadEarlier: func(chatID int64) {
+			a.handler.OnLoadEarlier(chatID)
+		},
+		OnLoadNewer: func(chatID int64) {
+			a.handler.OnLoadNewer(chatID)
+		},
+		OnSend: func(text string) {
+			logAction("message_send", "chat_id", a.state.SelectedChatID, "text_len", len(text))
+			a.handler.OnSendText(a.state.SelectedChatID, text)
+			a.d.message = ""
+		},
 	})
 }
 
@@ -308,175 +291,6 @@ func connectionLabel(s ConnectionState) string {
 	}
 }
 
-// messages 渲染消息虚拟列表（列表渲染委托给 components.MessageList，019 §5-2）；
-// 向上滚动到头部自动加载更早消息（AC-04）。
-func (a *App) messages(c *ui.Context) {
-	// 加载态：按服务端已读位置打开会话、首屏尚未就绪时，只显示加载提示，
-	// 不渲染任何旧数据，避免「先闪最新页再跳回」。
-	if a.state.MessagesLoading && len(a.state.Messages) == 0 {
-		t := c.Theme()
-		ui.Column(c).Fill().Grow(1).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-			ui.Text(c, "正在加载消息…").FontSize(13).TextColor(t.TextMuted)
-		})
-		return
-	}
-	// 不能用 KeepOffset：加载更早消息时新行插到顶部，按像素偏移保持会让
-	// 视图跟着内容平移，用户看不到刚加载的消息。用 Key（消息 ID）按 item
-	// 锚定，FollowEnd 在用户离开底部时自动关闭，从而停留在原消息位置。
-	a.messageList.KeepOffset = false
-	components.MessageList(c, components.MessageListProps{
-		List:         &a.messageList,
-		Scroll:       &a.messageScroll,
-		Msgs:         a.state.Messages,
-		FindChat:     a.findChat,
-		AvatarSource: a.avatarSource,
-	})
-	if a.loadedChatID != a.state.SelectedChatID {
-		// 切换会话：复位滚动触发表记，并按服务端已读位置决定停靠点。
-		a.loadedChatID = a.state.SelectedChatID
-		a.scrolledOnce = false
-		a.loadEarlierArmed = false
-		a.loadNewerArmed = false
-		// 第一条未读 = 已读位置 + 1（与 Telegram Desktop 的 inboxReadBefore 一致）。
-		if rp := a.readPositionOf(a.state.SelectedChatID); rp > 0 {
-			a.readAnchorID = rp + 1
-		} else {
-			a.readAnchorID = 0
-		}
-		a.needRestore = a.readAnchorID > 0
-		// 无服务端已读位置时跟随最新一条。
-		a.messageList.FollowEnd = !a.needRestore
-	}
-	if a.messageScroll.MaxY > 0 {
-		a.scrolledOnce = true
-	}
-	// 停到第一条未读：对齐视口中部，上方是已读历史、下方是未读。
-	// 与 Telegram Desktop 一致（未读首条在中间）。消息可能异步才到位，
-	// 未找到行时保留 needRestore 等下一帧。
-	if a.needRestore {
-		if row := a.rowOfMessage(a.readAnchorID); row >= 0 {
-			a.messageList.FollowEnd = false
-			a.messageList.ScrollTo(row, ui.Center)
-			a.needRestore = false
-		}
-	}
-	// 加载更早消息后列表变长：若触发时视图在顶部，滚回新加载内容处，
-	// 否则新消息插在屏幕外，用户以为没加载。
-	if a.prevChatID == a.state.SelectedChatID && len(a.state.Messages) > a.prevMsgCount &&
-		a.messageScroll.Y <= messageLoadEarlierDIPs && a.prevMsgCount > 0 {
-		a.messageList.ScrollTo(0, ui.Start)
-		slog.Debug("scrolled to newly loaded earlier messages", "action", "messages_load_earlier",
-			"chat_id", a.state.SelectedChatID, "added", len(a.state.Messages)-a.prevMsgCount)
-	}
-	a.prevMsgCount = len(a.state.Messages)
-	a.prevChatID = a.state.SelectedChatID
-	a.maybeLoadEarlier()
-	a.maybeLoadNewer()
-}
-
-// readPositionOf 返回会话的服务端已读消息 ID；0 表示无记录。
-func (a *App) readPositionOf(chatID int64) int64 {
-	for _, c := range a.state.Chats {
-		if c.ID == chatID {
-			return c.ReadPosition
-		}
-	}
-	return 0
-}
-
-// floatDateCapsule 在消息区顶部悬浮一个日期胶囊：当可视区「最新一条完整可见
-// 的消息」不是今天时，显示它的年月日。让用户在回看历史时知道自己在哪一天。
-func (a *App) floatDateCapsule(c *ui.Context) {
-	label := a.visibleLatestDayLabel()
-	if label == "" {
-		return
-	}
-	t := c.Theme()
-	ui.Row(c).Absolute().Top(8).Left(0).Right(0).Justify(ui.Center).Children(func() {
-		ui.Box(c).Padding(3, 12).Radius(11).Background(t.SurfaceHover).
-			Border(1, t.Border).Children(func() {
-			ui.Text(c, label).FontSize(11).TextColor(t.TextMuted)
-		})
-	})
-}
-
-// visibleLatestDayLabel 返回可视区最新一条完整可见消息的日期文案；若它是今天则返回空串。
-func (a *App) visibleLatestDayLabel() string {
-	first, last := a.messageList.Visible()
-	msgs := a.state.Messages
-	if last < first || last < 0 || last >= len(msgs) {
-		return ""
-	}
-	// 取「完整可见」的最新一条：从 last 往回找，跳过底部未完整显示的行。
-	row := last
-	for row >= first && row >= 0 && row < len(msgs) {
-		m := msgs[row]
-		if m.DayKey != "" && m.DayKey != a.state.TodayKey {
-			return m.DayLabel
-		}
-		if m.DayKey != "" {
-			return "" // 完整可见的最新一条是今天，不显示胶囊
-		}
-		row--
-	}
-	return ""
-}
-
-// rowOfMessage 返回消息 ID 在列表中的行号；找不到返回 -1。
-func (a *App) rowOfMessage(id int64) int {
-	for i, m := range a.state.Messages {
-		if m.ID == id {
-			return i
-		}
-	}
-	return -1
-}
-
-// maybeLoadEarlier 在消息列表到顶（或内容不满一屏）时加载更早消息。
-// 首帧布局尚未完成（MaxY=0 且从未滚动过）时先跳过；之后 MaxY=0 说明内容
-// 还不满一屏，反而是最需要继续向服务端补历史的情况（REQ-01）。
-func (a *App) maybeLoadEarlier() {
-	if !a.state.HasMoreMessages {
-		a.loadEarlierArmed = false
-		return
-	}
-	layoutDone := a.scrolledOnce || a.messageScroll.MaxY > 0
-	if !layoutDone {
-		return
-	}
-	if a.messageScroll.Y > messageLoadEarlierDIPs {
-		a.loadEarlierArmed = false
-		return
-	}
-	if a.loadEarlierArmed {
-		return
-	}
-	a.loadEarlierArmed = true
-	chatID := a.state.SelectedChatID
-	logAction("messages_load_earlier", "chat_id", chatID, "scroll_y", a.messageScroll.Y)
-	// 不在渲染帧内直接改状态；异步交给 app 层处理。
-	go a.handler.OnLoadEarlier(chatID)
-}
-
-// maybeLoadNewer 在消息列表到底时加载更晚消息。
-func (a *App) maybeLoadNewer() {
-	if !a.state.HasMoreNewer || a.messageScroll.MaxY <= 0 {
-		a.loadNewerArmed = false
-		return
-	}
-	if a.messageScroll.Y < a.messageScroll.MaxY-messageLoadEarlierDIPs {
-		a.loadNewerArmed = false
-		return
-	}
-	if a.loadNewerArmed {
-		return
-	}
-	a.loadNewerArmed = true
-	chatID := a.state.SelectedChatID
-	logAction("messages_load_newer", "chat_id", chatID, "scroll_y", a.messageScroll.Y)
-	go a.handler.OnLoadNewer(chatID)
-}
-
 // messageBubble 薄包装器：整条消息（头像 + 气泡 + 外置时间 + 勾）委托给
 // components.MessageItem（019 §5-2）。保留未导出标识符，ui_test.go 与探针可直接调用。
 func (a *App) messageBubble(c *ui.Context, msg MessageRow) {
@@ -492,17 +306,4 @@ func (a *App) messageAvatar(c *ui.Context, msg MessageRow) {
 // 完整路径说明与 017 事故的镜像约束见 components/message.go，行为像素级不变。
 func bubbleShape(r ui.Rect, radius float32, outgoing bool) *ui.Path {
 	return components.BubbleShape(r, radius, outgoing)
-}
-
-// composer 薄包装器：底部输入区委托给 components.InputPanel（019 §5-4）；
-// 草稿 a.d.message 由 App 持有，发送回调里记录日志、回抛事件并清空草稿。
-func (a *App) composer(c *ui.Context) {
-	components.InputPanel(c, components.InputPanelProps{
-		Value: &a.d.message,
-		OnSend: func(text string) {
-			logAction("message_send", "chat_id", a.state.SelectedChatID, "text_len", len(text))
-			a.handler.OnSendText(a.state.SelectedChatID, text)
-			a.d.message = ""
-		},
-	})
 }

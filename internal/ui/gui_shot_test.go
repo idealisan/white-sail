@@ -246,17 +246,69 @@ func shotProjectedStates(t *testing.T) (State, map[int64]State, shotChatIDs) {
 	domApp.RestoreSession()
 	waitForMock(t, func() bool { return len(domApp.State().Chats) == len(specs) })
 
+	// 头像下载是异步的，截图不能依赖其完成时机。基线主窗口使用首字母占位头像：
+	// 先抓首个状态，再显式等待后续状态所需头像全部到位，避免运行间抖动。
+	domApp.OnSelectChat(ids.first)
+	waitForMock(t, func() bool { return len(domApp.State().Messages) == len(specs[0].msgs) })
+	firstState := domApp.State()
+	for i := range firstState.Chats {
+		firstState.Chats[i].AvatarPath = ""
+	}
+	for i := range firstState.Contacts {
+		firstState.Contacts[i].AvatarPath = ""
+	}
+	for i := range firstState.Messages {
+		firstState.Messages[i].AvatarPath = ""
+	}
+	waitForMock(t, func() bool {
+		s := domApp.State()
+		if len(s.Chats) != len(specs) {
+			return false
+		}
+		for _, c := range s.Chats {
+			if c.AvatarPath == "" {
+				return false
+			}
+		}
+		for _, c := range s.Contacts {
+			if c.AvatarPath == "" {
+				return false
+			}
+		}
+		return true
+	})
+
 	states := make(map[int64]State, len(specs))
 	for _, c := range specs {
 		domApp.OnSelectChat(c.id)
 		want := len(c.msgs)
-		waitForMock(t, func() bool { return len(domApp.State().Messages) == want })
+		waitForMock(t, func() bool {
+			s := domApp.State()
+			if len(s.Messages) != want {
+				return false
+			}
+			for _, m := range s.Messages {
+				if m.SenderID > 0 && m.AvatarPath == "" {
+					return false
+				}
+			}
+			return true
+		})
 		states[c.id] = domApp.State()
 	}
+	states[ids.first] = firstState
 
 	// 断言关键投影结果：合成会话标题、媒体种类、未读数都确实来自 mock → app。
+	// 会话列表顺序由 app 投影决定，不能假设 specs[0] 排第一。
 	first := states[ids.first]
-	if len(first.Chats) == 0 || !strings.Contains(first.Chats[0].Title, specs[0].title) {
+	titleFound := false
+	for _, ch := range first.Chats {
+		if strings.Contains(ch.Title, specs[0].title) {
+			titleFound = true
+			break
+		}
+	}
+	if len(first.Chats) == 0 || !titleFound {
 		t.Fatalf("投影后会话标题缺失: %+v", first.Chats)
 	}
 	mediaMsgs := states[ids.media].Messages
@@ -445,8 +497,10 @@ func shotMediaMessages(chatID int64, now time.Time) []*domain.Message {
 			Description: "新版本支持图片、视频、音频、文件与链接预览，全部本地渲染，不上传任何服务器，欢迎体验并反馈问题。",
 		}))
 
+	// raw 是权威副本：Media=nil 会被编码成普通文本，需非 nil 空媒体才能
+	// 编成 MessageMediaUnsupported，解码后保留 KindOther。
 	other := testutil.NewMsg(9205, chatID, "", shotTime(now, 0, 10, 26),
-		testutil.Outgoing, testutil.Media(domain.KindOther, nil))
+		testutil.Outgoing, testutil.Media(domain.KindOther, &domain.MessageMedia{}))
 
 	return []*domain.Message{photo, audio, video, file, link, other}
 }

@@ -14,9 +14,6 @@ import (
 // 编译期确认 mygo 实现满足中立视图契约，TUI 实现也实现同一接口。
 var _ view.Renderer = (*App)(nil)
 
-// messageLoadEarlierDIPs 是消息列表顶部触发加载更早消息的距离。
-const messageLoadEarlierDIPs = 120
-
 // drafts 是视图本地的临时输入状态，不属于应用状态。把它们放在 App 而不是
 // State 里，可以让上层替换 State 快照时不丢失用户正在输入的内容。
 type drafts struct {
@@ -37,13 +34,13 @@ type drafts struct {
 
 	// 013 自适应布局的视图本地状态（只在渲染主线程访问）。
 	mode         components.LayoutMode // 当前布局模式（带 8 DIP 迟滞）
-	lastPanel    bool       // 上一帧第四列是否打开，用于触发宽度过渡
-	panelAnim    bool       // 第三列宽度过渡进行中
-	stackContent bool       // 窄屏下第三列作为覆盖页显示（保留选中对象）
-	stackShown   bool       // 覆盖页滑入动画已播过起始跳转
-	stackClosing bool       // 覆盖页滑出动画进行中
-	closeFired   bool       // 滑出完成后的收尾只触发一次
-	closingKind  string     // 正在关闭的覆盖页："detail" 或 "content"
+	lastPanel    bool                  // 上一帧第四列是否打开，用于触发宽度过渡
+	panelAnim    bool                  // 第三列宽度过渡进行中
+	stackContent bool                  // 窄屏下第三列作为覆盖页显示（保留选中对象）
+	stackShown   bool                  // 覆盖页滑入动画已播过起始跳转
+	stackClosing bool                  // 覆盖页滑出动画进行中
+	closeFired   bool                  // 滑出完成后的收尾只触发一次
+	closingKind  string                // 正在关闭的覆盖页："detail" 或 "content"
 }
 
 // App 持有一个 State 快照与事件处理器，并把 view 暴露给 mygo 窗口。
@@ -55,27 +52,10 @@ type App struct {
 
 	chatList    ui.ListState
 	contactList ui.ListState
-	messageList ui.ListState
 
-	// messageScroll 跟踪消息列表滚动位置，用于到顶自动加载更早消息。
-	messageScroll ui.ScrollState
-	// loadEarlierArmed / loadNewerArmed 防止同一滚动位置每帧重复触发加载。
-	loadEarlierArmed bool
-	loadNewerArmed   bool
-	// scrolledOnce 表示消息列表已经完成过一次布局（MaxY > 0），
-	// 用于区分「首帧还没布局」和「内容真的不满一屏」。
-	scrolledOnce bool
-	// loadedChatID 记录当前消息列表对应的会话，切换会话时复位触发表记。
-	loadedChatID int64
-	// prevMsgCount / prevChatID 用于检测「加载更早消息导致列表变长」，
-	// 变长后主动滚到顶部，让用户看到刚加载的历史。
-	prevMsgCount int
-	prevChatID   int64
-	// readAnchorID 是当前会话的 Telegram 服务端已读消息 ID（read_inbox_max_id），
-	// 打开会话时停在这条，而不是最新一条。0 表示跟随最新。
-	readAnchorID int64
-	// needRestore 为真时，下一帧把列表滚到 readAnchorID。
-	needRestore bool
+	// messageView 是第三列消息列表的跨帧渲染状态（滚动位置、加载触发标记、
+	// 已读锚点等），由 components.Conversation 每帧读写；App 只持有、不下沉。
+	messageView components.MessageViewState
 
 	// 头像解码缓存：键为本地文件路径，失败后不再每帧重试。
 	avatarSources map[string]ui.ImageSource
