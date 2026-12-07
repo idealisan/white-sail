@@ -51,9 +51,12 @@ func MessageItem(c *ui.Context, p MessageItemProps) {
 			Bubble(c, BubbleProps{
 				Outgoing: msg.Outgoing,
 				Status:   msg.Status,
-				// Width 作用于内容盒，padding 由气泡自身叠加；总宽 ≈ 卡片 240
-				// + 左右 padding 28 + 尖角 6 = 274 DIP（018-B）。
-				FixedWidth: mediaCardWidth,
+				// mygo 的 Width 是 border-box（含 padding）：FixedWidth 传气泡总宽
+				// = 卡片 240 + 左 padding 14 + 右 padding（bubblePadR），
+				// 再加尖角 6，像素 bbox ≈ 274 DIP（018-B，media_test 断言）。
+				// 2026-12-07 修正：误以为 Width 是内容盒曾传 mediaCardWidth，
+				// 实测气泡被压到 240，卡片被挤窄。
+				FixedWidth: mediaCardWidth + 14 + bubblePadR(msg.Outgoing),
 				Content: func(c *ui.Context) {
 					MediaBlock(c, MediaProps{
 						Kind: msg.Kind, Media: msg.Media,

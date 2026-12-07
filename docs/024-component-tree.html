@@ -19,9 +19,9 @@
 </style>
 </head>
 <body>
-<div class="sub">状态：<span class="badge">现行</span> · 2026-12-04 · 关联：<a href="019-ui-componentization-design.html">019 组件化方案</a>、<a href="018-backlog-ui-componentization-and-media-messages.html">018 任务 A/B</a>、<a href="023-render-screenshot-tests.html">023 截图测试</a>、<a href="021-todo.html">021 待办</a></div>
+<div class="sub">状态：<span class="badge">现行</span> · 2026-12-07 修订 · 关联：<a href="019-ui-componentization-design.html">019 组件化方案</a>、<a href="018-backlog-ui-componentization-and-media-messages.html">018 任务 A/B</a>、<a href="023-render-screenshot-tests.html">023 截图测试</a>、<a href="025-open-requirements.html">025 REQ 需求</a>、<a href="031-content-column-width-design.html">031 内容列</a>、<a href="032-settings-components-design.html">032 设置页</a>、<a href="021-todo.html">021 待办</a></div>
 <h1>024 - 组件树与模块总览</h1>
-<p>本文记录 2026-12-04 任务 A（UI 组件化，019）与任务 B/T4（富媒体消息，018-B）全部合并后的<strong>实际</strong>代码结构。新增组件/模块时先查本文，保持树形一致；本文与代码漂移时以代码为准并更新本文。</p>
+<p>本文记录任务 A（UI 组件化，019）、T4（富媒体，018-B）及后续 REQ-01~10 批次合并后的<strong>实际</strong>代码结构（2026-12-07 按 main 修订）。新增组件/模块时先查本文，保持树形一致；本文与代码漂移时以代码为准并更新本文。</p>
 
 <h2>1. 分层与数据流</h2>
 <pre><code>cmd/whitesail (GUI 入口) ─┐
@@ -30,8 +30,8 @@ cmd/tui-shot (截图夹具) ──┘        │  ▲
                                    ▼  │ telegram updates / 用户操作
 internal/telegram (gotd/td 客户端: auth/chats/media/proxy/updates)
                                    │ messageFromTG: tg.Message → domain.Message{Kind, Media}
-internal/domain (纯数据: Chat/Message/ProxyEntry/Settings + media.go)
-internal/store (SQLite 缓存, purego)
+internal/domain (纯数据: Chat/Message{Kind,Media}/ProxyEntry/Settings + media.go)
+internal/store (SQLite 缓存, purego) + internal/cache (内存/磁盘缓存层，026/027)
                                    │ messageRows: domain.Message → view.MessageRow
 internal/view (中立契约: State / MessageRow{Kind, Media} / Renderer / EventHandler，不依赖任何 UI 框架)
                     ┌──────────────┴──────────────┐
@@ -55,6 +55,7 @@ internal/ui (mygo GUI Renderer)        internal/tui (Bubble Tea Renderer)
 ├─ Contacts ─ ContactListPanel ─ ContactListItem    (contacts.go)
 │            └─ ContactInfoPanel                    (contacts.go)
 ├─ ChatInfoPanel（宽屏列 / 窄屏覆盖页共用本体）      (chatinfo.go)
+├─ ContentColumn（第三栏内容限宽 360~720 并居中，窄屏/stacked 占满，docs/031） (content_column.go)
 ├─ Settings ─ SettingsPanel ─ SettingsMenu ─ SettingsMenuItem   (settings.go)
 │             └─ SettingsContent ─ AccountSection / AppearanceSection /
 │                  NotificationsSection / CredentialsSection / SettingsProxySection /
@@ -62,8 +63,13 @@ internal/ui (mygo GUI Renderer)        internal/tui (Bubble Tea Renderer)
 ├─ Proxy ─ ProxyPanel ─ ProxySection / ProxyListView ─ ProxyListItem ─ ProxyRadio   (proxy.go)
 │          └─ ProxyEditForm / ProxyDeleteButton / ProxyTestResult   (proxy.go)
 ├─ Login ─ CredentialsView / LoginView             (login.go)
-└─ 叶子：Avatar (avatar.go)、图标 SVG (icons.go)、
+└─ 叶子：Avatar (avatar.go，支持本地图片圆形裁剪，失败回退首字母色块；
+    外部通过 MessageItemProps.AvatarSource 注入图片加载器)、图标 SVG (icons.go)、
     helpers: avatarColor/white/… (helpers.go)、props 汇总 (props.go)
+
+设置页为 iOS 风格分组菜单（docs/032，REQ-06）：SettingsMenu 分组 + 图标/箭头/分隔线，
+第三列为分组信息卡；账号页手机号默认隐藏、眼睛开关本机切换（REQ-08）。
+列表项为整栏矩形 + 分隔线（REQ-04）。自己消息气泡用主题 Accent 底 + AccentText 文字（REQ-07）。
 </code></pre>
 <div class="note"><strong>命名铁律（019 §3）</strong>：<code>MessageItem</code> 是整条消息的列表项长方形区域，内部真正的气泡叫 <code>Bubble</code>；<code>InputPanel</code> 原名 Composer。气泡宽度策略（2026-12-04 AC）：文本气泡 <code>MaxWidthPercent(100)+Shrink(1)</code> 自动占宽，媒体气泡固定卡片宽（<code>BubbleProps.FixedWidth</code>）。</div>
 
@@ -72,33 +78,36 @@ internal/ui (mygo GUI Renderer)        internal/tui (Bubble Tea Renderer)
 ├─ render.go   View() 三栏框架：导航列 + 会话列表 + 内容列 + 双行底栏，layout() 自适应列宽
 ├─ panes.go    会话行(⊘/▲/群/未读胶囊)、联系人、设置菜单+内嵌代理摘要、会话头、信息面板
 ├─ bubbles.go  消息气泡：◖/◗ 尾部、时间外置底部对齐、勾在气泡内、日期居中、按单元格折行
-├─ media.go    富媒体占位块（T4 新增，与 GUI 同一批合成样例）: [📷 图片 320×240] / [▶ 视频 0:42 · 640×360]
-│               / [▶ 音频 0:42] file / [📄 文件名 1.2 MB] / 链接引用块 ┃标题┃描述┃host / [不支持的消息类型]
+├─ media.go    富媒体占位块（T4 新增，与 GUI 同一批合成样例）: [图片 320×240] / [视频 0:42 · 640×360]
+│               / [音频 0:42] file / [文件 文件名 1.2 MB] / 链接引用块 ┃标题┃描述┃host / 各类型文字占位
+│               （占位行首的小图标是产品 UI 文案，渲染自终端字体，文档不再重复书写）
 ├─ screens.go  登录(009 渠道/超时)、凭据(api_hash 原样)、代理面板/编辑/测试结果
 ├─ input.go    所有输入框统一 [内容|光标]，空聚焦 [|]，密码 •
 └─ palette.go  浅/深色配色、头像彩色、账号首字母
 </code></pre>
 
-<h2>4. 富媒体（T4 / 018-B）类型契约</h2>
+<h2>4. 富媒体（T4 / 018-B + REQ-03 扩展，2026-12-07 修订）类型契约</h2>
+<p><code>view.MessageKind</code> 共 16 种：<code>text</code>（零值兼容）、<code>photo</code>、<code>audio</code>、<code>voice</code>、<code>video</code>、<code>video_note</code>、<code>file</code>、<code>link</code>、<code>sticker</code>、<code>gif</code>、<code>location</code>、<code>contact</code>、<code>poll</code>、<code>dice</code>、<code>game</code>、<code>story</code>、<code>other</code>。</p>
 <table>
-<tr><th>Kind</th><th>来源（telegram）</th><th>GUI 渲染</th><th>TUI 渲染</th><th>元数据</th></tr>
-<tr><td><code>text</code>（零值兼容）</td><td>无 Media</td><td>原纯文本气泡</td><td>原纯文本气泡</td><td>Media=nil</td></tr>
-<tr><td><code>photo</code></td><td>MessageMediaPhoto（最大尺寸）</td><td>占位块 240 DIP 宽按比例 + 📷 + ThumbHint</td><td><code>[📷 图片 WxH]</code></td><td>Width/Height/ThumbHint</td></tr>
-<tr><td><code>video</code></td><td>DocumentAttributeVideo</td><td>封面占位 + ▶ + 时长角标</td><td><code>[▶ 视频 m:ss · WxH]</code></td><td>DurationSec/Width/Height</td></tr>
-<tr><td><code>audio</code></td><td>DocumentAttributeAudio / Voice</td><td>▶ 钮 + 文件名 + 「m:ss · 大小」</td><td><code>[▶ 音频 m:ss] 文件名</code></td><td>DurationSec/FileName/SizeBytes</td></tr>
-<tr><td><code>file</code></td><td>Document 其他属性</td><td>📄 + 文件名 + 大小</td><td><code>[📄 文件名 大小]</code></td><td>FileName/MimeType/SizeBytes</td></tr>
-<tr><td><code>link</code></td><td>MessageMediaWebPage</td><td>卡片：Title 加粗 + Description + 域名</td><td>┃ 引用块：标题/描述/host</td><td>URL/Title/Description</td></tr>
-<tr><td><code>other</code></td><td>贴纸/地理位置等其余 Media</td><td>[不支持的消息类型]</td><td>[不支持的消息类型]</td><td>—</td></tr>
+<tr><th>Kind</th><th>GUI 渲染（components/media.go）</th><th>TUI 渲染（tui/media.go）</th><th>元数据（MessageMedia）</th></tr>
+<tr><td><code>text</code></td><td>原纯文本气泡（自动占宽）</td><td>原纯文本气泡</td><td>Media=nil</td></tr>
+<tr><td><code>photo</code></td><td>占位块 240 DIP 按比例 + 相机图标 + ThumbHint</td><td><code>[图片 WxH]</code></td><td>Width/Height/ThumbHint</td></tr>
+<tr><td><code>video</code> / <code>video_note</code></td><td>封面占位 + 播放钮 + 时长角标</td><td><code>[视频 m:ss · WxH]</code> / <code>[圆形视频]</code></td><td>DurationSec/Width/Height</td></tr>
+<tr><td><code>audio</code> / <code>voice</code></td><td>播放钮 + 文件名 + 「m:ss · 大小」</td><td><code>[音频 m:ss] 文件名</code> / <code>[语音 m:ss]</code></td><td>DurationSec/FileName/SizeBytes</td></tr>
+<tr><td><code>file</code></td><td>文件图标 + 文件名 + 大小</td><td><code>[文件 文件名 大小]</code></td><td>FileName/MimeType/SizeBytes</td></tr>
+<tr><td><code>link</code></td><td>卡片：Title 加粗 + Description + 域名</td><td>┃ 引用块：标题/描述/host</td><td>URL/Title/Description</td></tr>
+<tr><td>其余（sticker/gif/location/contact/poll/dice/game/story/other）</td><td>通用占位块：类型文案 + ThumbHint（mediaKindLabel）</td><td><code>[类型]</code> 文字占位</td><td>按来源填充</td></tr>
 </table>
-<p class="sub">caption（<code>msg.Text</code> 与媒体并存）在媒体块下方渲染。真实缩略图/文件下载为后续任务，当前只占位。不留 access hash / file reference / 凭据。SQLite 缓存暂不持久化 Kind/Media，旧缓存消息按纯文本渲染，重新拉取后恢复。</p>
+<p class="sub">caption（<code>msg.Text</code> 与媒体并存）在媒体块下方渲染，outgoing 用 AccentText 保证主题色气泡上可读。真实缩略图/文件下载为后续任务，当前只占位。不留 access hash / file reference / 凭据。会话列表摘要：有 caption 用文本，纯媒体显示 <code>[图片]</code> 之类的方括号类型（REQ-03，app.convert.messageSummary）。媒体气泡宽度：mygo <code>Width()</code> 是 border-box（含 padding），MessageItem 传 <code>mediaCardWidth + 14 + bubblePadR</code> 作为总宽（2026-12-07 修正，误传卡片宽曾把气泡压到 240）。</p>
 
 <h2>5. 测试与截图入口（docs/023）</h2>
 <ul>
-<li>GUI：<code>internal/ui/gui_shot_test.go</code> <code>TestRenderScreens</code>，24 个 case（18 基线 + 19~22 文本样例 + 23/24 富媒体浅/深色），<code>WS_SHOT_OUT</code> 指向 TMP 目录才生成。</li>
+<li>GUI：<code>internal/ui/gui_shot_test.go</code> <code>TestRenderScreens</code>，24+ 个 case（基线 + 文本样例 + 富媒体浅/深色），<code>WS_SHOT_OUT</code> 指向 TMP 目录才生成；已改为 telegram mock 驱动（testutil/appkit，PR #3）。</li>
 <li>TUI：<code>cmd/tui-shot/main.go</code> 13 个 case（… + 12-media-light / 13-media-dark）→ <code>ansi2png.py</code> 转 PNG，产物全在 TMP/。</li>
+<li>统一 mock 测试基础设施：<code>internal/testutil</code> + <code>internal/testutil/appkit</code>（合成 telegram 数据驱动 UI 测试，绝不碰真实会话）。</li>
 <li>组件级断言在各 <code>components/*_test.go</code> 与 <code>tui/*_test.go</code>（Tester 像素计数 + 布局断言），回归铁律：改动前后截图逐张像素对比。</li>
 </ul>
 
-<footer>White Sail · 024 组件树与模块总览 · 2026-12-04 · 任务 A（019）与 T4（018-B）合并后</footer>
+<footer>White Sail · 024 组件树与模块总览 · 2026-12-04 初版，2026-12-07 修订（REQ-01~10 批次后）</footer>
 </body>
 </html>
