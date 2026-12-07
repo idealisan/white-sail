@@ -153,7 +153,33 @@ type Messenger        interface { Start(ctx) error; Dialogs(ctx) ([]DialogEntry,
 </ul>
 <p><b>AC</b>：app 只 import domain（不再直接 import store/cache/telegram 包——telegram.New 工厂由 cmd 入口注入）；view 测试 100% 保持；全仓 build/vet/test 绿。</p>
 
-<h3>4.3 A3 / A7（Phase 3，度量与渐进）</h3>
+<h3>4.3 缓存（internal/cache）影响评估</h3>
+<p><b>结论</b>：D1/D2 会改动 cache 的<b>接口层</b>，但<b>存储引擎、库表结构与缓存语义完全不变</b>。</p>
+<p><b>现状</b>（main edc504e 实测）：<code>cache.Store</code> 13 个方法中，消息/用户/聊天缓存全部用 tg 类型（<code>*tg.Message / *tg.User / tg.ChatClass</code>）；按 docs/026 约定，<code>message.raw</code> 是 tg TL 二进制的<b>唯一权威副本</b>，chat_id/date/sender_id/outgoing/kind 只是冗余索引列（kind 由 <code>domain.Kind</code> 计算）；file 缓存（LoadFile/SaveFile/Size/Evict）与 tg 无关。app 约 10 处调用 <code>a.cache.*</code>。</p>
+<p><b>方案</b>：端口下沉 domain 后，消息端口<b>不传 tg 结构体，改传「元数据 + 原始 TL 字节」</b>：</p>
+<pre><code>// domain 端口（字节版），cache 只搬运字节，不解析 tg。
+type RawMessage struct {
+    ChatID, ID, Date, SenderID int64
+    Outgoing bool
+    Kind     string
+    TL       []byte // tg.Message 的 TL 二进制，全保真权威副本
+}
+type MessageCache interface {
+    SaveRaw(ctx, msgs ...RawMessage) error
+    History(ctx, chatID, limit int) ([]RawMessage, error)
+    LoadBefore / LoadAfter / LoadMessage / LastMessage / DeleteMessage —— 同上，返回 RawMessage
+    // user / chat 实体缓存同理：存 raw TL + 少量列，Find 返回 raw 字节
+    // file 缓存签名不变
+}</code></pre>
+<ul>
+  <li><b>为什么不能直接传 domain.Message</b>：domain 是展示投影（有损），若拿 domain 回编码成 TL 存 raw 会丢字段，违背 docs/026「raw 全保真、重启后原样还原渲染」的约定。因此<b>谁持有 tg 谁负责编解码</b>——telegram 适配器在 RPC 响应处顺手 <code>Encode</code> 得 TL 字节、读缓存时 <code>Decode</code> 后再转 domain；cache 内部的 <code>EncodeMessage/DecodeMessage/extractMessageMeta</code> 外移到适配器，cache 只落库字节与调用方给的冗余列。</li>
+  <li><b>不变的部分</b>：sqlite schema（message/user/chat/file/meta 五表与索引）、raw BLOB 权威副本、Evict/容量统计、meta 表、「可丢弃、读失败=未命中、上层回退网络」语义全部不动；现有 TL 二进制往返测试改喂合成 TL 字节后仍然有效。</li>
+  <li><b>额外收益</b>：cache 目前依赖 gotd（cache.go 注释明说的隔离层），改造后 <code>cache</code> 与 <code>domain</code> 均可做到零 gotd 引用，隔离更彻底；<code>grep gotd/td internal/cache internal/domain</code> 作为 Phase 2 的硬断言。</li>
+  <li><b>迁移顺序</b>（挂 Phase 1 末段 / Phase 2）：① 适配器返回项附带 Raw TL 字节；② domain 定义字节版 <code>MessageCache</code> 端口；③ cache 实现该端口并删除内部 tg 解析；④ app 的 ~10 处 <code>a.cache.*</code> 切到 domain 端口，删对 cache 包的直接依赖；⑤ testutil fakeCache 同步改签（编译期断言保驾）。</li>
+  <li><b>风险</b>：冗余列与 raw 的一致性由 cache 内部保证改为「适配器提供、cache 信任调用方」，用合成夹具单测保一致性；kind 列语义不变（适配器算好后写入 RawMessage.Kind）。头像文件（app 直接写 dataDir/avatars 的 jpg）不走 cache.Store，不受影响。</li>
+</ul>
+
+<h3>4.4 A3 / A7（Phase 3，度量与渐进）</h3>
 <ul>
   <li><b>A3</b>：先用合成大列表（200 会话 × 100 消息）做 pprof 与 SetState 计数度量；确认瓶颈后再实施 copy-on-write / 增量 PatchState（Renderer 可选实现，缺省回退全量 SetState，ui/tui 零改动路径）。</li>
   <li><b>A7</b>：ui 屏级组装下沉为 components 的 Screen 组件，随功能 PR 渐进，截图基线不动。</li>
@@ -163,7 +189,7 @@ type Messenger        interface { Start(ctx) error; Dialogs(ctx) ([]DialogEntry,
 <table>
 <tr><th style="width:10%">阶段</th><th style="width:36%">内容</th><th>准入 / 准出</th></tr>
 <tr><td><b>Phase 1</b></td><td>D1：domain 充血实体（Message/User/Chat）+ telegram 边界转换 + app 变薄（§4.1 四步）</td><td>准入：本文 v2 评审通过。准出：AC 全部达成——domain 不变量单测全覆盖、app 零 gotd 生产引用、测试全绿、门禁 ≥70% 不降、截图零差异、chats.go ≤ 400 行</td></tr>
-<tr><td><b>Phase 2</b></td><td>D2 端口下沉 domain（store/cache/telegram 成适配器）+ A4 小接口 + A6 view 拆文件（可并行 worktree）</td><td>准出：app 只依赖 domain 端口、view 测试 100%、全仓绿、渲染器零改动</td></tr>
+<tr><td><b>Phase 2</b></td><td>D2 端口下沉 domain（store/cache/telegram 成适配器；cache 改字节版端口，详 §4.3）+ A4 小接口 + A6 view 拆文件（可并行 worktree）</td><td>准出：app 只依赖 domain 端口、<code>grep gotd/td internal/domain internal/cache</code> 为 0、view 测试 100%、全仓绿、渲染器零改动、缓存 TL 往返测试仍绿</td></tr>
 <tr><td><b>Phase 3</b></td><td>A3 度量后决定是否实施；A7 伴随迭代</td><td>准入：A3 度量报告；准出：截图零差异 + 门禁绿</td></tr>
 </table>
 
