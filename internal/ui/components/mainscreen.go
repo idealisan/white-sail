@@ -233,11 +233,16 @@ func modeTier(m LayoutMode) int {
 }
 
 // CurrentMode 返回当前布局模式；跨阈值切换时附加 8 DIP 迟滞（AC-38）。
+// 迟滞只用于窗口宽度变化：第四列开关是显式操作，必须立即生效，否则宽屏下
+// 关闭第四列会因当前模式仍停在 ModeFour 而继续渲染，表现为「关闭」按钮没反应。
 func CurrentMode(w float32, s view.State, cur LayoutMode) LayoutMode {
 	panel := s.ChatInfoPanel && s.Screen == view.ScreenMain
 	want := RawMode(w, panel)
 	if want == cur {
 		return cur
+	}
+	if modeHasPanel(want) != modeHasPanel(cur) {
+		return want
 	}
 	tw, cw := modeTier(want), modeTier(cur)
 	if tw == cw {
@@ -254,4 +259,13 @@ func CurrentMode(w float32, s view.State, cur LayoutMode) LayoutMode {
 		return want
 	}
 	return cur
+}
+
+// modeHasPanel 表示该布局模式是否包含第四列。
+func modeHasPanel(m LayoutMode) bool {
+	switch m {
+	case ModeFour, ModeListDetail, ModeDetail:
+		return true
+	}
+	return false
 }

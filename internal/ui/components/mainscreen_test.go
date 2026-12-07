@@ -232,14 +232,25 @@ func TestLayoutModes(t *testing.T) {
 	if got := CurrentMode(WideThree+HystDIP, plain, ModeNarrow); got != ModeThree {
 		t.Fatalf("越过迟滞应切到 ModeThree，实际 %v", got)
 	}
-	if got := CurrentMode(WideFour-HystDIP+1, plain, ModeFour); got != ModeFour {
+	if got := CurrentMode(WideFour-HystDIP+1, panel, ModeFour); got != ModeFour {
 		t.Fatalf("四列降档未越过 WideFour-HystDIP 应保留，实际 %v", got)
+	}
+	if got := CurrentMode(WideFour-HystDIP, panel, ModeFour); got != ModeListDetail {
+		t.Fatalf("四列降档越过 WideFour-HystDIP 应切到 ModeListDetail，实际 %v", got)
 	}
 	if got := CurrentMode(WideThree, plain, ModeFour); got != ModeThree {
 		t.Fatalf("跨 tier 降档越过阈值应切到 ModeThree，实际 %v", got)
 	}
 	if got := CurrentMode(WideFour+HystDIP, panel, ModeListDetail); got != ModeFour {
 		t.Fatalf("跨 tier 升档越过阈值应切到 ModeFour，实际 %v", got)
+	}
+	// 第四列开关是显式操作，不受宽度迟滞拦截（AC-37）：
+	// 宽屏关闭应立即回到三列，迟滞区间内打开也应立即进入四列。
+	if got := CurrentMode(1280, plain, ModeFour); got != ModeThree {
+		t.Fatalf("宽屏关闭第四列应立即切到 ModeThree，实际 %v", got)
+	}
+	if got := CurrentMode(WideFour+3, panel, ModeThree); got != ModeFour {
+		t.Fatalf("迟滞区间内打开第四列应立即切到 ModeFour，实际 %v", got)
 	}
 }
 
