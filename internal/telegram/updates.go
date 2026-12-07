@@ -66,7 +66,7 @@ func (h *updateHandler) Handle(ctx context.Context, u tg.UpdatesClass) error {
 	c.cacheUsersChats(users, chats)
 	c.mu.Unlock()
 
-	selfID, _, hasSelf := c.raw.SelfID()
+	selfID, hasSelf := c.selfInfo()
 	for _, m := range msgs {
 		msg, ok := m.(*tg.Message)
 		if !ok {

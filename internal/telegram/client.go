@@ -117,6 +117,7 @@ func New(opts Options) (Client, error) {
 
 	c := &client{
 		raw:         raw,
+		api:         raw.API(),
 		auth:        &authFlow{api: raw.Auth()},
 		updates:     updates,
 		sessionPath: sessionPath,
@@ -128,10 +129,15 @@ func New(opts Options) (Client, error) {
 }
 
 type client struct {
-	raw         *td.Client
+	raw *td.Client
+	// api 是 raw.API() 的缓存；测试客户端（NewWithInvoker）没有 raw，
+	// api 由 tg.NewClient(inv) 构造，所有 RPC 调用统一走 api（AC: td 层可 mock）。
+	api         *tg.Client
 	auth        *authFlow
 	updates     *updateHandler
 	sessionPath string
+	// selfID 是已登录账号 ID 的缓存；测试构造时直接注入，生产环境由 selfInfo 回填。
+	selfID int64
 
 	mu      sync.RWMutex
 	peers   map[int64]tg.InputPeerClass
@@ -142,7 +148,11 @@ type client struct {
 func (c *client) Auth() AuthFlow { return c.auth }
 
 // Start 建立连接并立即返回；客户端在后台保持 reconnect，直到 Close 或生命周期结束。
+// 测试客户端（NewWithInvoker，raw 为 nil）调用 Start 为空操作。
 func (c *client) Start(ctx context.Context) error {
+	if c.raw == nil {
+		return nil
+	}
 	c.mu.Lock()
 	if c.started {
 		c.mu.Unlock()
@@ -171,6 +181,9 @@ func (c *client) Start(ctx context.Context) error {
 func (c *client) OnUpdate(cb func(chatID int64, m *tg.Message)) { c.updates.SetCallback(cb) }
 
 func (c *client) Close() error {
+	if c.raw == nil {
+		return nil
+	}
 	slog.Info("telegram client closing")
 	if err := c.raw.Close(); err != nil {
 		slog.Error("telegram client close failed", "err", err)

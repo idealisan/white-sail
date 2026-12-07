@@ -21,7 +21,7 @@ const defaultHistoryLimit = 20
 func (c *client) Dialogs(ctx context.Context) ([]DialogEntry, error) {
 	started := time.Now()
 	slog.Info("telegram dialogs fetch")
-	elems, err := query.GetDialogs(c.raw.API()).Collect(ctx)
+	elems, err := query.GetDialogs(c.api).Collect(ctx)
 	if err != nil {
 		slog.Error("telegram dialogs fetch failed", "err", err, "elapsed_ms", time.Since(started).Milliseconds())
 		return nil, fmt.Errorf("拉取会话列表: %w", err)
@@ -92,13 +92,21 @@ func chatFromEntities(id int64, p tg.InputPeerClass, ent peer.Entities) tg.ChatC
 }
 
 // Self 返回当前登录账号的原始资料，用于左侧个人头像与设置页。
+// 生产客户端走 td.Client 内部存储；测试客户端（无 raw）走 users.getUsers(inputUserSelf)。
 func (c *client) Self(ctx context.Context) (*tg.User, error) {
-	u, err := c.raw.Self(ctx)
+	var u *tg.User
+	var err error
+	if c.raw != nil {
+		u, err = c.raw.Self(ctx)
+	} else {
+		u, err = c.selfViaAPI(ctx)
+	}
 	if err != nil {
 		slog.Warn("telegram self fetch failed", "err", err)
 		return nil, fmt.Errorf("读取当前账号资料: %w", err)
 	}
 	c.mu.Lock()
+	c.selfID = u.ID
 	c.peers[u.ID] = &tg.InputPeerUser{UserID: u.ID, AccessHash: u.AccessHash}
 	if photoID := profilePhotoID(u.Photo); photoID != 0 {
 		c.photos[u.ID] = photoID
@@ -175,7 +183,7 @@ func (c *client) history(ctx context.Context, chatID int64, before int64, afterI
 		request.OffsetID = int(offsetID) + 1
 		request.AddOffset = addOffset
 	}
-	res, err := c.raw.API().MessagesGetHistory(ctx, request)
+	res, err := c.api.MessagesGetHistory(ctx, request)
 	if err != nil {
 		slog.Error("telegram history fetch failed", "chat_id", chatID, "err", err, "elapsed_ms", time.Since(started).Milliseconds())
 		return nil, fmt.Errorf("拉取历史消息: %w", err)
@@ -186,7 +194,7 @@ func (c *client) history(ctx context.Context, chatID int64, before int64, afterI
 	c.cacheUsersChats(users, chats)
 	c.mu.Unlock()
 
-	selfID, _, hasSelf := c.raw.SelfID()
+	selfID, hasSelf := c.selfInfo()
 	out := make([]*tg.Message, 0, len(msgs))
 	for _, m := range msgs {
 		msg, ok := m.(*tg.Message)
@@ -219,7 +227,7 @@ func (c *client) SendText(ctx context.Context, chatID int64, text string) (*tg.M
 		slog.Error("telegram send_text random id failed", "chat_id", chatID, "err", err)
 		return nil, fmt.Errorf("生成消息随机 ID: %w", err)
 	}
-	res, err := c.raw.API().MessagesSendMessage(ctx, &tg.MessagesSendMessageRequest{
+	res, err := c.api.MessagesSendMessage(ctx, &tg.MessagesSendMessageRequest{
 		Peer:     p,
 		Message:  text,
 		RandomID: randomID,
@@ -235,7 +243,7 @@ func (c *client) SendText(ctx context.Context, chatID int64, text string) (*tg.M
 		PeerID:  peerIDForInputPeer(p, chatID),
 		Date:    int(time.Now().Unix()),
 	}
-	if selfID, _, ok := c.raw.SelfID(); ok {
+	if selfID, ok := c.selfInfo(); ok {
 		msg.SetFromID(&tg.PeerUser{UserID: selfID})
 	}
 	if id, date, ok := sentMessageInfo(res); ok {

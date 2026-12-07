@@ -46,7 +46,7 @@ func (c *client) Avatar(ctx context.Context, peerID int64) ([]byte, error) {
 	started := time.Now()
 	location := &tg.InputPeerPhotoFileLocation{Peer: p, PhotoID: photoID, Big: false}
 	var buf bytes.Buffer
-	if _, err := avatarDownloader.Download(c.raw.API(), location).Stream(ctx, &buf); err != nil {
+	if _, err := avatarDownloader.Download(c.api, location).Stream(ctx, &buf); err != nil {
 		slog.Warn("telegram avatar download failed", "peer_id", peerID, "err", err,
 			"elapsed_ms", time.Since(started).Milliseconds())
 		return nil, fmt.Errorf("下载头像: %w", err)
@@ -64,7 +64,7 @@ func (c *client) refreshPhotoID(ctx context.Context, peerID int64, p tg.InputPee
 	switch in := p.(type) {
 	case *tg.InputPeerUser:
 		full := &tg.InputUser{UserID: in.UserID, AccessHash: in.AccessHash}
-		res, err := c.raw.API().UsersGetFullUser(ctx, full)
+		res, err := c.api.UsersGetFullUser(ctx, full)
 		if err != nil {
 			slog.Debug("telegram user full failed", "peer_id", peerID, "err", err)
 			return 0
@@ -78,7 +78,7 @@ func (c *client) refreshPhotoID(ctx context.Context, peerID int64, p tg.InputPee
 		// 频道 / 超级群的 getFullChannel 需要带 access hash 的 InputChannel，
 		// 但 InputPeerChannel 与 InputChannel 字段一致，可直接转换。
 		full := &tg.InputChannel{ChannelID: in.ChannelID, AccessHash: in.AccessHash}
-		res, err := c.raw.API().ChannelsGetFullChannel(ctx, full)
+		res, err := c.api.ChannelsGetFullChannel(ctx, full)
 		if err != nil {
 			slog.Debug("telegram channel full failed", "peer_id", peerID, "err", err)
 			return 0
@@ -120,7 +120,7 @@ func (c *client) Users(ctx context.Context, ids []int64) ([]*tg.User, error) {
 	if len(inputs) == 0 {
 		return nil, nil
 	}
-	res, err := c.raw.API().UsersGetUsers(ctx, inputs)
+	res, err := c.api.UsersGetUsers(ctx, inputs)
 	if err != nil {
 		slog.Warn("telegram users fetch failed", "count", len(inputs), "err", err)
 		return nil, fmt.Errorf("读取用户资料: %w", err)
@@ -158,7 +158,7 @@ func (c *client) Peers(ctx context.Context, chatID int64, offset, limit int, que
 	if query != "" {
 		filter = &tg.ChannelParticipantsSearch{Q: query}
 	}
-	res, err := c.raw.API().ChannelsGetParticipants(ctx, &tg.ChannelsGetParticipantsRequest{
+	res, err := c.api.ChannelsGetParticipants(ctx, &tg.ChannelsGetParticipantsRequest{
 		Channel: channel,
 		Filter:  filter,
 		Offset:  offset,
