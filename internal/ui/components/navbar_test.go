@@ -23,8 +23,12 @@ func TestNavBarRenders(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"会话图标", "联系人图标", "设置图标"} {
-		if _, ok := tester.Find(want); !ok {
+		icon, ok := tester.Find(want)
+		if !ok {
 			t.Fatalf("导航栏缺少 SVG 图标 %q: %v", want, tester.Texts())
+		}
+		if icon.X < 11 || icon.X > 13 {
+			t.Fatalf("导航项应左对齐（图标左缘 12 DIP），%s 实际 %+v", want, icon)
 		}
 	}
 }
@@ -90,8 +94,8 @@ func TestNavItemAlone(t *testing.T) {
 	if icon.W < 15 || icon.W > 17 || icon.H < 15 || icon.H > 17 {
 		t.Fatalf("导航图标尺寸应为 16×16，实际 %+v", icon)
 	}
-	if icon.X >= 36 {
-		t.Fatalf("导航图标应位于文字左侧，实际 %+v", icon)
+	if icon.X < 11 || icon.X > 13 {
+		t.Fatalf("导航项应左对齐，图标左缘应为 12 DIP，实际 %+v", icon)
 	}
 	if err := tester.Click("会话"); err != nil {
 		t.Fatalf("点击失败: %v", err)

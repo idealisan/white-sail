@@ -87,12 +87,13 @@ type NavItemProps struct {
 }
 
 // NavItem 渲染导航格（014 AC-41~43 + 2026-12-04 用户反馈）：全宽分格占满 72 DIP 列宽、
-// 高 56、无圆角；SVG 图标在左、文字在右，整组水平与垂直居中；激活态不用整格实心
-// Accent，而用 Accent 的浅色（低透明度）底 + Accent 色图标/文字；格间无底边分隔线。
+// 高 56、无圆角；SVG 图标在左、文字在右，整组左对齐（左距 12 DIP）并垂直居中；
+// 激活态不用整格实心 Accent，而用 Accent 的浅色（低透明度）底 + Accent 色图标/文字；
+// 格间无底边分隔线。
 func NavItem(c *ui.Context, p NavItemProps) {
 	t := c.Theme()
 	box := ui.Box(c).Width(72).Height(56).Radius(0).Cursor(ui.CursorPointer).
-		AlignItems(ui.Center).Justify(ui.Center).Label(p.Label)
+		AlignItems(ui.Start).Justify(ui.Center).Padding(0, 0, 0, 12).Label(p.Label)
 	if p.Active {
 		box.Background(t.Accent.Alpha(0.14))
 	} else if box.Pressed() {
