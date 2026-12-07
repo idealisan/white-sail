@@ -64,6 +64,48 @@ func TestMediaKindsRenderKeyText(t *testing.T) {
 	}
 }
 
+// TestMediaInfoCardPalette 音频与文件共用信息卡配色：卡片底色 SurfaceHover，
+// 文件名 t.Text、副行 t.TextMuted。文件直接放在 outgoing Accent 气泡上时，
+// 不应再使用无底色的裸文本行。
+func TestMediaInfoCardPalette(t *testing.T) {
+	msgs := mediaSyntheticMsgs()
+	cases := []struct {
+		name   string
+		render func(c *ui.Context)
+	}{
+		{"audio", func(c *ui.Context) { mediaAudioBar(c, msgs[1].Media) }},
+		{"file", func(c *ui.Context) { mediaFileRow(c, msgs[3].Media) }},
+	}
+	for _, dark := range []bool{false, true} {
+		th := themeOf(dark)
+		for _, tc := range cases {
+			tester := renderComponent(func(c *ui.Context) {
+				// 外层 Accent 底模拟 outgoing 气泡，复现文件文字原本所在的背景。
+				ui.Box(c).Background(th.Accent).Padding(20).Children(func() {
+					tc.render(c)
+				})
+			}, dark)
+			img := tester.Image()
+			whole := ui.Rect{X: 0, Y: 0, W: 400, H: 240}
+			count := func(want ui.Color) int {
+				_, n := scanPixels(img, whole, 2, func(r, g, b uint8) bool {
+					return colorDist(r, g, b, want.R, want.G, want.B) <= 2
+				})
+				return n
+			}
+			if n := count(th.SurfaceHover); n < 500 {
+				t.Fatalf("dark=%v %s 信息卡底色像素太少: %d", dark, tc.name, n)
+			}
+			if n := count(th.Text); n < 10 {
+				t.Fatalf("dark=%v %s 文件名颜色不是 t.Text: %d", dark, tc.name, n)
+			}
+			if n := count(th.TextMuted); n < 5 {
+				t.Fatalf("dark=%v %s 副行颜色不是 t.TextMuted: %d", dark, tc.name, n)
+			}
+		}
+	}
+}
+
 // TestMediaTicksAndTimeUnchanged 富媒体气泡的勾与外置时间逻辑与纯文本一致：
 // incoming 无勾、outgoing 已读双勾、已发送单勾；时间仍在气泡外部。
 func TestMediaTicksAndTimeUnchanged(t *testing.T) {

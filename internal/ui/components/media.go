@@ -191,6 +191,15 @@ func mediaVideoPlaceholder(c *ui.Context, m *view.MessageMedia) {
 		})
 }
 
+// mediaInfoCard 是音频 / 文件信息卡的共同外观。卡片底色使用 SurfaceHover，
+// 文件名与副行沿用 t.Text / t.TextMuted，避免 outgoing 气泡的 Accent 底色上
+// 直接使用正文色导致对比度不足。
+func mediaInfoCard(c *ui.Context, children func()) {
+	t := c.Theme()
+	ui.Box(c).Width(mediaCardWidth).Radius(10).Background(t.SurfaceHover).
+		Padding(8, 10).Children(children)
+}
+
 // mediaAudioBar 音频条：圆角卡片内「▶ 时长」播放钮 + 文件名 + 大小。
 func mediaAudioBar(c *ui.Context, m *view.MessageMedia) {
 	t := c.Theme()
@@ -198,8 +207,7 @@ func mediaAudioBar(c *ui.Context, m *view.MessageMedia) {
 	if name == "" {
 		name = "音频"
 	}
-	ui.Box(c).Width(mediaCardWidth).Radius(10).Background(t.SurfaceHover).
-		Padding(8, 10).Children(func() {
+	mediaInfoCard(c, func() {
 		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
 			ui.Box(c).Size(36, 36).Radius(18).Background(t.Accent).
 				AlignItems(ui.Center).Justify(ui.Center).Children(func() {
@@ -215,20 +223,22 @@ func mediaAudioBar(c *ui.Context, m *view.MessageMedia) {
 	})
 }
 
-// mediaFileRow 文件行：📄 + 文件名 + 人类化大小。
+// mediaFileRow 文件行：与音频共用信息卡配色，内部为 📄 + 文件名 + 人类化大小。
 func mediaFileRow(c *ui.Context, m *view.MessageMedia) {
 	t := c.Theme()
 	name := m.FileName
 	if name == "" {
 		name = "文件"
 	}
-	ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
-		ui.Text(c, "📄").FontSize(24).TextColor(t.Text)
-		ui.Column(c).Gap(2).Children(func() {
-			ui.Text(c, name).FontSize(13).TextColor(t.Text)
-			if s := formatSize(m.SizeBytes); s != "" {
-				ui.Text(c, s).FontSize(11).TextColor(t.TextMuted)
-			}
+	mediaInfoCard(c, func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Text(c, "📄").FontSize(24).TextColor(t.Text)
+			ui.Column(c).Gap(2).Children(func() {
+				ui.Text(c, name).FontSize(13).TextColor(t.Text)
+				if s := formatSize(m.SizeBytes); s != "" {
+					ui.Text(c, s).FontSize(11).TextColor(t.TextMuted)
+				}
+			})
 		})
 	})
 }
