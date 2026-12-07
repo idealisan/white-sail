@@ -128,16 +128,13 @@ func viewMediaFromDomain(m *domain.Message) *view.MessageMedia {
 	}
 }
 
-// chatRowFrom 把会话记录 + 最后一条消息投影到 view.ChatRow。
-func (a *App) chatRowFrom(c store.ChatRecord, last *domain.Message, now time.Time) view.ChatRow {
+// chatRowFrom 把 domain.Chat 聚合根投影到 view.ChatRow。
+func (a *App) chatRowFrom(c *domain.Chat, now time.Time) view.ChatRow {
 	title := domain.ChatTitle(c.Title, c.ID)
 	stamp := c.SortKey
-	text := ""
-	if last != nil {
-		text = last.Summary()
-		if text != "" && last.Date > 0 {
-			stamp = last.Date
-		}
+	text := c.Preview()
+	if text != "" && c.Last() != nil && c.Last().Date > 0 {
+		stamp = c.Last().Date
 	}
 	return view.ChatRow{
 		ID:           c.ID,
@@ -148,10 +145,10 @@ func (a *App) chatRowFrom(c store.ChatRecord, last *domain.Message, now time.Tim
 		LastMessage:  text,
 		TimeLabel:    chatStampLabel(stamp, now),
 		UnreadCount:  c.UnreadCount,
-		IsGroup:      c.Type != "private",
+		IsGroup:      c.Type != domain.ChatPrivate,
 		Muted:        c.Muted,
 		Pinned:       c.Pinned,
-		ReadPosition: c.ReadInboxMaxID,
+		ReadPosition: c.ReadPosition(),
 	}
 }
 
@@ -168,6 +165,22 @@ func (a *App) contactRowFrom(c store.ChatRecord) view.ContactRow {
 		AvatarColor: domain.AvatarColor(title, c.ID),
 		AvatarPath:  a.avatarPathFor(c.ID),
 		IsGroup:     c.Type != "private",
+	}
+}
+
+// contactRowFromDomain 把 domain.Chat 聚合根投影到 view.ContactRow。
+func (a *App) contactRowFromDomain(c *domain.Chat) view.ContactRow {
+	title := strings.TrimSpace(c.Title)
+	if title == "" {
+		title = "联系人 " + itoa64(c.ID)
+	}
+	return view.ContactRow{
+		ID:          c.ID,
+		Title:       title,
+		Initial:     firstRune(title),
+		AvatarColor: domain.AvatarColor(title, c.ID),
+		AvatarPath:  a.avatarPathFor(c.ID),
+		IsGroup:     c.Type != domain.ChatPrivate,
 	}
 }
 

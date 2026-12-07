@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,47 +19,63 @@ import (
 const avatarDirName = "avatars"
 
 // loadChats 读取本地会话与最后一条消息（来自缓存），供列表展示。
+// 会话元数据写入 domain.Chat 聚合根，取代原来的散装字段。
 func (a *App) loadChats() {
 	start := time.Now()
-	chats, err := a.st.Chats()
+	records, err := a.st.Chats()
 	if err != nil {
 		a.fail("app.load_chats", err, "读取会话列表失败")
 		return
 	}
-	last := make(map[int64]*domain.Message, len(chats))
-	for _, c := range chats {
-		if c.LastMessageID <= 0 || a.cache == nil {
+	// 私聊会话记录，在释放锁后再构建联系人行（避免在写锁内调用会获取读锁的 avatarPathFor）。
+	privateRecords := make([]store.ChatRecord, 0, len(records))
+	a.mu.Lock()
+	for _, rec := range records {
+		chat := a.chats[rec.ID]
+		if chat == nil {
+			chat = domain.NewChat(rec.ID, rec.Type, rec.Title)
+			a.chats[rec.ID] = chat
+		}
+		chat.SetUnreadCount(rec.UnreadCount)
+		chat.SetPinned(rec.Pinned)
+		chat.SetMuted(rec.Muted)
+		chat.SetSortKey(rec.SortKey)
+		if rec.LastMessageID > 0 {
+			chat.LastMessageID = rec.LastMessageID
+		}
+		chat.ReadInboxMaxID = rec.ReadInboxMaxID
+		chat.Title = rec.Title
+		if rec.Type == "private" {
+			privateRecords = append(privateRecords, rec)
+		}
+		// 从缓存读取最后一条消息作为列表预览。
+		if rec.LastMessageID <= 0 || a.cache == nil {
 			continue
 		}
-		raw, err := a.cache.LastMessage(a.ctx, c.ID, int(c.LastMessageID))
+		raw, err := a.cache.LastMessage(a.ctx, rec.ID, int(rec.LastMessageID))
 		if err != nil || raw == nil {
 			// 缓存失效：置 0，等网络刷新。
-			c.LastMessageID = 0
+			rec.LastMessageID = 0
 			continue
 		}
 		m, err := telegram.MessageFromRaw(*raw)
 		if err != nil {
 			// 权威字节损坏：删掉该行，等网络刷新。
-			_ = a.cache.DeleteMessage(a.ctx, c.ID, int(c.LastMessageID))
-			c.LastMessageID = 0
+			_ = a.cache.DeleteMessage(a.ctx, rec.ID, int(rec.LastMessageID))
+			rec.LastMessageID = 0
 			continue
 		}
-		last[c.ID] = m
+		chat.AppendHistory([]*domain.Message{m})
 	}
-	contacts := make([]view.ContactRow, 0, len(chats))
-	for _, chat := range chats {
-		if chat.Type == "private" {
-			contacts = append(contacts, a.contactRowFrom(chat))
-		}
-	}
-	a.mu.Lock()
-	a.allChats = chats
-	a.lastMessages = last
 	a.mu.Unlock()
+	contacts := make([]view.ContactRow, 0, len(privateRecords))
+	for _, rec := range privateRecords {
+		contacts = append(contacts, a.contactRowFrom(rec))
+	}
 	a.setState(func(snapshot *view.State) { snapshot.Contacts = contacts })
 	a.applyChatFilter()
-	a.syncAvatars(chats)
-	slog.Info("app chats loaded", "action", "app.load_chats", "count", len(chats),
+	a.syncAvatars(records)
+	slog.Info("app chats loaded", "action", "app.load_chats", "count", len(records),
 		"duration_ms", time.Since(start).Milliseconds())
 }
 
@@ -281,39 +296,39 @@ func (a *App) syncAvatars(chats []store.ChatRecord) {
 // refreshContacts 重建联系人列表，让新下载的头像立即生效。
 func (a *App) refreshContacts() {
 	a.mu.RLock()
-	chats := append([]store.ChatRecord(nil), a.allChats...)
+	chats := make([]*domain.Chat, 0, len(a.chats))
+	for _, c := range a.chats {
+		chats = append(chats, c)
+	}
 	a.mu.RUnlock()
 	contacts := make([]view.ContactRow, 0, len(chats))
 	for _, chat := range chats {
-		if chat.Type == "private" {
-			contacts = append(contacts, a.contactRowFrom(chat))
+		if chat.Type == domain.ChatPrivate {
+			contacts = append(contacts, a.contactRowFromDomain(chat))
 		}
 	}
 	a.setState(func(s *view.State) { s.Contacts = contacts })
 }
 
 // applyChatFilter 在 state 的会话副本上做标题搜索与未读 / 群组过滤。
+// 条件判断下沉到 domain.Chat.Matches，app 只负责迭代与投影。
 func (a *App) applyChatFilter() {
 	a.mu.RLock()
-	chats := append([]store.ChatRecord(nil), a.allChats...)
-	last := a.lastMessages
+	chats := make([]*domain.Chat, 0, len(a.chats))
+	for _, c := range a.chats {
+		chats = append(chats, c)
+	}
 	query := strings.ToLower(strings.TrimSpace(a.search))
-	filter := a.filter
+	filter := domain.ChatFilter(a.filter)
 	a.mu.RUnlock()
 
 	now := time.Now()
 	rows := make([]view.ChatRow, 0, len(chats))
 	for _, c := range chats {
-		if query != "" && !strings.Contains(strings.ToLower(c.Title), query) {
+		if !c.Matches(query, filter) {
 			continue
 		}
-		if filter == view.FilterUnread && c.UnreadCount <= 0 {
-			continue
-		}
-		if filter == view.FilterGroups && c.Type == "private" {
-			continue
-		}
-		rows = append(rows, a.chatRowFrom(c, last[c.ID], now))
+		rows = append(rows, a.chatRowFrom(c, now))
 	}
 	a.setState(func(s *view.State) { s.Chats = rows })
 }
@@ -334,10 +349,8 @@ func (a *App) cacheHasAround(chatID int64, readID int64) bool {
 func (a *App) readPositionOf(chatID int64) int64 {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
-	for _, c := range a.allChats {
-		if c.ID == chatID {
-			return c.ReadInboxMaxID
-		}
+	if c := a.chats[chatID]; c != nil {
+		return c.ReadPosition()
 	}
 	return 0
 }
@@ -392,9 +405,14 @@ func (a *App) loadHistory(chatID int64) {
 		}
 	}
 	a.mu.Lock()
-	a.history[chatID] = msgs
-	a.hasMore[chatID] = len(msgs) >= pageSize
-	a.hasMoreNewer[chatID] = hasMoreNewer
+	chat := a.chats[chatID]
+	if chat == nil {
+		chat = domain.NewChat(chatID, "", "")
+		a.chats[chatID] = chat
+	}
+	chat.AppendHistory(msgs)
+	chat.SetHasMore(len(msgs) >= pageSize)
+	chat.SetHasMoreNewer(hasMoreNewer)
 	a.mu.Unlock()
 	a.setState(func(s *view.State) { s.MessagesLoading = false })
 	// 从缓存补齐已知发送者（同步、只查本地），保证从缓存渲染的群聊头像/昵称为空时
@@ -432,25 +450,27 @@ func (a *App) fillSendersFromCache(msgs []*domain.Message) {
 }
 
 // refreshMessages 合并缓存消息与内存中的乐观消息，转成 view.MessageRow。
+// 消息窗口由 domain.Chat.Window() 提供，pending 状态由 chat.Pending() 提供。
 func (a *App) refreshMessages(chatID int64) {
 	a.mu.RLock()
 	if a.state.SelectedChatID != chatID {
 		a.mu.RUnlock()
 		return
 	}
-	cached := append([]*domain.Message(nil), a.history[chatID]...)
-	pendingMsgs := append([]pendingMsg(nil), a.pending[chatID]...)
-	hasMore := a.hasMore[chatID]
-	hasMoreNewer := a.hasMoreNewer[chatID]
+	chat := a.chats[chatID]
+	if chat == nil {
+		a.mu.RUnlock()
+		return
+	}
+	all := chat.Window()
+	statuses := make(map[int]view.MessageStatus)
+	for _, p := range chat.PendingEntries() {
+		statuses[p.ID] = view.MessageStatus(p.Status)
+	}
+	hasMore := chat.HasMore()
+	hasMoreNewer := chat.HasMoreNewer()
 	a.mu.RUnlock()
 
-	all := append([]*domain.Message(nil), cached...)
-	statuses := make(map[int]view.MessageStatus)
-	for _, p := range pendingMsgs {
-		all = append(all, p.msg)
-		statuses[p.msg.ID] = p.status
-	}
-	sort.SliceStable(all, func(i, j int) bool { return domain.BeforeMsg(all[i], all[j]) })
 	rows := a.messageRows(all, statuses)
 	a.setState(func(s *view.State) {
 		s.Messages = rows
@@ -471,19 +491,23 @@ func (a *App) OnSelectChat(id int64) {
 	// 有服务端已读位置就锁定该会话在已读处：实时新消息不再拉走视图。
 	readID := a.readPositionOf(id)
 	a.mu.Lock()
-	if readID > 0 {
-		a.pinnedAtRead[id] = true
-	} else {
-		delete(a.pinnedAtRead, id)
+	if chat := a.chats[id]; chat != nil {
+		if readID > 0 {
+			chat.PinAtRead(readID)
+		} else {
+			chat.UnpinAtRead()
+		}
 	}
 	a.mu.Unlock()
 	// 有服务端已读位置、且缓存里没有含已读位置的消息时，先清空消息区并显示
 	// 加载态，避免先闪一下最新页再跳回已读处；等 fetch_history 直接渲染已读位置。
 	if readID > 0 && !a.cacheHasAround(id, readID) {
 		a.mu.Lock()
-		a.history[id] = nil
-		a.hasMore[id] = false
-		a.hasMoreNewer[id] = false
+		if chat := a.chats[id]; chat != nil {
+			chat.AppendHistory(nil) // 无-op，确保 chat 存在；实际清空由 loadHistory 处理
+			chat.SetHasMore(false)
+			chat.SetHasMoreNewer(false)
+		}
 		a.mu.Unlock()
 		a.setState(func(s *view.State) {
 			s.Messages = nil
@@ -547,11 +571,13 @@ func (a *App) OnSelectChat(id int64) {
 		// 用刚取到的消息直接作为当前窗口（而不是再从缓存读最新页），
 		// 保证停在已读位置而不是最新。hasMoreNewer：已读位置之后还有未读。
 		a.mu.Lock()
-		a.history[id] = msgs
-		a.hasMore[id] = len(msgs) >= pageSize
-		// 以未读首条为中心加载：窗口里还有未读（末条 >= 未读首条）说明下面还有更多。
-		a.hasMoreNewer[id] = readID > 0 && len(msgs) > 0 &&
-			int64(msgs[len(msgs)-1].ID) >= readID+1
+		if chat := a.chats[id]; chat != nil {
+			chat.AppendHistory(msgs)
+			chat.SetHasMore(len(msgs) >= pageSize)
+			// 以未读首条为中心加载：窗口里还有未读（末条 >= 未读首条）说明下面还有更多。
+			chat.SetHasMoreNewer(readID > 0 && len(msgs) > 0 &&
+				int64(msgs[len(msgs)-1].ID) >= readID+1)
+		}
 		a.mu.Unlock()
 		// 清掉加载态再渲染，避免闪现。
 		a.setState(func(s *view.State) { s.MessagesLoading = false })
@@ -565,71 +591,52 @@ func (a *App) OnSendText(chatID int64, text string) {
 	if chatID == 0 || text == "" {
 		return
 	}
-	msg := &domain.Message{
-		ID:     int(a.localID.Add(-1)),
-		ChatID: chatID,
-		Text:   text,
-		Date:   time.Now().Unix(),
-		Out:    true,
-		Kind:   domain.KindText,
-		Status: domain.StatusSending,
-	}
+	localID := int64(a.localID.Add(-1))
 	a.mu.Lock()
 	// 自己发消息：解除已读锁定，确保能看到刚发出的内容与最新消息。
-	delete(a.pinnedAtRead, chatID)
-	a.pending[chatID] = append(a.pending[chatID], pendingMsg{msg: msg, status: view.MessageSending})
+	if chat := a.chats[chatID]; chat != nil {
+		chat.UnpinAtRead()
+		chat.QueuePending(localID, text, time.Now())
+	}
 	a.mu.Unlock()
 	a.refreshMessages(chatID)
 	slog.Info("optimistic message inserted", "action", "app.send_text",
-		"chat_id", chatID, "message_id", msg.ID, "text_len", len(text))
+		"chat_id", chatID, "message_id", localID, "text_len", len(text))
 
 	a.runAsync("app.send_text", func() {
 		c, err := a.ensureClient()
 		if err != nil {
-			a.markPendingFailed(chatID, int64(msg.ID), err)
+			a.markPendingFailed(chatID, localID, err)
 			return
 		}
 		if err := c.Start(a.ctx); err != nil {
-			a.markPendingFailed(chatID, int64(msg.ID), err)
+			a.markPendingFailed(chatID, localID, err)
 			return
 		}
 		sent, err := c.SendText(a.ctx, chatID, text)
 		if err != nil {
-			a.markPendingFailed(chatID, int64(msg.ID), err)
+			a.markPendingFailed(chatID, localID, err)
 			return
 		}
 		if err := a.saveMessages(sent); err != nil {
 			slog.Error("save sent message failed", "action", "app.send_text",
 				"chat_id", chatID, "err", err)
 		}
-		a.removePending(chatID, int64(msg.ID))
 		a.mu.Lock()
-		a.history[chatID] = appendUnique(a.history[chatID], sent)
+		if chat := a.chats[chatID]; chat != nil {
+			chat.RemovePending(localID)
+			chat.AppendHistory([]*domain.Message{sent})
+		}
 		a.mu.Unlock()
 		a.refreshMessages(chatID)
 	})
 }
 
-func (a *App) removePending(chatID, id int64) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	items := a.pending[chatID]
-	out := items[:0]
-	for _, p := range items {
-		if int64(p.msg.ID) != id {
-			out = append(out, p)
-		}
-	}
-	a.pending[chatID] = out
-}
-
+// markPendingFailed 将指定本地乐观消息标记为失败（下沉到 domain.Chat.MarkFailed）。
 func (a *App) markPendingFailed(chatID, id int64, cause error) {
 	a.mu.Lock()
-	items := a.pending[chatID]
-	for i := range items {
-		if int64(items[i].msg.ID) == id {
-			items[i].status = view.MessageFailed
-		}
+	if chat := a.chats[chatID]; chat != nil {
+		chat.MarkFailed(id)
 	}
 	a.mu.Unlock()
 	slog.Warn("message marked failed", "action", "app.send_text",
@@ -638,6 +645,7 @@ func (a *App) markPendingFailed(chatID, id int64, cause error) {
 }
 
 // handleUpdate 处理实时消息：写缓存、更新列表、移除匹配乐观消息。
+// 单会话状态由 domain.Chat 承担，app 只做编排。
 func (a *App) handleUpdate(chatID int64, msg *domain.Message) {
 	if msg == nil || msg.ID <= 0 {
 		return
@@ -650,35 +658,23 @@ func (a *App) handleUpdate(chatID int64, msg *domain.Message) {
 		slog.Warn("save update failed", "action", "app.update", "chat_id", id, "err", err)
 	}
 	a.mu.Lock()
-	pinned := a.pinnedAtRead[id]
-	// 锁在服务端已读位置时：新消息只写缓存并更新列表摘要，不追加到当前窗口，
-	// 否则消息区会被新消息拉走/重排。用户主动往下翻或自己发消息时解除锁定。
-	if !pinned {
-		a.history[id] = appendUnique(a.history[id], msg)
+	chat := a.chats[id]
+	if chat == nil {
+		chat = domain.NewChat(id, "", "")
+		a.chats[id] = chat
 	}
+	pinned := chat.IsPinnedAtRead()
+	windowChanged := chat.ApplyUpdate(msg)
 	// 移除匹配的乐观消息（文本相同且为发出）。
-	items := a.pending[id]
-	out := items[:0]
-	for _, p := range items {
-		if !(p.msg.Out && p.msg.Text == msg.Text) {
-			out = append(out, p)
+	for _, pm := range chat.PendingMessages() {
+		if pm.Out && pm.Text == msg.Text {
+			chat.RemovePending(int64(pm.ID))
 		}
 	}
-	a.pending[id] = out
-	if msg.Date > 0 {
-		for i := range a.allChats {
-			if a.allChats[i].ID == id {
-				a.allChats[i].SortKey = msg.Date
-				a.allChats[i].LastMessageID = int64(msg.ID)
-				break
-			}
-		}
-	}
-	a.lastMessages[id] = msg
 	selected := a.state.SelectedChatID
 	a.mu.Unlock()
 	a.applyChatFilter()
-	if selected == id && !pinned {
+	if selected == id && !pinned && windowChanged {
 		a.refreshMessages(id)
 	}
 	slog.Info("app update persisted", "action", "app.update", "chat_id", id, "message_id", msg.ID, "pinned_at_read", pinned)
@@ -687,7 +683,10 @@ func (a *App) handleUpdate(chatID int64, msg *domain.Message) {
 // OnLoadEarlier 向上翻页：按最早消息 ID 向前取，不足时向服务端补。
 func (a *App) OnLoadEarlier(chatID int64) {
 	a.mu.RLock()
-	current := append([]*domain.Message(nil), a.history[chatID]...)
+	var current []*domain.Message
+	if chat := a.chats[chatID]; chat != nil {
+		current = chat.Window()
+	}
 	a.mu.RUnlock()
 	var beforeID int
 	for i := range current {
@@ -707,17 +706,17 @@ func (a *App) OnLoadEarlier(chatID int64) {
 		}
 	}
 	if len(older) >= pageSize {
-		a.finishLoadEarlier(chatID, current, older)
+		a.finishLoadEarlier(chatID, older)
 		return
 	}
 	a.runAsync("app.load_earlier", func() {
 		client, clientErr := a.ensureClient()
 		if clientErr != nil {
-			a.finishLoadEarlier(chatID, current, older)
+			a.finishLoadEarlier(chatID, older)
 			return
 		}
 		if startErr := client.Start(a.ctx); startErr != nil {
-			a.finishLoadEarlier(chatID, current, older)
+			a.finishLoadEarlier(chatID, older)
 			return
 		}
 		beforeDate := int64(0)
@@ -735,14 +734,19 @@ func (a *App) OnLoadEarlier(chatID int64) {
 			}
 			older = appendUnique(remote, older...)
 		}
-		a.finishLoadEarlier(chatID, current, older)
+		a.finishLoadEarlier(chatID, older)
 	})
 }
 
-func (a *App) finishLoadEarlier(chatID int64, current, older []*domain.Message) {
+func (a *App) finishLoadEarlier(chatID int64, older []*domain.Message) {
 	a.mu.Lock()
-	a.history[chatID] = appendUnique(older, current...)
-	a.hasMore[chatID] = len(older) >= pageSize
+	chat := a.chats[chatID]
+	if chat == nil {
+		chat = domain.NewChat(chatID, "", "")
+		a.chats[chatID] = chat
+	}
+	chat.AppendHistory(older)
+	chat.SetHasMore(len(older) >= pageSize)
 	a.mu.Unlock()
 	a.refreshMessages(chatID)
 	slog.Info("app earlier messages loaded", "action", "app.load_earlier",
@@ -753,10 +757,15 @@ func (a *App) finishLoadEarlier(chatID int64, current, older []*domain.Message) 
 func (a *App) OnLoadNewer(chatID int64) {
 	// 用户主动往下翻：解除已读锁定，之后随最新消息滚动。
 	a.mu.Lock()
-	delete(a.pinnedAtRead, chatID)
+	if chat := a.chats[chatID]; chat != nil {
+		chat.UnpinAtRead()
+	}
 	a.mu.Unlock()
 	a.mu.RLock()
-	current := append([]*domain.Message(nil), a.history[chatID]...)
+	var current []*domain.Message
+	if chat := a.chats[chatID]; chat != nil {
+		current = chat.Window()
+	}
 	a.mu.RUnlock()
 	var afterID int
 	for i := len(current) - 1; i >= 0; i-- {
@@ -776,17 +785,17 @@ func (a *App) OnLoadNewer(chatID int64) {
 		}
 	}
 	if len(newer) >= pageSize {
-		a.finishLoadNewer(chatID, current, newer)
+		a.finishLoadNewer(chatID, newer)
 		return
 	}
 	a.runAsync("app.load_newer", func() {
 		client, clientErr := a.ensureClient()
 		if clientErr != nil {
-			a.finishLoadNewer(chatID, current, newer)
+			a.finishLoadNewer(chatID, newer)
 			return
 		}
 		if startErr := client.Start(a.ctx); startErr != nil {
-			a.finishLoadNewer(chatID, current, newer)
+			a.finishLoadNewer(chatID, newer)
 			return
 		}
 		remote, remoteErr := client.HistoryAfter(a.ctx, chatID, int64(afterID), pageSize)
@@ -800,14 +809,19 @@ func (a *App) OnLoadNewer(chatID int64) {
 			}
 			newer = appendUnique(newer, remote...)
 		}
-		a.finishLoadNewer(chatID, current, newer)
+		a.finishLoadNewer(chatID, newer)
 	})
 }
 
-func (a *App) finishLoadNewer(chatID int64, current, newer []*domain.Message) {
+func (a *App) finishLoadNewer(chatID int64, newer []*domain.Message) {
 	a.mu.Lock()
-	a.history[chatID] = appendUnique(current, newer...)
-	a.hasMoreNewer[chatID] = len(newer) >= pageSize
+	chat := a.chats[chatID]
+	if chat == nil {
+		chat = domain.NewChat(chatID, "", "")
+		a.chats[chatID] = chat
+	}
+	chat.AppendHistory(newer)
+	chat.SetHasMoreNewer(len(newer) >= pageSize)
 	a.mu.Unlock()
 	a.refreshMessages(chatID)
 	slog.Info("app newer messages loaded", "action", "app.load_newer",

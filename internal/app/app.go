@@ -72,19 +72,16 @@ type App struct {
 	phone    string // 仅内存，绝不写日志
 	codeHash string // 仅内存，绝不写日志
 
-	allChats     []store.ChatRecord
-	lastMessages map[int64]*domain.Message
-	history      map[int64][]*domain.Message
-	hasMore      map[int64]bool
-	hasMoreNewer map[int64]bool
-	avatars      map[int64]string       // 会话 / 用户 ID -> 本地头像文件路径
-	users        map[int64]*domain.User // 用户缓存，用于群聊发送者名称解析
-	pending      map[int64][]pendingMsg
-	// pinnedAtRead 标记当前锁在服务端已读位置的会话：实时新消息只写缓存、
-	// 不改变消息区（避免被新消息拉走）；用户主动往下翻或自己发消息时解除。
-	pinnedAtRead map[int64]bool
-	search       string
-	filter       view.ChatFilter
+	// chats 是会话聚合根索引，取代原来的散装字段（allChats/lastMessages/history/
+	// hasMore/hasMoreNewer/pending/pinnedAtRead）。单会话的全部状态与行为由
+	// domain.Chat 承担，app 只做用例编排与视图投影。
+	chats map[int64]*domain.Chat
+	// avatars 是会话 / 用户头像的本地文件路径缓存（跨会话，不属于单个 Chat）。
+	avatars map[int64]string
+	// users 是跨会话的用户资料缓存，用于群聊发送者名称解析（不属于单个 Chat）。
+	users  map[int64]*domain.User
+	search string
+	filter view.ChatFilter
 
 	localID   atomic.Int64
 	closeOnce sync.Once
@@ -120,21 +117,16 @@ func New(deps Deps) (*App, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	a := &App{
-		st:           deps.Store,
-		cache:        deps.Cache,
-		dataDir:      deps.DataDir,
-		newClient:    factory,
-		settings:     settings,
-		ctx:          ctx,
-		cancel:       cancel,
-		lastMessages: make(map[int64]*domain.Message),
-		history:      make(map[int64][]*domain.Message),
-		hasMore:      make(map[int64]bool),
-		hasMoreNewer: make(map[int64]bool),
-		avatars:      make(map[int64]string),
-		users:        make(map[int64]*domain.User),
-		pending:      make(map[int64][]pendingMsg),
-		pinnedAtRead: make(map[int64]bool),
+		st:        deps.Store,
+		cache:     deps.Cache,
+		dataDir:   deps.DataDir,
+		newClient: factory,
+		settings:  settings,
+		ctx:       ctx,
+		cancel:    cancel,
+		chats:     make(map[int64]*domain.Chat),
+		avatars:   make(map[int64]string),
+		users:     make(map[int64]*domain.User),
 	}
 	sessionPath := filepath.Join(deps.DataDir, "telegram.session")
 	_, sessionErr := os.Stat(sessionPath)

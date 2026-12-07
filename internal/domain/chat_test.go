@@ -34,21 +34,46 @@ func TestChatAppendHistoryDedupAndOrder(t *testing.T) {
 func TestChatApplyUpdateAndWindow(t *testing.T) {
 	c := NewChat(1, ChatPrivate, "A")
 	c.AppendHistory([]*Message{{ID: 1, Date: 100, Text: "a"}})
-	c.PinAtRead(50)
-	if !c.IsPinnedAtRead() {
-		t.Fatal("PinAtRead 后应处于锁定态")
-	}
 	changed := c.ApplyUpdate(&Message{ID: 2, Date: 200, Text: "b"})
 	if !changed {
 		t.Fatal("ApplyUpdate 应返回窗口变更")
-	}
-	if c.IsPinnedAtRead() {
-		t.Fatal("实时消息到达应解除已读锁定")
 	}
 	win := c.Window()
 	if len(win) != 2 || win[0].ID != 1 || win[1].ID != 2 {
 		t.Fatalf("窗口应含两条升序消息: %+v", win)
 	}
+	if c.Last() == nil || c.Last().ID != 2 {
+		t.Fatal("Last 应更新为最新消息")
+	}
+	if c.SortKey != 200 {
+		t.Fatalf("SortKey 应为最后消息日期: %d", c.SortKey)
+	}
+	if c.IsPinnedAtRead() {
+		t.Fatal("非锁定态下 ApplyUpdate 不应保持锁定")
+	}
+}
+
+func TestChatApplyUpdatePinnedDoesNotChangeWindow(t *testing.T) {
+	c := NewChat(1, ChatPrivate, "A")
+	c.AppendHistory([]*Message{{ID: 1, Date: 100, Text: "a"}})
+	c.PinAtRead(50)
+	if !c.IsPinnedAtRead() {
+		t.Fatal("PinAtRead 后应处于锁定态")
+	}
+	// 锁定态下：新消息只更新列表摘要、不追加到窗口，返回 false。
+	changed := c.ApplyUpdate(&Message{ID: 2, Date: 200, Text: "b"})
+	if changed {
+		t.Fatal("锁定态下 ApplyUpdate 不应返回窗口变更")
+	}
+	if c.IsPinnedAtRead() {
+		t.Fatal("实时消息到达应解除已读锁定")
+	}
+	// 窗口不应包含新消息。
+	win := c.Window()
+	if len(win) != 1 || win[0].ID != 1 {
+		t.Fatalf("锁定态下窗口不应包含新消息: %+v", win)
+	}
+	// 但列表预览应更新。
 	if c.Last() == nil || c.Last().ID != 2 {
 		t.Fatal("Last 应更新为最新消息")
 	}

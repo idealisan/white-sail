@@ -80,7 +80,7 @@ func (c *Chat) AppendHistory(msgs []*Message) {
 }
 
 // ApplyUpdate 处理实时消息。返回窗口是否变更（供调用方决定是否重渲染）。
-// pinnedAtRead 为真时：新消息只写缓存、不追加到当前窗口。
+// pinnedAtRead 为真时：新消息只更新列表摘要、不追加到当前窗口（避免被新消息拉走）。
 func (c *Chat) ApplyUpdate(m *Message) bool {
 	if c == nil || m == nil || m.ID <= 0 {
 		return false
@@ -92,13 +92,18 @@ func (c *Chat) ApplyUpdate(m *Message) bool {
 	if id != c.ID {
 		return false
 	}
-	c.pinnedAtRead = false // 实时消息到达，解除已读锁定（用户有新交互）
-	c.AppendHistory([]*Message{m})
+	// 始终更新列表预览用的 last / SortKey / LastMessageID。
 	c.last = m
 	c.LastMessageID = int64(m.ID)
 	if m.Date > 0 {
 		c.SortKey = m.Date
 	}
+	if c.pinnedAtRead {
+		// 锁在已读位置：新消息不追加到当前窗口，并解除锁定。
+		c.pinnedAtRead = false
+		return false
+	}
+	c.AppendHistory([]*Message{m})
 	return true
 }
 
@@ -215,6 +220,36 @@ func (c *Chat) Pending() []pendingMsg {
 	return out
 }
 
+// PendingEntry 是供视图投影的乐观消息条目（导出，避免跨包访问未导出字段）。
+type PendingEntry struct {
+	ID     int
+	Status MessageStatus
+}
+
+// PendingEntries 返回乐观消息条目的副本，用于构建消息行状态映射。
+func (c *Chat) PendingEntries() []PendingEntry {
+	if c == nil {
+		return nil
+	}
+	out := make([]PendingEntry, len(c.pending))
+	for i, p := range c.pending {
+		out[i] = PendingEntry{ID: p.msg.ID, Status: p.status}
+	}
+	return out
+}
+
+// PendingMessages 返回全部乐观消息的副本，用于按文本匹配移除。
+func (c *Chat) PendingMessages() []*Message {
+	if c == nil {
+		return nil
+	}
+	out := make([]*Message, len(c.pending))
+	for i, p := range c.pending {
+		out[i] = p.msg
+	}
+	return out
+}
+
 // HasMore / HasMoreNewer 分页标记。
 func (c *Chat) SetHasMore(v bool) {
 	if c != nil {
@@ -316,6 +351,14 @@ func (c *Chat) SetSortKey(k int64) {
 		return
 	}
 	c.SortKey = k
+}
+
+// SetTitle 设置会话标题。
+func (c *Chat) SetTitle(title string) {
+	if c == nil {
+		return
+	}
+	c.Title = title
 }
 
 // String 调试用。
