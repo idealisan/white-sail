@@ -30,7 +30,9 @@ type MainScreenProps struct {
 	LastPanel    *bool
 
 	// 子窗格渲染回调（由 UI App 提供）。
-	RenderSidePane          func(c *ui.Context, width float32)
+	RenderChatPane          func(c *ui.Context, width float32)
+	RenderContactsPane      func(c *ui.Context, width float32)
+	RenderSettingsPane      func(c *ui.Context, width float32)
 	RenderContentColumn     func(c *ui.Context, width float32)
 	RenderChatInfoColumn    func(c *ui.Context)
 	RenderChatInfoStackPage func(c *ui.Context, pageW float32)
@@ -55,15 +57,15 @@ func MainScreen(c *ui.Context, p MainScreenProps) {
 		switch mode {
 		case ModeFour:
 			// 四列并排：第四列固定 340 参与布局，第三列宽度过渡收窄（AC-37）。
-			p.RenderSidePane(c, ListW)
+			renderSidePane(c, ListW, p)
 			p.RenderContentColumn(c, w-NavW-ListW-DetailW)
 			p.RenderChatInfoColumn(c)
 		case ModeThree:
-			p.RenderSidePane(c, ListW)
+			renderSidePane(c, ListW, p)
 			p.RenderContentColumn(c, w-NavW-ListW)
 		case ModeListDetail:
 			// 第二 + 第四：第四列覆盖第三列（AC-38）。
-			p.RenderSidePane(c, ListW)
+			renderSidePane(c, ListW, p)
 			stackRendered = true
 			p.RenderChatInfoStackPage(c, w-NavW-ListW)
 		case ModeDetail:
@@ -73,16 +75,28 @@ func MainScreen(c *ui.Context, p MainScreenProps) {
 		default:
 			// 窄屏：默认显示第二列；点击条目后第三列作为覆盖页滑入。
 			if *p.StackContent {
-				p.RenderSidePane(c, w-NavW)
+				renderSidePane(c, w-NavW, p)
 				stackRendered = true
 				p.RenderContentStackPage(c, w-NavW)
 			} else {
-				p.RenderSidePane(c, w-NavW)
+				renderSidePane(c, w-NavW, p)
 			}
 		}
 	})
 	if !stackRendered {
 		resetStackAnim(p)
+	}
+}
+
+// renderSidePane 渲染第二列：随导航切换会话列表、联系人列表或设置菜单。
+func renderSidePane(c *ui.Context, width float32, p MainScreenProps) {
+	switch p.State.Screen {
+	case view.ScreenSettings:
+		p.RenderSettingsPane(c, width)
+	case view.ScreenContacts:
+		p.RenderContactsPane(c, width)
+	default:
+		p.RenderChatPane(c, width)
 	}
 }
 

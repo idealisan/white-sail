@@ -13,35 +13,58 @@ import (
 // App 只负责组装 props 与提供子窗格渲染回调，自身只做事件路由。
 func (a *App) main(c *ui.Context) {
 	components.MainScreen(c, components.MainScreenProps{
-		State:                   a.state,
-		Handler:                 a.handler,
-		AvatarSrc:               a.avatarSource,
-		Mode:                    &a.d.mode,
-		StackContent:            &a.d.stackContent,
-		StackShown:              &a.d.stackShown,
-		StackClosing:            &a.d.stackClosing,
-		CloseFired:              &a.d.closeFired,
-		ClosingKind:             &a.d.closingKind,
-		PanelAnim:               &a.d.panelAnim,
-		LastPanel:               &a.d.lastPanel,
-		RenderSidePane:          a.sidePane,
-		RenderContentColumn:     a.contentColumn,
-		RenderChatInfoColumn:    a.chatInfoColumn,
-		RenderChatInfoStackPage: a.chatInfoStackPage,
-		RenderContentStackPage:  a.contentStackPage,
+		State:               a.state,
+		Handler:             a.handler,
+		AvatarSrc:           a.avatarSource,
+		Mode:                &a.d.mode,
+		StackContent:        &a.d.stackContent,
+		StackShown:          &a.d.stackShown,
+		StackClosing:        &a.d.stackClosing,
+		CloseFired:          &a.d.closeFired,
+		ClosingKind:         &a.d.closingKind,
+		PanelAnim:           &a.d.panelAnim,
+		LastPanel:           &a.d.lastPanel,
+		RenderChatPane:      a.chatPane,
+		RenderContactsPane:  a.contactsPane,
+		RenderSettingsPane:  a.settingsPane,
+		RenderContentColumn: a.contentColumn,
+		RenderChatInfoColumn: func(c *ui.Context) {
+			components.ChatInfoColumn(c, components.ChatInfoColumnProps{
+				Chat:         a.findChat(a.state.SelectedChatID),
+				AvatarSource: a.avatarSource,
+				OnClose: func() {
+					logAction("chat_info_close", "chat_id", a.state.SelectedChatID, "source", "button")
+					a.handler.OnCloseChatInfo()
+				},
+			})
+		},
+		RenderChatInfoStackPage: func(c *ui.Context, pageW float32) {
+			components.ChatInfoStackPage(c, components.ChatInfoStackPageProps{
+				Chat:         a.findChat(a.state.SelectedChatID),
+				PageW:        pageW,
+				AvatarSource: a.avatarSource,
+				StackSlide:   a.stackSlide,
+				BackButton: func(c *ui.Context, label string) {
+					a.stackBackButton(c, label, "detail")
+				},
+				OnBack: func() {
+					logAction("chat_info_close", "chat_id", a.state.SelectedChatID, "source", "escape")
+					a.requestStackClose("detail")
+				},
+			})
+		},
+		RenderContentStackPage: func(c *ui.Context, pageW float32) {
+			components.ContentStackPage(c, components.ContentStackPageProps{
+				PageW:      pageW,
+				StackSlide: a.stackSlide,
+				OnBack: func() {
+					logAction("stack_back", "source", "escape")
+					a.requestStackClose("content")
+				},
+				Body: a.contentBody,
+			})
+		},
 	})
-}
-
-// sidePane 是第二列：随导航切换会话列表、联系人列表或设置菜单。
-func (a *App) sidePane(c *ui.Context, width float32) {
-	switch a.state.Screen {
-	case ScreenSettings:
-		a.settingsPane(c, width)
-	case ScreenContacts:
-		a.contactsPane(c, width)
-	default:
-		a.chatPane(c, width)
-	}
 }
 
 // navBar 薄包装器：左侧固定宽度导航栏委托给 components.NavBar（019 §5-4）；
@@ -202,82 +225,6 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(buf[i:])
-}
-
-// chatInfoColumn 是宽屏（W ≥ 1112）下的第四列：作为普通布局列固定 340 DIP，
-// 第三列自动收窄（AC-37）；保留「关闭」按钮。
-func (a *App) chatInfoColumn(c *ui.Context) {
-	chat := a.findChat(a.state.SelectedChatID)
-	if chat == nil {
-		return
-	}
-	t := c.Theme()
-	// BorderWidth 是 CSS 顺序 (top,right,bottom,left)：之前写的 (1,0,0,0) 画的是
-	// 顶部横线（2026-12-04 用户反馈第四区域顶部多余细线），改为左侧竖边框 (0,0,0,1)，
-	// 与其他三列一样只有列间竖线、没有顶部线。
-	col := ui.Column(c).Width(components.DetailW).FillHeight().Background(t.Surface).
-		BorderWidth(0, 0, 0, 1).BorderColor(t.Border).Padding(22, 24).Gap(14)
-	col.Children(func() {
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "会话信息").FontSize(18).FontWeight(600).TextColor(t.Text)
-			ui.Spacer(c).Grow(1)
-			if ui.Button(c, "关闭").Clicked() {
-				logAction("chat_info_close", "chat_id", chat.ID, "source", "button")
-				a.handler.OnCloseChatInfo()
-			}
-		})
-		a.chatInfoBody(c, chat)
-	})
-}
-
-// chatInfoStackPage 是窄屏下的第四列覆盖页：从右侧滑入，左上角为返回箭头（AC-38/39/40）。
-func (a *App) chatInfoStackPage(c *ui.Context, pageW float32) {
-	chat := a.findChat(a.state.SelectedChatID)
-	if chat == nil {
-		return
-	}
-	t := c.Theme()
-	ui.Overlay(c, func() {
-		page := ui.Column(c).Width(pageW).Absolute().Top(0).Bottom(0).Right(0).
-			Background(t.Surface).BorderWidth(0, 0, 0, 1).BorderColor(t.Border). // 左侧竖边框，无顶部线（同 chatInfoColumn）
-			Padding(22, 24).Gap(14)
-		a.stackSlide(page, pageW)
-		page.Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				a.stackBackButton(c, "返回会话", "detail")
-				ui.Text(c, "会话信息").FontSize(18).FontWeight(600).TextColor(t.Text)
-			})
-			a.chatInfoBody(c, chat)
-		})
-		if page.OverlayShortcut(0, ui.KeyEscape) {
-			logAction("chat_info_close", "chat_id", chat.ID, "source", "escape")
-			a.requestStackClose("detail")
-		}
-	})
-}
-
-// chatInfoBody 薄包装器：第四列主体内容（宽屏列与窄屏覆盖页共用）委托给
-// components.ChatInfoPanel（019 §5-4）。
-func (a *App) chatInfoBody(c *ui.Context, chat *ChatRow) {
-	components.ChatInfoPanel(c, components.ChatInfoPanelProps{Chat: chat, AvatarSource: a.avatarSource})
-}
-
-// contentStackPage 是窄屏下第三列的覆盖页：从右侧滑入，头部带返回箭头，
-// 返回时只隐藏覆盖页、保留选中对象（AC-38/39/40）。
-func (a *App) contentStackPage(c *ui.Context, pageW float32) {
-	t := c.Theme()
-	ui.Overlay(c, func() {
-		page := ui.Column(c).Width(pageW).Absolute().Top(0).Bottom(0).Right(0).
-			Background(t.Background).BorderWidth(0, 0, 0, 1).BorderColor(t.Border) // 左侧竖边框，无顶部线
-		a.stackSlide(page, pageW)
-		page.Children(func() {
-			a.contentBody(c)
-		})
-		if page.OverlayShortcut(0, ui.KeyEscape) {
-			logAction("stack_back", "source", "escape")
-			a.requestStackClose("content")
-		}
-	})
 }
 
 func unreadLabel(n int) string {

@@ -56,3 +56,74 @@ func unreadLabel(n int) string {
 	}
 	return formatCount(n)
 }
+
+// ChatInfoColumnProps 是宽屏第四列（会话信息）的输入。
+type ChatInfoColumnProps struct {
+	Chat         *view.ChatRow
+	AvatarSource func(string) ui.ImageSource
+	// OnClose 在点击「关闭」按钮时触发。
+	OnClose func()
+}
+
+// ChatInfoColumn 渲染宽屏（W ≥ 1112）下的第四列：作为普通布局列固定 340 DIP，
+// 第三列自动收窄（AC-37）；保留「关闭」按钮。
+func ChatInfoColumn(c *ui.Context, p ChatInfoColumnProps) {
+	chat := p.Chat
+	if chat == nil {
+		return
+	}
+	t := c.Theme()
+	// BorderWidth 是 CSS 顺序 (top,right,bottom,left)：只画左侧竖边框 (0,0,0,1)，
+	// 与其他三列一样只有列间竖线、没有顶部线。
+	col := ui.Column(c).Width(DetailW).FillHeight().Background(t.Surface).
+		BorderWidth(0, 0, 0, 1).BorderColor(t.Border).Padding(22, 24).Gap(14)
+	col.Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "会话信息").FontSize(18).FontWeight(600).TextColor(t.Text)
+			ui.Spacer(c).Grow(1)
+			if ui.Button(c, "关闭").Clicked() {
+				p.OnClose()
+			}
+		})
+		ChatInfoPanel(c, ChatInfoPanelProps{Chat: chat, AvatarSource: p.AvatarSource})
+	})
+}
+
+// ChatInfoStackPageProps 是窄屏第四列覆盖页的输入。
+type ChatInfoStackPageProps struct {
+	Chat         *view.ChatRow
+	PageW        float32
+	AvatarSource func(string) ui.ImageSource
+	// StackSlide 由调用方提供，负责覆盖页滑入/滑出动画。
+	StackSlide func(page ui.Element, pageW float32)
+	// BackButton 由调用方提供，负责渲染返回按钮（含日志与关闭动画）。
+	BackButton func(c *ui.Context, label string)
+	// OnBack 在按 ESC 时触发。
+	OnBack func()
+}
+
+// ChatInfoStackPage 渲染窄屏下的第四列覆盖页：从右侧滑入，左上角为返回箭头
+// （AC-38/39/40）。
+func ChatInfoStackPage(c *ui.Context, p ChatInfoStackPageProps) {
+	chat := p.Chat
+	if chat == nil {
+		return
+	}
+	t := c.Theme()
+	ui.Overlay(c, func() {
+		page := ui.Column(c).Width(p.PageW).Absolute().Top(0).Bottom(0).Right(0).
+			Background(t.Surface).BorderWidth(0, 0, 0, 1).BorderColor(t.Border). // 左侧竖边框，无顶部线
+			Padding(22, 24).Gap(14)
+		p.StackSlide(page, p.PageW)
+		page.Children(func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				p.BackButton(c, "返回会话")
+				ui.Text(c, "会话信息").FontSize(18).FontWeight(600).TextColor(t.Text)
+			})
+			ChatInfoPanel(c, ChatInfoPanelProps{Chat: chat, AvatarSource: p.AvatarSource})
+		})
+		if page.OverlayShortcut(0, ui.KeyEscape) {
+			p.OnBack()
+		}
+	})
+}

@@ -23,7 +23,7 @@
 <body>
 <div class="sub">日期：2026-12-07 · 状态：实施中（D1 Message/User + telegram 边界转换 + cache 字节端口已完成，Chat 聚合根待续） · 来源：<a href="033-architecture-and-testing-audit.html">033 审计报告</a> A1-A7 · 关联：<a href="001-product-design.html">001 产品设计</a>、<a href="024-component-tree.html">024 组件树</a>、<a href="034-testing-strategy.html">034 测试策略</a>、<a href="021-todo.html">021 待办 T7</a></div>
 <h1>035 - 架构优化方案 v2：充血领域模型</h1>
-<div class="decision"><b>实施进度（2026-12-07）</b>：已完成 domain 充血 Message/User/Chat（model.go / user.go / raw.go / chat.go）、telegram 适配器 tg→domain 一次性转换与 TL 编解码、cache 字节端口（RawMessage/RawUser/RawChat）、app 生产代码与 testutil/app/ui 测试的 domain 化；D2 端口下沉（domain/ports.go，store/cache/telegram 实现 domain 接口，app.Deps 仅依赖 domain）；A4 EventHandler 拆为四个域接口；A3 SetState 计数度量；A6 view.go 按域拆 state.go/event_handler.go/callbacks.go。gotd 直接依赖已圈禁在 <code>internal/telegram</code>（含 tdmock），CI 新增圈禁硬断言。验证口径：<code>go test ./...</code> 全绿，<code>-coverpkg</code> 总覆盖率 78.6%（≥70%），domain/cache/app/testutil/ui 测试零 gotd。<b>进行中</b>：A7 ui 屏级组装下沉——components.MainScreen 已承接 mainwindow.go 的顶层布局编排，App 只做事件路由与 props 传递；截图基线待重新验证。</div>
+<div class="decision"><b>实施进度（2026-12-07）</b>：已完成 domain 充血 Message/User/Chat（model.go / user.go / raw.go / chat.go）、telegram 适配器 tg→domain 一次性转换与 TL 编解码、cache 字节端口（RawMessage/RawUser/RawChat）、app 生产代码与 testutil/app/ui 测试的 domain 化；D2 端口下沉（domain/ports.go，store/cache/telegram 实现 domain 接口，app.Deps 仅依赖 domain）；A4 EventHandler 拆为四个域接口；A3 SetState 计数度量；A6 view.go 按域拆 state.go/event_handler.go/callbacks.go。gotd 直接依赖已圈禁在 <code>internal/telegram</code>（含 tdmock），CI 新增圈禁硬断言。验证口径：<code>go test ./...</code> 全绿，<code>-coverpkg</code> 总覆盖率 78.6%（≥70%），domain/cache/app/testutil/ui 测试零 gotd。<b>进行中</b>：A7 ui 屏级组装下沉——components.MainScreen 已承接 mainwindow.go 的顶层布局编排（导航栏、布局模式切换、第二列屏幕分发、栈式覆盖页编排）；第四列 ChatInfoColumn/ChatInfoStackPage 与第三列覆盖页外壳 ContentStackPage 已下沉 components；App 只做事件路由与 props 传递。待续：第三列 conversation/messages 下沉；截图基线待重新验证。</div>
 
 <h2>1. 背景与架构方向</h2>
 <p>docs/033 审计结论：整体架构健康，优化点 A1-A7；其中 A5（telegram RPC 接口化 + tdmock）与 T3（70% 覆盖率门禁）已完成（686b691 / edc504e，internal 合计 78.5%）。</p>
@@ -85,7 +85,7 @@ fi</code></pre></div>
 <tr><td>A4</td><td>EventHandler 拆小接口</td><td>view.go 538 行单文件，EventHandler 32 个 On* 方法混四个域</td><td><span class="ok">已完成</span>：拆为 AuthEvents / ChatEvents / SettingsEvents / ProxyEvents 组合接口，向后兼容（Callbacks 不变）</td><td><span class="badge p2">P2</span></td></tr>
 <tr><td>A6</td><td>view.go 物理拆分</td><td>State 字段平铺在单文件</td><td><span class="ok">已完成</span>：按域拆 state.go / event_handler.go / callbacks.go，零行为变化</td><td><span class="badge p2">P2</span></td></tr>
 <tr><td>A3</td><td>view.State 全量推送</td><td>SetState 每次推完整 State</td><td><span class="ok">已完成</span>：合成 200 会话 × 100 消息计数度量，单会话 100 消息 refreshMessages = 2 次 SetState，无明显瓶颈，暂不实施 copy-on-write / 增量 PatchState</td><td><span class="badge p3">P3</span></td></tr>
-<tr><td>A7</td><td>ui 屏级组装下沉</td><td>mainwindow.go 581 行，ui 4712 行</td><td><span class="badge p2">进行中</span>：components.MainScreen 已承接 mainwindow.go 的顶层布局编排（导航栏、布局模式切换、栈式覆盖页编排），App 只做事件路由与 props 传递；子窗格（settings/contacts/chat/conversation）保留为 App 薄包装器，逐步下沉；截图基线待重新验证</td><td><span class="badge p3">P3</span></td></tr>
+<tr><td>A7</td><td>ui 屏级组装下沉</td><td>mainwindow.go 581 行，ui 4712 行</td><td><span class="badge p2">进行中</span>：components.MainScreen 已承接顶层布局编排（导航栏、布局模式切换、第二列屏幕分发、栈式覆盖页编排）；第四列 ChatInfoColumn/ChatInfoStackPage 与第三列覆盖页外壳 ContentStackPage 已下沉 components；App 只做事件路由与 props 传递；待续：第三列 conversation/messages 下沉；截图基线待重新验证</td><td><span class="badge p3">P3</span></td></tr>
 </table>
 
 <h2>4. 重点方案设计</h2>
