@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/idealisan/white-sail/internal/domain"
-	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/view"
 )
@@ -314,9 +313,9 @@ func (a *App) afterAuthorized() {
 	}()
 }
 
-// dialogEntriesToRecords 把充血 domain.Dialog 投影成 store.ChatRecord。
-func dialogEntriesToRecords(entries []domain.Dialog) []store.ChatRecord {
-	out := make([]store.ChatRecord, 0, len(entries))
+// dialogEntriesToRecords 把充血 domain.Dialog 投影成 domain.ChatMeta。
+func dialogEntriesToRecords(entries []domain.Dialog) []domain.ChatMeta {
+	out := make([]domain.ChatMeta, 0, len(entries))
 	now := time.Now()
 	for _, e := range entries {
 		if e.ID == 0 {
@@ -336,7 +335,7 @@ func dialogEntriesToRecords(entries []domain.Dialog) []store.ChatRecord {
 		if title == "" {
 			title = "会话 " + strconv.FormatInt(e.ID, 10)
 		}
-		rec := store.ChatRecord{
+		rec := domain.ChatMeta{
 			ID:             e.ID,
 			Type:           chatType,
 			Title:          title,

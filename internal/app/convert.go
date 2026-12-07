@@ -6,8 +6,6 @@ import (
 	"time"
 
 	"github.com/idealisan/white-sail/internal/domain"
-	"github.com/idealisan/white-sail/internal/store"
-	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/view"
 )
 
@@ -152,24 +150,8 @@ func (a *App) chatRowFrom(c *domain.Chat, now time.Time) view.ChatRow {
 	}
 }
 
-// contactRowFrom 把会话记录投影到 view.ContactRow。
-func (a *App) contactRowFrom(c store.ChatRecord) view.ContactRow {
-	title := strings.TrimSpace(c.Title)
-	if title == "" {
-		title = "联系人 " + itoa64(c.ID)
-	}
-	return view.ContactRow{
-		ID:          c.ID,
-		Title:       title,
-		Initial:     firstRune(title),
-		AvatarColor: domain.AvatarColor(title, c.ID),
-		AvatarPath:  a.avatarPathFor(c.ID),
-		IsGroup:     c.Type != "private",
-	}
-}
-
-// contactRowFromDomain 把 domain.Chat 聚合根投影到 view.ContactRow。
-func (a *App) contactRowFromDomain(c *domain.Chat) view.ContactRow {
+// contactRowFrom 把 domain.ChatMeta 投影到 view.ContactRow。
+func (a *App) contactRowFrom(c domain.ChatMeta) view.ContactRow {
 	title := strings.TrimSpace(c.Title)
 	if title == "" {
 		title = "联系人 " + itoa64(c.ID)
@@ -182,6 +164,21 @@ func (a *App) contactRowFromDomain(c *domain.Chat) view.ContactRow {
 		AvatarPath:  a.avatarPathFor(c.ID),
 		IsGroup:     c.Type != domain.ChatPrivate,
 	}
+}
+
+// contactRowFromDomain 把 domain.Chat 聚合根投影到 view.ContactRow。
+func (a *App) contactRowFromDomain(c *domain.Chat) view.ContactRow {
+	return a.contactRowFrom(domain.ChatMeta{
+		ID:             c.ID,
+		Type:           c.Type,
+		Title:          c.Title,
+		UnreadCount:    c.UnreadCount,
+		Pinned:         c.Pinned,
+		Muted:          c.Muted,
+		SortKey:        c.SortKey,
+		LastMessageID:  c.LastMessageID,
+		ReadInboxMaxID: c.ReadInboxMaxID,
+	})
 }
 
 func firstRune(s string) string {
@@ -351,27 +348,27 @@ func appendUnique(dst []*domain.Message, msgs ...*domain.Message) []*domain.Mess
 	return out
 }
 
-func viewCodeDelivery(delivery telegram.CodeDelivery) view.CodeDelivery {
+func viewCodeDelivery(delivery string) view.CodeDelivery {
 	switch delivery {
-	case telegram.CodeDeliveryApp:
+	case "app":
 		return view.CodeDeliveryApp
-	case telegram.CodeDeliverySMS:
+	case "sms":
 		return view.CodeDeliverySMS
-	case telegram.CodeDeliveryCall:
+	case "call":
 		return view.CodeDeliveryCall
-	case telegram.CodeDeliveryFlashCall:
+	case "flash_call":
 		return view.CodeDeliveryFlashCall
-	case telegram.CodeDeliveryMissedCall:
+	case "missed_call":
 		return view.CodeDeliveryMissedCall
-	case telegram.CodeDeliveryEmail:
+	case "email":
 		return view.CodeDeliveryEmail
-	case telegram.CodeDeliveryFragment:
+	case "fragment":
 		return view.CodeDeliveryFragment
-	case telegram.CodeDeliveryFirebase:
+	case "firebase":
 		return view.CodeDeliveryFirebase
-	case telegram.CodeDeliverySMSWord:
+	case "sms_word":
 		return view.CodeDeliverySMSWord
-	case telegram.CodeDeliverySMSPhrase:
+	case "sms_phrase":
 		return view.CodeDeliverySMSPhrase
 	default:
 		return view.CodeDeliveryUnknown

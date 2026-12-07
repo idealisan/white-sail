@@ -36,7 +36,6 @@ type AuthFlow interface {
 // Client 是对应用暴露的 Telegram 客户端；全部返回 domain 充血类型，
 // tg 原始类型不出本包。
 type Client interface {
-	Auth() AuthFlow
 	Start(ctx context.Context) error
 	Dialogs(ctx context.Context) ([]domain.Dialog, error)
 	// Self 返回当前登录账号的公开资料（昵称、用户名、手机号）。
@@ -143,7 +142,33 @@ type client struct {
 	started bool
 }
 
-func (c *client) Auth() AuthFlow { return c.auth }
+func (c *client) Auth() domain.AuthFlow { return &authFlowAdapter{inner: c.auth} }
+
+// authFlowAdapter 把 telegram.AuthFlow 包装为 domain.AuthFlow，避免 domain 依赖 gotd。
+type authFlowAdapter struct {
+	inner AuthFlow
+}
+
+func (a *authFlowAdapter) SendCode(ctx context.Context, phone string) (domain.SentCodeInfo, error) {
+	info, err := a.inner.SendCode(ctx, phone)
+	if err != nil {
+		return domain.SentCodeInfo{}, err
+	}
+	return domain.SentCodeInfo{
+		Hash:         info.Hash,
+		Delivery:     string(info.Delivery),
+		NextDelivery: string(info.NextDelivery),
+		Timeout:      info.Timeout,
+	}, nil
+}
+
+func (a *authFlowAdapter) SignIn(ctx context.Context, phone, codeHash, code string) error {
+	return a.inner.SignIn(ctx, phone, codeHash, code)
+}
+
+func (a *authFlowAdapter) Password(ctx context.Context, password string) error {
+	return a.inner.Password(ctx, password)
+}
 
 // Start 建立连接并立即返回；客户端在后台保持 reconnect，直到 Close 或生命周期结束。
 // 测试客户端（NewWithInvoker，raw 为 nil）调用 Start 为空操作。

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,10 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/idealisan/white-sail/internal/cache"
 	"github.com/idealisan/white-sail/internal/domain"
-	"github.com/idealisan/white-sail/internal/store"
-	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/view"
 )
 
@@ -32,12 +28,13 @@ const (
 )
 
 // ClientFactory 让测试可以注入假的 Telegram 客户端，不依赖真实网络。
-type ClientFactory func(telegram.Options) (telegram.Client, error)
+type ClientFactory func() (domain.Messenger, error)
 
-// Deps 是创建 App 所需的外部依赖。
+// Deps 是创建 App 所需的外部依赖。app 只依赖 domain 端口接口（docs/035 v2 D2），
+// 不再直接 import store/cache/telegram；具体适配器由 cmd 入口或测试注入。
 type Deps struct {
-	Store     store.Store
-	Cache     cache.Store
+	Store     domain.ChatRepository
+	Cache     domain.MessageCache
 	DataDir   string
 	NewClient ClientFactory
 	Version   string
@@ -57,8 +54,8 @@ type App struct {
 	state    view.State
 	renderer view.Renderer
 
-	st        store.Store
-	cache     cache.Store
+	st        domain.ChatRepository
+	cache     domain.MessageCache
 	dataDir   string
 	newClient ClientFactory
 	settings  domain.Settings
@@ -67,7 +64,7 @@ type App struct {
 	cancel context.CancelFunc
 
 	clientMu sync.Mutex
-	client   telegram.Client
+	client   domain.Messenger
 
 	phone    string // 仅内存，绝不写日志
 	codeHash string // 仅内存，绝不写日志
@@ -108,7 +105,7 @@ func New(deps Deps) (*App, error) {
 	}
 	factory := deps.NewClient
 	if factory == nil {
-		factory = telegram.New
+		return nil, errors.New("app: NewClient 工厂不能为空（需由 cmd 入口或测试注入 domain.Messenger）")
 	}
 	version := deps.Version
 	if version == "" {
@@ -243,7 +240,8 @@ func (a *App) fail(action string, err error, friendly string) {
 }
 
 // ensureClient 惰性创建 Telegram 客户端：没有凭据时不会创建，也不会触碰 session 文件。
-func (a *App) ensureClient() (telegram.Client, error) {
+// 具体客户端由 NewClient 工厂创建（由 cmd 入口或测试注入），app 只持 domain.Messenger。
+func (a *App) ensureClient() (domain.Messenger, error) {
 	start := time.Now()
 	a.clientMu.Lock()
 	defer a.clientMu.Unlock()
@@ -258,26 +256,7 @@ func (a *App) ensureClient() (telegram.Client, error) {
 		slog.Error("app ensure_client failed", "action", "app.ensureClient", "err", err)
 		return nil, err
 	}
-	// 显式代理 > 环境变量 > 直连，由 telegram 包按 Proxy.Type 选择 resolver。
-	proxy := telegram.ProxyOptions{Type: "none"}
-	if entry, ok := selectedProxy(settings); ok {
-		proxy = telegram.ProxyOptions{
-			Type: entry.Type,
-			Addr: net.JoinHostPort(entry.Addr, entry.Port),
-			User: entry.User,
-			Pass: entry.Pass,
-		}
-	}
-	opts := telegram.Options{
-		AppID:   int(settings.APIID),
-		AppHash: settings.APIHash,
-		DataDir: a.dataDir,
-		Proxy:   proxy,
-	}
-	attrs := append([]any{"action", "app.ensureClient", "resolver", proxyResolverLabel(settings)},
-		proxyLogAttrs(settings)...)
-	slog.Info("proxy config forwarded to telegram client", attrs...)
-	c, err := a.newClient(opts)
+	c, err := a.newClient()
 	if err != nil {
 		slog.Error("app create client failed", "action", "app.ensureClient", "err", err,
 			"duration_ms", time.Since(start).Milliseconds())

@@ -120,9 +120,8 @@ type Client struct {
 	SelfResult    *domain.User
 	AvatarResult  []byte
 	UsersResult   map[int64]*domain.User
-	AuthResult    telegram.AuthFlow // nil 时用默认 AuthFlow
-	Starts        int               // 记录 Start 调用次数
-	Options       telegram.Options  // NewClient 时记录的选项
+	AuthResult    domain.AuthFlow // nil 时用默认 AuthFlow
+	Starts        int             // 记录 Start 调用次数
 
 	HistoryFn       func(chatID int64, limit int) ([]*domain.Message, error)
 	HistoryBeforeFn func(chatID int64, before int64, limit int) ([]*domain.Message, error)
@@ -134,7 +133,7 @@ type Client struct {
 	StartBlock chan struct{}
 }
 
-func (c *Client) Auth() telegram.AuthFlow {
+func (c *Client) Auth() domain.AuthFlow {
 	if c.AuthResult != nil {
 		return c.AuthResult
 	}
@@ -235,19 +234,19 @@ func (c *Client) Emit(chatID int64, m *domain.Message) {
 }
 func (c *Client) Close() error { return nil }
 
-// AuthFlow 是 telegram.AuthFlow 的可配置 mock。
+// AuthFlow 是 domain.AuthFlow 的可配置 mock。
 type AuthFlow struct {
-	Delivery    telegram.CodeDelivery
+	Delivery    string
 	SignInErr   error
 	PasswordErr error
 }
 
-func (a *AuthFlow) SendCode(context.Context, string) (telegram.SentCodeInfo, error) {
+func (a *AuthFlow) SendCode(context.Context, string) (domain.SentCodeInfo, error) {
 	delivery := a.Delivery
 	if delivery == "" {
-		delivery = telegram.CodeDeliveryApp
+		delivery = "app"
 	}
-	return telegram.SentCodeInfo{Hash: "code-hash", Delivery: delivery, Timeout: 60}, nil
+	return domain.SentCodeInfo{Hash: "code-hash", Delivery: delivery, Timeout: 60}, nil
 }
 func (a *AuthFlow) SignIn(context.Context, string, string, string) error { return a.SignInErr }
 func (a *AuthFlow) Password(context.Context, string) error               { return a.PasswordErr }
@@ -277,21 +276,59 @@ func (s *Store) ChatsAll() ([]store.ChatRecord, error) {
 	defer s.mu.Unlock()
 	return append([]store.ChatRecord(nil), s.ChatRecords...), nil
 }
-func (s *Store) Chats() ([]store.ChatRecord, error) { return s.ChatsAll() }
-func (s *Store) SaveChats(in []store.ChatRecord) error {
+func (s *Store) Chats() ([]domain.ChatMeta, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]domain.ChatMeta, 0, len(s.ChatRecords))
+	for _, c := range s.ChatRecords {
+		out = append(out, domain.ChatMeta{
+			ID:             c.ID,
+			Type:           c.Type,
+			Title:          c.Title,
+			UnreadCount:    c.UnreadCount,
+			Pinned:         c.Pinned,
+			Muted:          c.Muted,
+			SortKey:        c.SortKey,
+			LastMessageID:  c.LastMessageID,
+			ReadInboxMaxID: c.ReadInboxMaxID,
+		})
+	}
+	return out, nil
+}
+func (s *Store) SaveChats(in []domain.ChatMeta) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, c := range in {
 		found := false
 		for i := range s.ChatRecords {
 			if s.ChatRecords[i].ID == c.ID {
-				s.ChatRecords[i] = c
+				s.ChatRecords[i] = store.ChatRecord{
+					ID:             c.ID,
+					Type:           c.Type,
+					Title:          c.Title,
+					UnreadCount:    c.UnreadCount,
+					Pinned:         c.Pinned,
+					Muted:          c.Muted,
+					SortKey:        c.SortKey,
+					LastMessageID:  c.LastMessageID,
+					ReadInboxMaxID: c.ReadInboxMaxID,
+				}
 				found = true
 				break
 			}
 		}
 		if !found {
-			s.ChatRecords = append(s.ChatRecords, c)
+			s.ChatRecords = append(s.ChatRecords, store.ChatRecord{
+				ID:             c.ID,
+				Type:           c.Type,
+				Title:          c.Title,
+				UnreadCount:    c.UnreadCount,
+				Pinned:         c.Pinned,
+				Muted:          c.Muted,
+				SortKey:        c.SortKey,
+				LastMessageID:  c.LastMessageID,
+				ReadInboxMaxID: c.ReadInboxMaxID,
+			})
 		}
 	}
 	return nil
@@ -466,10 +503,10 @@ func (c *Cache) Close() error                                { return nil }
 
 // 编译期断言：所有 mock 完整实现对应接口。
 var (
-	_ telegram.Client   = (*Client)(nil)
-	_ telegram.AuthFlow = (*AuthFlow)(nil)
-	_ store.Store       = (*Store)(nil)
-	_ cache.Store       = (*Cache)(nil)
+	_ domain.Messenger = (*Client)(nil)
+	_ domain.AuthFlow  = (*AuthFlow)(nil)
+	_ store.Store      = (*Store)(nil)
+	_ cache.Store      = (*Cache)(nil)
 )
 
 // ---------- Renderer spy ----------

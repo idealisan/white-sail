@@ -635,7 +635,7 @@ func TestRPC_AuthFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SendCode: %v", err)
 	}
-	if info.Hash != "hash123" || info.Delivery != CodeDeliveryApp || info.NextDelivery != CodeDeliverySMS || info.Timeout != 60 {
+	if info.Hash != "hash123" || info.Delivery != string(CodeDeliveryApp) || info.NextDelivery != string(CodeDeliverySMS) || info.Timeout != 60 {
 		t.Fatalf("SentCodeInfo 不符: %+v", info)
 	}
 
@@ -656,7 +656,7 @@ func TestRPC_AuthFlow(t *testing.T) {
 	inv2.On((*tg.AuthSignInRequest)(nil), tdmock.Fail(tgerr.New(401, "SESSION_PASSWORD_NEEDED")))
 	c2 := newRPCClient(inv2, 0)
 	info2, err := c2.Auth().SendCode(ctx, "+8613800000000")
-	if err != nil || info2.Delivery != CodeDeliverySMS {
+	if err != nil || info2.Delivery != string(CodeDeliverySMS) {
 		t.Fatalf("SendCode SMS: %+v %v", info2, err)
 	}
 	err = c2.Auth().SignIn(ctx, "+8613800000000", "h2", "12345")
@@ -696,7 +696,7 @@ func TestRPC_AuthFlowEdgeCases(t *testing.T) {
 	// PaymentRequired → unknown 渠道。
 	inv.On((*tg.AuthSendCodeRequest)(nil), tdmock.Respond(&tg.AuthSentCodePaymentRequired{PhoneCodeHash: "h"}))
 	info, err := c.Auth().SendCode(ctx, "+8613800000000")
-	if err != nil || info.Delivery != CodeDeliveryUnknown || info.Hash != "h" {
+	if err != nil || info.Delivery != string(CodeDeliveryUnknown) || info.Hash != "h" {
 		t.Fatalf("PaymentRequired: %+v %v", info, err)
 	}
 	// 未知返回类型 → 错误。

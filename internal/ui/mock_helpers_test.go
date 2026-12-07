@@ -15,7 +15,6 @@ import (
 
 	domapp "github.com/idealisan/white-sail/internal/app"
 	"github.com/idealisan/white-sail/internal/domain"
-	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/testutil"
 )
 
@@ -48,7 +47,7 @@ func newMockApp(t *testing.T, st *testutil.Store, ca *testutil.Cache, cli *testu
 		Store:   st,
 		Cache:   ca,
 		DataDir: mockSessionDir(t),
-		NewClient: func(telegram.Options) (telegram.Client, error) {
+		NewClient: func() (domain.Messenger, error) {
 			return cli, nil
 		},
 	})

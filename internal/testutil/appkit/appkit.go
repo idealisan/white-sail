@@ -11,9 +11,7 @@ import (
 	"testing"
 
 	"github.com/idealisan/white-sail/internal/app"
-	"github.com/idealisan/white-sail/internal/cache"
-	"github.com/idealisan/white-sail/internal/store"
-	"github.com/idealisan/white-sail/internal/telegram"
+	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/testutil"
 	"github.com/idealisan/white-sail/internal/view"
 )
@@ -31,11 +29,11 @@ func DataDir(t *testing.T) string {
 
 // ClientFactory 把 testutil.Client 适配成 app.ClientFactory。
 func ClientFactory(c *testutil.Client) app.ClientFactory {
-	return func(telegram.Options) (telegram.Client, error) { return c, nil }
+	return func() (domain.Messenger, error) { return c, nil }
 }
 
 // New 用 mock 依赖创建一个真实 app 控制器。返回控制器与 spy renderer。
-func New(t *testing.T, st store.Store, ca cache.Store, c *testutil.Client) (*app.App, *testutil.Renderer) {
+func New(t *testing.T, st domain.ChatRepository, ca domain.MessageCache, c *testutil.Client) (*app.App, *testutil.Renderer) {
 	t.Helper()
 	a, err := app.New(app.Deps{
 		Store:     st,

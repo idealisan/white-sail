@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/idealisan/white-sail/internal/domain"
-	"github.com/idealisan/white-sail/internal/store"
 	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/view"
 )
@@ -27,8 +26,8 @@ func (a *App) loadChats() {
 		a.fail("app.load_chats", err, "读取会话列表失败")
 		return
 	}
-	// 私聊会话记录，在释放锁后再构建联系人行（避免在写锁内调用会获取读锁的 avatarPathFor）。
-	privateRecords := make([]store.ChatRecord, 0, len(records))
+	// 私聊会话元数据，在释放锁后再构建联系人行（避免在写锁内调用会获取读锁的 avatarPathFor）。
+	privateRecords := make([]domain.ChatMeta, 0, len(records))
 	a.mu.Lock()
 	for _, rec := range records {
 		chat := a.chats[rec.ID]
@@ -45,7 +44,7 @@ func (a *App) loadChats() {
 		}
 		chat.ReadInboxMaxID = rec.ReadInboxMaxID
 		chat.Title = rec.Title
-		if rec.Type == "private" {
+		if rec.Type == domain.ChatPrivate {
 			privateRecords = append(privateRecords, rec)
 		}
 		// 从缓存读取最后一条消息作为列表预览。
@@ -81,7 +80,7 @@ func (a *App) loadChats() {
 
 // ensureSenders 批量补齐消息发送者资料，供群聊解析昵称与头像。
 // 只记录 ID 等元数据，不打印用户名或消息内容。
-func (a *App) ensureSenders(c telegram.Client, msgs []*domain.Message) {
+func (a *App) ensureSenders(c domain.Messenger, msgs []*domain.Message) {
 	ids := make([]int64, 0, len(msgs))
 	seen := make(map[int64]bool)
 	for _, m := range msgs {
@@ -259,7 +258,7 @@ func (a *App) downloadAvatar(chatID int64, self bool) (string, error) {
 }
 
 // syncAvatars 在后台补齐缺失的头像；失败只影响占位图，不影响主流程。
-func (a *App) syncAvatars(chats []store.ChatRecord) {
+func (a *App) syncAvatars(chats []domain.ChatMeta) {
 	if len(chats) == 0 {
 		return
 	}

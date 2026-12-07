@@ -242,7 +242,7 @@ func TestChatsRoundTripAndOrdering(t *testing.T) {
 		t.Fatalf("新库应无会话，实际 %d 条", len(chats))
 	}
 
-	seed := []ChatRecord{
+	seed := []domain.ChatMeta{
 		{ID: 1, Type: "private", Title: "Alice", UnreadCount: 2, SortKey: 100},
 		{ID: 2, Type: "group", Title: "Group", Pinned: true, SortKey: 300},
 		{ID: 3, Type: "channel", Title: "News", Muted: true, SortKey: 200},
@@ -271,9 +271,9 @@ func TestChatsRoundTripAndOrdering(t *testing.T) {
 	}
 
 	// upsert：同一 id 更新字段，不应新增行。
-	updated := ChatRecord{ID: 1, Type: "private", Title: "Alice Renamed",
+	updated := domain.ChatMeta{ID: 1, Type: "private", Title: "Alice Renamed",
 		LastMessageID: 42, UnreadCount: 0, Pinned: true, SortKey: 400}
-	if err := s.SaveChats([]ChatRecord{updated}); err != nil {
+	if err := s.SaveChats([]domain.ChatMeta{updated}); err != nil {
 		t.Fatalf("更新会话失败: %v", err)
 	}
 	chats, err = s.Chats()

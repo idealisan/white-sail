@@ -48,8 +48,24 @@ type MessageCache interface {
 	Close() error
 }
 
+// SentCodeInfo 是发送验证码后的返回信息（domain 自有，不依赖 gotd）。
+type SentCodeInfo struct {
+	Hash         string
+	Delivery     string // app / sms / call 等
+	NextDelivery string // 下一渠道（如 sms）
+	Timeout      int    // 服务端建议的等待秒数
+}
+
+// AuthFlow 是手机号 → 验证码 → 两步验证的登录流程端口（由 telegram 适配器实现）。
+type AuthFlow interface {
+	SendCode(ctx context.Context, phone string) (SentCodeInfo, error)
+	SignIn(ctx context.Context, phone, codeHash, code string) error
+	Password(ctx context.Context, password string) error
+}
+
 // Messenger 是 Telegram 客户端端口（由 telegram 适配器实现）。
 type Messenger interface {
+	Auth() AuthFlow
 	Start(ctx context.Context) error
 	Dialogs(ctx context.Context) ([]Dialog, error)
 	History(ctx context.Context, chatID int64, limit int) ([]*Message, error)

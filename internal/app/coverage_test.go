@@ -45,7 +45,7 @@ func loginApp(t *testing.T) (*App, *fakeClient, *fakeStore) {
 func TestCoverageAuthFlow(t *testing.T) {
 	st := newFakeStore()
 	st.settings = domain.Settings{APIID: 42, APIHash: "0123456789abcdef"}
-	c := &fakeClient{auth: &fakeAuth{delivery: telegram.CodeDeliveryApp}, self: testutil.User(1, "Self", "", true)}
+	c := &fakeClient{auth: &fakeAuth{delivery: string(telegram.CodeDeliveryApp)}, self: testutil.User(1, "Self", "", true)}
 	a := newTestApp(t, st, c)
 
 	// 空验证码应报错。
@@ -77,7 +77,7 @@ func TestCoverageAuthFlow(t *testing.T) {
 func TestCoverageAuthFlow2FA(t *testing.T) {
 	st := newFakeStore()
 	st.settings = domain.Settings{APIID: 42, APIHash: "0123456789abcdef"}
-	c := &fakeClient{auth: &fakeAuth{delivery: telegram.CodeDeliverySMS, signInErr: telegram.ErrPasswordRequired}, self: testutil.User(1, "Self", "", true)}
+	c := &fakeClient{auth: &fakeAuth{delivery: string(telegram.CodeDeliverySMS), signInErr: telegram.ErrPasswordRequired}, self: testutil.User(1, "Self", "", true)}
 	a := newTestApp(t, st, c)
 
 	a.OnRequestCode("+8613800000000")
@@ -113,7 +113,7 @@ func TestCoverageFailPath(t *testing.T) {
 		Store:   newFakeStore(),
 		Cache:   newFakeCache(),
 		DataDir: filepath.Join("..", "..", "TMP"),
-		NewClient: func(telegram.Options) (telegram.Client, error) {
+		NewClient: func() (domain.Messenger, error) {
 			return nil, errors.New("no client")
 		},
 	})

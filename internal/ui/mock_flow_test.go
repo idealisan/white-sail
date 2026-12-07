@@ -15,7 +15,6 @@ import (
 	domapp "github.com/idealisan/white-sail/internal/app"
 	"github.com/idealisan/white-sail/internal/domain"
 	"github.com/idealisan/white-sail/internal/store"
-	"github.com/idealisan/white-sail/internal/telegram"
 	"github.com/idealisan/white-sail/internal/testutil"
 	"github.com/idealisan/white-sail/internal/view"
 )
@@ -32,7 +31,7 @@ func newMockNoSessionApp(t *testing.T, st *testutil.Store, ca *testutil.Cache, c
 		Store:   st,
 		Cache:   ca,
 		DataDir: dataDir, // 项目内空目录：无 telegram.session → 首屏为登录页
-		NewClient: func(telegram.Options) (telegram.Client, error) {
+		NewClient: func() (domain.Messenger, error) {
 			return cli, nil
 		},
 	})

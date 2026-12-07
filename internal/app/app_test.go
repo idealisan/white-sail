@@ -68,26 +68,60 @@ func (s *fakeStore) SaveSettings(v domain.Settings) error {
 	return nil
 }
 
-func (s *fakeStore) Chats() ([]store.ChatRecord, error) {
+func (s *fakeStore) Chats() ([]domain.ChatMeta, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return append([]store.ChatRecord(nil), s.chats...), nil
+	out := make([]domain.ChatMeta, 0, len(s.chats))
+	for _, c := range s.chats {
+		out = append(out, domain.ChatMeta{
+			ID:             c.ID,
+			Type:           c.Type,
+			Title:          c.Title,
+			UnreadCount:    c.UnreadCount,
+			Pinned:         c.Pinned,
+			Muted:          c.Muted,
+			SortKey:        c.SortKey,
+			LastMessageID:  c.LastMessageID,
+			ReadInboxMaxID: c.ReadInboxMaxID,
+		})
+	}
+	return out, nil
 }
 
-func (s *fakeStore) SaveChats(in []store.ChatRecord) error {
+func (s *fakeStore) SaveChats(in []domain.ChatMeta) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, c := range in {
 		found := false
 		for i := range s.chats {
 			if s.chats[i].ID == c.ID {
-				s.chats[i] = c
+				s.chats[i] = store.ChatRecord{
+					ID:             c.ID,
+					Type:           c.Type,
+					Title:          c.Title,
+					UnreadCount:    c.UnreadCount,
+					Pinned:         c.Pinned,
+					Muted:          c.Muted,
+					SortKey:        c.SortKey,
+					LastMessageID:  c.LastMessageID,
+					ReadInboxMaxID: c.ReadInboxMaxID,
+				}
 				found = true
 				break
 			}
 		}
 		if !found {
-			s.chats = append(s.chats, c)
+			s.chats = append(s.chats, store.ChatRecord{
+				ID:             c.ID,
+				Type:           c.Type,
+				Title:          c.Title,
+				UnreadCount:    c.UnreadCount,
+				Pinned:         c.Pinned,
+				Muted:          c.Muted,
+				SortKey:        c.SortKey,
+				LastMessageID:  c.LastMessageID,
+				ReadInboxMaxID: c.ReadInboxMaxID,
+			})
 		}
 	}
 	return nil
@@ -108,11 +142,11 @@ func (s *fakeStore) Close() error {
 type fakeAuth struct {
 	signInErr   error
 	passwordErr error
-	delivery    telegram.CodeDelivery
+	delivery    string
 }
 
-func (f *fakeAuth) SendCode(context.Context, string) (telegram.SentCodeInfo, error) {
-	return telegram.SentCodeInfo{
+func (f *fakeAuth) SendCode(context.Context, string) (domain.SentCodeInfo, error) {
+	return domain.SentCodeInfo{
 		Hash:     "code-hash",
 		Delivery: f.delivery,
 		Timeout:  60,
@@ -137,20 +171,13 @@ type fakeClient struct {
 	send          func(int64, string) (*domain.Message, error)
 	callback      func(int64, *domain.Message)
 	startBlock    chan struct{}
-	captured      telegram.Options
 	starts        int
 	closed        bool
 }
 
-func (f *fakeClient) options() telegram.Options {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.captured
-}
-
-func (f *fakeClient) Auth() telegram.AuthFlow {
+func (f *fakeClient) Auth() domain.AuthFlow {
 	if f.auth == nil {
-		f.auth = &fakeAuth{}
+		f.auth = &fakeAuth{delivery: string(telegram.CodeDeliveryApp)}
 	}
 	return f.auth
 }
@@ -256,15 +283,12 @@ func (f *fakeClient) Close() error {
 }
 
 func clientFactory(c *fakeClient) ClientFactory {
-	return func(opts telegram.Options) (telegram.Client, error) {
-		c.mu.Lock()
-		c.captured = opts
-		c.mu.Unlock()
+	return func() (domain.Messenger, error) {
 		return c, nil
 	}
 }
 
-func newTestApp(t *testing.T, st store.Store, c *fakeClient) *App {
+func newTestApp(t *testing.T, st domain.ChatRepository, c *fakeClient) *App {
 	return newTestAppWithCache(t, st, c, nil)
 }
 
@@ -276,7 +300,7 @@ func rawMessagesOf(msgs []*domain.Message) []domain.RawMessage {
 	return out
 }
 
-func newTestAppWithCache(t *testing.T, st store.Store, c *fakeClient, fc *fakeCache) *App {
+func newTestAppWithCache(t *testing.T, st domain.ChatRepository, c *fakeClient, fc *fakeCache) *App {
 	t.Helper()
 	if fc == nil {
 		fc = newFakeCache()
@@ -503,11 +527,6 @@ func TestProxySettingsFromStoreToStateAndOptions(t *testing.T) {
 	if _, err := a.ensureClient(); err != nil {
 		t.Fatalf("ensureClient: %v", err)
 	}
-	proxy := c.options().Proxy
-	if proxy.Type != "socks5" || proxy.Addr != "127.0.0.1:10808" ||
-		proxy.User != "proxyuser" || proxy.Pass != "secretpass" {
-		t.Fatalf("选中的代理未传给 telegram.Options: %+v", proxy)
-	}
 }
 
 func TestProxySavePersistsAndMasks(t *testing.T) {
@@ -713,7 +732,7 @@ func TestRequestCodeStartsClientBeforeSendCode(t *testing.T) {
 func TestRequestCodeShowsAppDeliveryHint(t *testing.T) {
 	st := newFakeStore()
 	st.settings = domain.Settings{APIID: 1, APIHash: "0123456789abcdef"}
-	client := &fakeClient{auth: &fakeAuth{delivery: telegram.CodeDeliveryApp}}
+	client := &fakeClient{auth: &fakeAuth{delivery: string(telegram.CodeDeliveryApp)}}
 	app := newTestApp(t, st, client)
 
 	app.OnRequestCode("+8613800001234")
