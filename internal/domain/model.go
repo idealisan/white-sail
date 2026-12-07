@@ -184,6 +184,8 @@ type User struct {
 	Self      bool
 	// OnlineAt 为 Unix 秒，>0 表示该时刻在线（由适配器根据 status 计算）。
 	OnlineAt int64
+	// Raw 是用户的 TL 原始字节（适配器在边界生成），缓存全保真存储用；可为空。
+	Raw []byte
 }
 
 // DisplayName 返回「名 姓」；都为空时回退 @username；再为空返回空串。
