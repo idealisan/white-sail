@@ -21,7 +21,7 @@
 <body>
 <div>
 <h1>021 - 待办清单（后续处理）</h1>
-<div class="sub">日期：2026-12-04（2026-12-07 修订：新增 T6） · 状态：进行中 · 相关：018 backlog、019 组件化方案、020 换图标与 Release、033 审计、034 测试策略</div>
+<div class="sub">日期：2026-12-04（2026-12-07 修订：新增 T6、T7） · 状态：进行中 · 相关：018 backlog、019 组件化方案、020 换图标与 Release、033 审计、034 测试策略、035 架构优化方案</div>
 
 <h2>1. 待办事项</h2>
 <table>
@@ -33,6 +33,7 @@
     <tr><td>T4</td><td>任务 B：富媒体消息类型（图片/音频/视频/文件/链接预览），依赖任务 A 的 MessageItem 按 <code>Msg.Kind</code> 分支。</td><td>P1</td><td>已完成（2026-12-04，3 条并行分支全部合并 main：taskT/media-data 数据层 Kind/Media 映射、taskT/media-gui 图形卡片、taskT/media-tui 文字占位块；组件树与类型契约见 docs/024；截图 gui-23/24、tui 12/13，22 张基线像素一致）</td><td>docs/018-B、019 §7、024。遗留：真实缩略图/文件下载未做（当前占位渲染）；SQLite 缓存不持久化 Kind/Media（重拉历史后恢复）；TUI 截图工具字体缺 emoji 字形（真实终端取决于用户字体）</td></tr>
     <tr><td>T5</td><td>按 GUI 布局更新 TUI（<code>internal/tui</code>）：对齐 010 静音徽标、011/014 导航与列表、013 会话信息、016 消息气泡第二轮布局（时间外置、勾在气泡内右下角）、017 入射气泡路径修复等。只读 GUI 代码当规格，不动 <code>internal/ui</code> 与共享包，避免影响任务 A 的并行开发。</td><td>P1</td><td>已完成（2026-12-04，分支 taskT/ws6-tui 合并进 main；对齐清单见 docs/022；含输入框统一 <code>[内容|光标]</code>、api_hash 不脱敏、G 快捷键保持）</td><td>docs/006、010/011/013/014/016/017、022。遗留小瑕疵：① 选中会话行的预览行（第二行）左侧约 4 格残留选中背景色块（lipgloss 嵌套前导空格带了头像背景）；② 终端字体不支持阿拉伯文（RTL 样例显示为方框），GUI 侧 bidi 双向排列亦未验证；③ ansi2png.py 已修复行高溢出与 keep_bg 色块残留（与真实终端 SGR 行为一致）</td></tr>
     <tr><td>T6</td><td>补全 td（gotd）库层级的 mock 并实施测试覆盖率门禁：把 telegram 包的 <code>*td.Client</code> 抽成可注入的 <code>tg.Invoker</code>（新增 <code>internal/telegram/tdmock</code> 假 invoker + <code>NewWithInvoker</code> 测试构造器），离线覆盖全部 RPC 路径；CI 新增「internal 总覆盖率 ≥ 70%」门禁。</td><td>P1</td><td>已完成（2026-12-07：tdmock + rpc.go 改造提交 <code>686b691</code>，覆盖率补测与门禁随附提交；<code>-coverpkg</code> 口径总覆盖率 78.5%，CI check job 新增门禁 step；策略与口径见 docs/034；审计缺口 T1/T3 关闭见 docs/033 §2.2）</td><td>docs/033 T1/T3、034 测试策略</td></tr>
+    <tr><td>T7</td><td>架构优化（docs/033 审计 A1-A7 中 A5 已随 td mock 完成）：按 docs/035 分期实施——Phase 1 A1（app 会话状态聚合 chatStore + chats.go 拆文件），Phase 2 A4（EventHandler 拆小接口）+ A6（view.go 按域拆文件），Phase 3 A3 先度量再决定、A2 domain 轻量类型，A7 伴随功能迭代渐进。</td><td>P1（A1）/ P2（A4、A6）</td><td>方案已出（2026-12-07，docs/035，基于 main edc504e 实测），待评审后分期实施；每阶段准出：测试全绿 + 覆盖率门禁 ≥70% + 截图零差异</td><td>docs/033 A1-A7、035 方案</td></tr>
   </tbody>
 </table>
 
@@ -42,7 +43,7 @@
   <li>2026-12-04：CI check 在 Linux 缺 Pango/fontconfig/cairo 动态库 + CJK 字体导致 mygo 文本引擎退化、go test 全败的问题已修复（ci.yml 安装依赖 + fonts-noto-cjk），见 docs/020 §3。</li>
 </ul>
 
-<footer>White Sail · 021 待办清单 · 2026-12-04 初版，2026-12-07 修订（T6）</footer>
+<footer>White Sail · 021 待办清单 · 2026-12-04 初版，2026-12-07 修订（T6、T7）</footer>
 </div>
 </body>
 </html>
