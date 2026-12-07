@@ -59,15 +59,17 @@ type ChatRecord struct {
 }
 
 // Store 是仓储对外固定接口。dbPath 由调用方传入，本包不依赖 internal/config。
+// Store 还实现 domain.ChatRepository（docs/035 v2 D2）：Chats/SaveChats 使用
+// domain.ChatMeta，内部与 store.ChatRecord 做双向转换。
 type Store interface {
 	// Settings 返回全部用户设置；缺失项返回默认值。
 	Settings() (domain.Settings, error)
 	// SaveSettings 以键值方式将全部设置写入 state 表（事务）。
 	SaveSettings(domain.Settings) error
-	// Chats 按 sort_key 降序返回全部会话。
-	Chats() ([]ChatRecord, error)
+	// Chats 按 sort_key 降序返回全部会话（domain.ChatMeta 形态）。
+	Chats() ([]domain.ChatMeta, error)
 	// SaveChats 按 id upsert 会话（事务）。
-	SaveChats([]ChatRecord) error
+	SaveChats([]domain.ChatMeta) error
 	Close() error
 }
 
@@ -317,7 +319,7 @@ func (s *sqliteStore) SaveSettings(settings domain.Settings) (err error) {
 	return nil
 }
 
-func (s *sqliteStore) Chats() (chats []ChatRecord, err error) {
+func (s *sqliteStore) Chats() (chats []domain.ChatMeta, err error) {
 	start := time.Now()
 	slog.Default().Debug("读取会话列表", "action", actionChats)
 	defer func() {
@@ -330,17 +332,27 @@ func (s *sqliteStore) Chats() (chats []ChatRecord, err error) {
 		return nil, logError(actionChats, "读取会话失败", err)
 	}
 	defer rows.Close()
-	chats = make([]ChatRecord, 0)
+	chats = make([]domain.ChatMeta, 0)
 	for rows.Next() {
-		var chat ChatRecord
+		var id, lastMsgID, sortKey, readInboxMaxID int64
+		var typ, title string
+		var unreadCount int
 		var pinned, muted int
-		if err := rows.Scan(&chat.ID, &chat.Type, &chat.Title, &chat.LastMessageID,
-			&chat.UnreadCount, &pinned, &muted, &chat.SortKey, &chat.ReadInboxMaxID); err != nil {
+		if err := rows.Scan(&id, &typ, &title, &lastMsgID,
+			&unreadCount, &pinned, &muted, &sortKey, &readInboxMaxID); err != nil {
 			return nil, logError(actionChats, "扫描会话失败", err)
 		}
-		chat.Pinned = pinned != 0
-		chat.Muted = muted != 0
-		chats = append(chats, chat)
+		chats = append(chats, domain.ChatMeta{
+			ID:             id,
+			Type:           typ,
+			Title:          title,
+			UnreadCount:    unreadCount,
+			Pinned:         pinned != 0,
+			Muted:          muted != 0,
+			SortKey:        sortKey,
+			LastMessageID:  lastMsgID,
+			ReadInboxMaxID: readInboxMaxID,
+		})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, logError(actionChats, "遍历会话失败", err)
@@ -348,7 +360,7 @@ func (s *sqliteStore) Chats() (chats []ChatRecord, err error) {
 	return chats, nil
 }
 
-func (s *sqliteStore) SaveChats(input []ChatRecord) (err error) {
+func (s *sqliteStore) SaveChats(input []domain.ChatMeta) (err error) {
 	start := time.Now()
 	slog.Default().Debug("保存会话列表", "action", actionSaveChats, "count", len(input))
 	defer func() {

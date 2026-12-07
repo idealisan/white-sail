@@ -59,6 +59,9 @@ type Client interface {
 	Close() error
 }
 
+// 编译期断言：*client 实现 domain.Messenger 端口（docs/035 v2 D2）。
+var _ domain.Messenger = (*client)(nil)
+
 // Options 由外部传入凭据与数据目录；本包不内置任何 Telegram 凭据（AC-11）。
 type Options struct {
 	// AppID 来自 domain.Settings.APIID。

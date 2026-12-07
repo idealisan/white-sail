@@ -9,8 +9,12 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/idealisan/white-sail/internal/domain"
+
 	_ "modernc.org/sqlite"
 )
+
+var _ domain.MessageCache = (*sqliteStore)(nil)
 
 const (
 	defaultBusyTimeoutMS = 5000
