@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/idealisan/white-sail/internal/ui/components"
 	"github.com/idealisan/white-sail/internal/view"
 )
 
@@ -35,7 +36,7 @@ type drafts struct {
 	proxyDeleteArmedAt                         time.Time // 删除按钮二次确认窗口起点（015 8.4）
 
 	// 013 自适应布局的视图本地状态（只在渲染主线程访问）。
-	mode         layoutMode // 当前布局模式（带 8 DIP 迟滞）
+	mode         components.LayoutMode // 当前布局模式（带 8 DIP 迟滞）
 	lastPanel    bool       // 上一帧第四列是否打开，用于触发宽度过渡
 	panelAnim    bool       // 第三列宽度过渡进行中
 	stackContent bool       // 窄屏下第三列作为覆盖页显示（保留选中对象）

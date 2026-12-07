@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/idealisan/white-sail/internal/ui/components"
 )
 
 // 用 mygo 的无窗口 Tester 渲染各个界面，确保 view 在任何状态下都不会 panic。
@@ -729,7 +731,7 @@ func TestChatInfoPanelWideFourColumns(t *testing.T) {
 	if !ok {
 		t.Fatalf("详情层缺少标题，实际文本: %v", tester.Texts())
 	}
-	if info.X < 1280-detailW-1 {
+	if info.X < 1280-components.DetailW-1 {
 		t.Fatalf("宽屏第四列应贴右固定 340：x=%v", info.X)
 	}
 	if !tester.HasText("关闭") {
@@ -749,7 +751,7 @@ func TestChatInfoPanelMidWidthStacksOverContent(t *testing.T) {
 	if !ok {
 		t.Fatalf("详情层缺少标题，实际文本: %v", tester.Texts())
 	}
-	if info.X < navW+listW-1 {
+	if info.X < components.NavW+components.ListW-1 {
 		t.Fatalf("中宽第四列应从第二列右侧开始覆盖：x=%v", info.X)
 	}
 	if _, ok := tester.Find("搜索会话"); !ok {
@@ -769,7 +771,7 @@ func TestChatInfoPanelNarrowCoversAll(t *testing.T) {
 	if !ok {
 		t.Fatalf("详情层缺少标题，实际文本: %v", tester.Texts())
 	}
-	if info.X < navW-1 {
+	if info.X < components.NavW-1 {
 		t.Fatalf("窄屏第四列应只留导航列：x=%v", info.X)
 	}
 	if tester.HasText("搜索会话") {
@@ -783,30 +785,30 @@ func TestLayoutModeThresholdsAndHysteresis(t *testing.T) {
 	cases := []struct {
 		w     float32
 		panel bool
-		want  layoutMode
+		want  components.LayoutMode
 	}{
-		{600, false, modeNarrow},
-		{771, false, modeNarrow},
-		{772, false, modeThree},
-		{1111, false, modeThree},
-		{1112, true, modeFour},
-		{1000, true, modeListDetail},
-		{600, true, modeDetail},
+		{600, false, components.ModeNarrow},
+		{771, false, components.ModeNarrow},
+		{772, false, components.ModeThree},
+		{1111, false, components.ModeThree},
+		{1112, true, components.ModeFour},
+		{1000, true, components.ModeListDetail},
+		{600, true, components.ModeDetail},
 	}
 	for _, tc := range cases {
 		app.state.ChatInfoPanel = tc.panel
-		app.d.mode = rawMode(tc.w, tc.panel)
+		app.d.mode = components.RawMode(tc.w, tc.panel)
 		if got := app.currentMode(tc.w); got != tc.want {
 			t.Fatalf("w=%v panel=%v 期望模式 %v，实际 %v", tc.w, tc.panel, tc.want, got)
 		}
 	}
 	// 迟滞：从 modeThree 收窄到 772+4 仍保持三列，到 772-8 才切回窄屏。
 	app.state.ChatInfoPanel = false
-	app.d.mode = modeThree
-	if got := app.currentMode(wideThree + 4); got != modeThree {
+	app.d.mode = components.ModeThree
+	if got := app.currentMode(components.WideThree + 4); got != components.ModeThree {
 		t.Fatalf("迟滞内不应切换：got=%v", got)
 	}
-	if got := app.currentMode(wideThree - hystDIP); got != modeNarrow {
+	if got := app.currentMode(components.WideThree - components.HystDIP); got != components.ModeNarrow {
 		t.Fatalf("越过迟滞下界应切换：got=%v", got)
 	}
 }

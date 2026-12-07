@@ -25,7 +25,7 @@ func (a *App) onSelectContact(id int64) {
 	// 只切换第三列详情，不自动打开会话（AC-31）。
 	a.handler.OnSelectContact(id)
 	// 窄屏下第三列作为覆盖页滑入（013）。
-	if a.d.mode == modeNarrow {
+	if a.d.mode == components.ModeNarrow {
 		a.d.stackContent = true
 	}
 }

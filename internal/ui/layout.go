@@ -4,104 +4,36 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/idealisan/white-sail/internal/ui/components"
+	"github.com/idealisan/white-sail/internal/view"
 )
 
-// 013 自适应布局的宽度常量（DIP）。阈值由它们推导：
-//   - WIDE_FOUR = 1112：四列并排的最小窗口宽度
-//   - WIDE_THREE = 772：三列并排的最小窗口宽度
-const (
-	navW       = 72
-	listW      = 340
-	detailW    = 340
-	contentMin = 360
-	wideFour   = navW + listW + contentMin + detailW // 1112
-	wideThree  = navW + listW + contentMin           // 772
-	hystDIP    = 8                                   // 阈值迟滞，避免拖动窗口时反复切换
-)
-
-// layoutMode 是主窗口的布局模式（013）。
-type layoutMode int
-
-const (
-	modeNarrow     layoutMode = iota // W < 772：第二列或第三列覆盖页
-	modeThree                        // W ≥ 772：导航 + 第二 + 第三并排
-	modeListDetail                   // 772 ≤ W < 1112 且详情打开：第二 + 第四（覆盖第三）
-	modeDetail                       // W < 772 且详情打开：仅第四列（覆盖第二、第三）
-	modeFour                         // W ≥ 1112 且详情打开：四列并排
-)
-
-// rawMode 按窗口宽度与第四列开关计算目标布局模式（不含迟滞）。
-func rawMode(w float32, panel bool) layoutMode {
-	switch {
-	case panel && w >= wideFour:
-		return modeFour
-	case panel && w >= wideThree:
-		return modeListDetail
-	case panel:
-		return modeDetail
-	case w >= wideThree:
-		return modeThree
-	default:
-		return modeNarrow
-	}
-}
-
-func modeTier(m layoutMode) int {
-	switch m {
-	case modeFour:
-		return 2
-	case modeThree, modeListDetail:
-		return 1
-	default:
-		return 0
-	}
-}
+// 013 自适应布局的宽度常量与模式现已下沉到 components（docs/035 v2 A7），
+// 本包仅保留供 App 方法使用的薄封装与布局相关的渲染辅助。
 
 // currentMode 返回当前布局模式；跨阈值切换时附加 8 DIP 迟滞（AC-38）。
-func (a *App) currentMode(w float32) layoutMode {
+func (a *App) currentMode(w float32) components.LayoutMode {
 	if w <= 0 {
 		w = 1280
 	}
-	panel := a.state.ChatInfoPanel && a.state.Screen == ScreenMain
-	want := rawMode(w, panel)
-	cur := a.d.mode
-	if want == cur {
-		return cur
-	}
-	tw, cw := modeTier(want), modeTier(cur)
-	if tw == cw {
-		// 同一宽度档内只是第四列开关变化，立即切换。
-		a.d.mode = want
-		return want
-	}
-	// 档 boundary：tier 0↔1 为 wideThree，1↔2 为 wideFour。
-	threshold := float32(wideThree)
-	if min(tw, cw)+1 == 2 {
-		threshold = wideFour
-	}
-	switch {
-	case tw > cw && w >= threshold+hystDIP:
-		a.d.mode = want
-	case tw < cw && w <= threshold-hystDIP:
-		a.d.mode = want
-	}
-	return a.d.mode
+	return components.CurrentMode(w, a.state, a.d.mode)
 }
 
 // stackedContent 表示窄屏下第三列正作为覆盖页显示。
 func (a *App) stackedContent() bool {
-	return a.d.mode == modeNarrow && a.d.stackContent
+	return a.d.mode == components.ModeNarrow && a.d.stackContent
 }
 
 // contentColumn 渲染第三列。打开 / 关闭第四列时用 220ms / 180ms 过渡宽度（AC-40），
 // 过渡结束后恢复 Grow(1)，窗口拖动时不跟着动画。
 func (a *App) contentColumn(c *ui.Context, target float32) {
-	panel := a.state.ChatInfoPanel && a.state.Screen == ScreenMain
+	panel := a.state.ChatInfoPanel && a.state.Screen == view.ScreenMain
 	if panel != a.d.lastPanel {
 		a.d.lastPanel = panel
 		a.d.panelAnim = true
 	}
-	col := ui.Column(c).FillHeight().MinWidth(contentMin)
+	col := ui.Column(c).FillHeight().MinWidth(components.ContentMin)
 	if a.d.panelAnim {
 		dur := 180 * time.Millisecond
 		if panel {
@@ -126,9 +58,9 @@ func (a *App) contentColumn(c *ui.Context, target float32) {
 func (a *App) contentBody(c *ui.Context) {
 	stacked := a.stackedContent()
 	switch a.state.Screen {
-	case ScreenSettings:
+	case view.ScreenSettings:
 		a.settingsContent(c, stacked)
-	case ScreenContacts:
+	case view.ScreenContacts:
 		a.contactDetail(c, stacked)
 	default:
 		a.conversation(c, stacked)

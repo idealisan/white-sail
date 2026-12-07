@@ -9,47 +9,27 @@ import (
 	"github.com/idealisan/white-sail/internal/ui/components"
 )
 
-// main 渲染主窗口（013 自适应布局）：第一列固定 72 DIP；宽屏第四列参与布局，
-// 窄屏按“第二 → 第三 → 第四”的栈关系覆盖，优先保留右侧、上层区域。
+// main 渲染主窗口：顶层布局编排已下沉到 components.MainScreen（docs/035 v2 A7）；
+// App 只负责组装 props 与提供子窗格渲染回调，自身只做事件路由。
 func (a *App) main(c *ui.Context) {
-	w, _ := c.Size()
-	mode := a.currentMode(w)
-	a.d.mode = mode
-	stackRendered := false
-	ui.Row(c).Fill().Grow(1).Children(func() {
-		a.navBar(c)
-		switch mode {
-		case modeFour:
-			// 四列并排：第四列固定 340 参与布局，第三列宽度过渡收窄（AC-37）。
-			a.sidePane(c, listW)
-			a.contentColumn(c, w-navW-listW-detailW)
-			a.chatInfoColumn(c)
-		case modeThree:
-			a.sidePane(c, listW)
-			a.contentColumn(c, w-navW-listW)
-		case modeListDetail:
-			// 第二 + 第四：第四列覆盖第三列（AC-38）。
-			a.sidePane(c, listW)
-			stackRendered = true
-			a.chatInfoStackPage(c, w-navW-listW)
-		case modeDetail:
-			// 仅第四列：覆盖第二、第三列（AC-38）。
-			stackRendered = true
-			a.chatInfoStackPage(c, w-navW)
-		default:
-			// 窄屏：默认显示第二列；点击条目后第三列作为覆盖页滑入。
-			if a.d.stackContent {
-				a.sidePane(c, w-navW)
-				stackRendered = true
-				a.contentStackPage(c, w-navW)
-			} else {
-				a.sidePane(c, w-navW)
-			}
-		}
+	components.MainScreen(c, components.MainScreenProps{
+		State:                   a.state,
+		Handler:                 a.handler,
+		AvatarSrc:               a.avatarSource,
+		Mode:                    &a.d.mode,
+		StackContent:            &a.d.stackContent,
+		StackShown:              &a.d.stackShown,
+		StackClosing:            &a.d.stackClosing,
+		CloseFired:              &a.d.closeFired,
+		ClosingKind:             &a.d.closingKind,
+		PanelAnim:               &a.d.panelAnim,
+		LastPanel:               &a.d.lastPanel,
+		RenderSidePane:          a.sidePane,
+		RenderContentColumn:     a.contentColumn,
+		RenderChatInfoColumn:    a.chatInfoColumn,
+		RenderChatInfoStackPage: a.chatInfoStackPage,
+		RenderContentStackPage:  a.contentStackPage,
 	})
-	if !stackRendered {
-		a.resetStackAnim()
-	}
 }
 
 // sidePane 是第二列：随导航切换会话列表、联系人列表或设置菜单。
@@ -152,7 +132,7 @@ func (a *App) chatPane(c *ui.Context, width float32) {
 			logAction("chat_select", "chat_id", id)
 			a.handler.OnSelectChat(id)
 			// 窄屏下选中会话后第三列作为覆盖页滑入（AC-38 / AC-39）。
-			if a.d.mode == modeNarrow {
+			if a.d.mode == components.ModeNarrow {
 				a.d.stackContent = true
 			}
 		},
@@ -170,7 +150,7 @@ func (a *App) chatRow(c *ui.Context, chat ChatRow) {
 			logAction("chat_select", "chat_id", chat.ID)
 			a.handler.OnSelectChat(chat.ID)
 			// 窄屏下选中会话后第三列作为覆盖页滑入（AC-38 / AC-39）。
-			if a.d.mode == modeNarrow {
+			if a.d.mode == components.ModeNarrow {
 				a.d.stackContent = true
 			}
 		},
@@ -235,7 +215,7 @@ func (a *App) chatInfoColumn(c *ui.Context) {
 	// BorderWidth 是 CSS 顺序 (top,right,bottom,left)：之前写的 (1,0,0,0) 画的是
 	// 顶部横线（2026-12-04 用户反馈第四区域顶部多余细线），改为左侧竖边框 (0,0,0,1)，
 	// 与其他三列一样只有列间竖线、没有顶部线。
-	col := ui.Column(c).Width(detailW).FillHeight().Background(t.Surface).
+	col := ui.Column(c).Width(components.DetailW).FillHeight().Background(t.Surface).
 		BorderWidth(0, 0, 0, 1).BorderColor(t.Border).Padding(22, 24).Gap(14)
 	col.Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {

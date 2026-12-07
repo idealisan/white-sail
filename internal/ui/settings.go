@@ -15,7 +15,7 @@ import (
 func (a *App) onSettingsSectionSelect(item SettingsSection) {
 	logAction("settings_section", "section", item)
 	a.handler.OnSettingsSection(item)
-	if a.d.mode == modeNarrow {
+	if a.d.mode == components.ModeNarrow {
 		a.d.stackContent = true
 	}
 }
