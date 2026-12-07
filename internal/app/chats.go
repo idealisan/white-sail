@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -29,42 +30,42 @@ func (a *App) loadChats() {
 	// 私聊会话元数据，在释放锁后再构建联系人行（避免在写锁内调用会获取读锁的 avatarPathFor）。
 	privateRecords := make([]domain.ChatMeta, 0, len(records))
 	a.mu.Lock()
+	a.chatOrder = make([]int64, 0, len(records))
 	for _, rec := range records {
 		chat := a.chats[rec.ID]
 		if chat == nil {
 			chat = domain.NewChat(rec.ID, rec.Type, rec.Title)
 			a.chats[rec.ID] = chat
 		}
+		a.chatOrder = append(a.chatOrder, rec.ID)
 		chat.SetUnreadCount(rec.UnreadCount)
 		chat.SetPinned(rec.Pinned)
 		chat.SetMuted(rec.Muted)
 		chat.SetSortKey(rec.SortKey)
-		if rec.LastMessageID > 0 {
-			chat.LastMessageID = rec.LastMessageID
-		}
+		chat.LastMessageID = rec.LastMessageID
 		chat.ReadInboxMaxID = rec.ReadInboxMaxID
 		chat.Title = rec.Title
 		if rec.Type == domain.ChatPrivate {
 			privateRecords = append(privateRecords, rec)
 		}
-		// 从缓存读取最后一条消息作为列表预览。
+		// 从缓存读取最后一条消息作为列表预览。预览与历史窗口解耦：
+		// 打开会话 / 翻页不会覆盖这里的列表摘要。
+		chat.SetPreview(nil)
 		if rec.LastMessageID <= 0 || a.cache == nil {
 			continue
 		}
 		raw, err := a.cache.LastMessage(a.ctx, rec.ID, int(rec.LastMessageID))
 		if err != nil || raw == nil {
-			// 缓存失效：置 0，等网络刷新。
-			rec.LastMessageID = 0
+			// 缓存失效：等网络刷新。
 			continue
 		}
 		m, err := telegram.MessageFromRaw(*raw)
 		if err != nil {
 			// 权威字节损坏：删掉该行，等网络刷新。
 			_ = a.cache.DeleteMessage(a.ctx, rec.ID, int(rec.LastMessageID))
-			rec.LastMessageID = 0
 			continue
 		}
-		chat.AppendHistory([]*domain.Message{m})
+		chat.SetPreview(m)
 	}
 	a.mu.Unlock()
 	contacts := make([]view.ContactRow, 0, len(privateRecords))
@@ -292,13 +293,38 @@ func (a *App) syncAvatars(chats []domain.ChatMeta) {
 	}()
 }
 
+// orderedChatsLocked 按 ChatRepository.Chats() 的顺序返回聚合根。
+// a.chats 是 map，直接迭代会随机抖动；chatOrder 保存仓库顺序，未知会话
+// （例如刚创建的本地会话）按 SortKey / ID 降序补在末尾，保证确定性。
+// 调用方必须持有 a.mu 的读锁或写锁。
+func (a *App) orderedChatsLocked() []*domain.Chat {
+	chats := make([]*domain.Chat, 0, len(a.chats))
+	seen := make(map[int64]bool, len(a.chats))
+	for _, id := range a.chatOrder {
+		if chat := a.chats[id]; chat != nil && !seen[id] {
+			chats = append(chats, chat)
+			seen[id] = true
+		}
+	}
+	extra := make([]*domain.Chat, 0)
+	for id, chat := range a.chats {
+		if !seen[id] {
+			extra = append(extra, chat)
+		}
+	}
+	sort.SliceStable(extra, func(i, j int) bool {
+		if extra[i].SortKey != extra[j].SortKey {
+			return extra[i].SortKey > extra[j].SortKey
+		}
+		return extra[i].ID > extra[j].ID
+	})
+	return append(chats, extra...)
+}
+
 // refreshContacts 重建联系人列表，让新下载的头像立即生效。
 func (a *App) refreshContacts() {
 	a.mu.RLock()
-	chats := make([]*domain.Chat, 0, len(a.chats))
-	for _, c := range a.chats {
-		chats = append(chats, c)
-	}
+	chats := a.orderedChatsLocked()
 	a.mu.RUnlock()
 	contacts := make([]view.ContactRow, 0, len(chats))
 	for _, chat := range chats {
@@ -313,10 +339,7 @@ func (a *App) refreshContacts() {
 // 条件判断下沉到 domain.Chat.Matches，app 只负责迭代与投影。
 func (a *App) applyChatFilter() {
 	a.mu.RLock()
-	chats := make([]*domain.Chat, 0, len(a.chats))
-	for _, c := range a.chats {
-		chats = append(chats, c)
-	}
+	chats := a.orderedChatsLocked()
 	query := strings.ToLower(strings.TrimSpace(a.search))
 	filter := domain.ChatFilter(a.filter)
 	a.mu.RUnlock()

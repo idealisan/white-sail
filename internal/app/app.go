@@ -73,6 +73,9 @@ type App struct {
 	// hasMore/hasMoreNewer/pending/pinnedAtRead）。单会话的全部状态与行为由
 	// domain.Chat 承担，app 只做用例编排与视图投影。
 	chats map[int64]*domain.Chat
+	// chatOrder 保存 ChatRepository.Chats() 返回的会话顺序；a.chats 是 map，
+	// 不能直接迭代，否则会话列表会在每次刷新间随机抖动。
+	chatOrder []int64
 	// avatars 是会话 / 用户头像的本地文件路径缓存（跨会话，不属于单个 Chat）。
 	avatars map[int64]string
 	// users 是跨会话的用户资料缓存，用于群聊发送者名称解析（不属于单个 Chat）。

@@ -51,6 +51,7 @@ func NewChat(id int64, typ, title string) *Chat {
 }
 
 // AppendHistory 把消息并入历史窗口：去重（按 ID）、保持 (Date, ID) 升序。
+// 历史窗口与列表预览相互独立：打开会话、翻页只改变窗口，不覆盖列表预览。
 func (c *Chat) AppendHistory(msgs []*Message) {
 	if c == nil {
 		return
@@ -70,13 +71,15 @@ func (c *Chat) AppendHistory(msgs []*Message) {
 		dedup = append(dedup, m)
 	}
 	c.history = dedup
-	if len(dedup) > 0 {
-		c.last = dedup[len(dedup)-1]
-		c.LastMessageID = int64(c.last.ID)
-		if c.last.Date > 0 {
-			c.SortKey = c.last.Date
-		}
+}
+
+// SetPreview 设置会话列表预览消息；nil 表示清空预览。
+// 预览来自会话列表的最后一条消息或实时更新，与历史窗口加载解耦。
+func (c *Chat) SetPreview(m *Message) {
+	if c == nil {
+		return
 	}
+	c.last = m
 }
 
 // ApplyUpdate 处理实时消息。返回窗口是否变更（供调用方决定是否重渲染）。

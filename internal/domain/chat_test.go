@@ -20,14 +20,16 @@ func TestChatAppendHistoryDedupAndOrder(t *testing.T) {
 	if got[0].ID != 1 || got[1].ID != 2 || got[2].ID != 3 {
 		t.Fatalf("应按 (Date, ID) 升序: %+v", got)
 	}
+	// 历史窗口与列表预览解耦：AppendHistory 不应改动预览 / 排序键。
+	if c.Last() != nil {
+		t.Fatalf("AppendHistory 不应设置列表预览: %+v", c.Last())
+	}
+	if c.LastMessageID != 0 || c.SortKey != 0 {
+		t.Fatalf("AppendHistory 不应改动列表元数据: last=%d sort=%d", c.LastMessageID, c.SortKey)
+	}
+	c.SetPreview(got[len(got)-1])
 	if c.Last() == nil || c.Last().ID != 3 {
-		t.Fatal("Last 应为最后一条")
-	}
-	if c.LastMessageID != 3 {
-		t.Fatalf("LastMessageID 应更新: %d", c.LastMessageID)
-	}
-	if c.SortKey != 100 {
-		t.Fatalf("SortKey 应为最后消息日期: %d", c.SortKey)
+		t.Fatal("SetPreview 后 Last 应为最后一条")
 	}
 }
 
@@ -150,8 +152,16 @@ func TestChatPreview(t *testing.T) {
 		t.Fatal("无最后消息时 Preview 应为空")
 	}
 	c.AppendHistory([]*Message{{ID: 1, Kind: KindPhoto}})
+	if c.Preview() != "" {
+		t.Fatalf("仅加载历史不应改变列表预览: %q", c.Preview())
+	}
+	c.SetPreview(&Message{ID: 1, Kind: KindPhoto})
 	if c.Preview() != "[图片]" {
 		t.Fatalf("Preview 应为最后消息摘要: %q", c.Preview())
+	}
+	c.SetPreview(nil)
+	if c.Preview() != "" {
+		t.Fatalf("SetPreview(nil) 应清空预览: %q", c.Preview())
 	}
 }
 
@@ -191,6 +201,7 @@ func TestChatNilSafe(t *testing.T) {
 	c.Pending()
 	c.Matches("", FilterAll)
 	c.Preview()
+	c.SetPreview(nil)
 	c.Last()
 	c.History()
 	c.SetUnreadCount(0)
