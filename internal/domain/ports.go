@@ -11,14 +11,14 @@ import (
 
 // ChatMeta 是会话列表的轻量元数据（domain 自有，由 store 仓储搬运）。
 type ChatMeta struct {
-	ID            int64
-	Type          string
-	Title         string
-	UnreadCount   int
-	Pinned        bool
-	Muted         bool
-	SortKey       int64
-	LastMessageID int64
+	ID             int64
+	Type           string
+	Title          string
+	UnreadCount    int
+	Pinned         bool
+	Muted          bool
+	SortKey        int64
+	LastMessageID  int64
 	ReadInboxMaxID int64
 }
 
