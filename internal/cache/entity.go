@@ -6,34 +6,22 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/gotd/td/bin"
-	"github.com/gotd/td/tg"
+	"github.com/idealisan/white-sail/internal/domain"
 )
 
-// encodeEntity 用 bin.Buffer 编码任意 TL 实体（tg.User / tg.ChatClass 等）。
-func encodeEntity(v bin.Encoder) ([]byte, error) {
-	var b bin.Buffer
-	if err := v.Encode(&b); err != nil {
-		return nil, err
-	}
-	return append([]byte(nil), b.Buf...), nil
-}
+// 实体缓存同样只搬运 TL 原始字节（domain.RawUser / RawChat），
+// 编码由 telegram 适配器完成（含 tg.Chat / tg.Channel 的 Photo 补空），
+// 解码失败的清理也由适配器在取出后负责。
 
-func (s *sqliteStore) SaveUsers(ctx context.Context, users ...*tg.User) error {
+func (s *sqliteStore) SaveUsers(ctx context.Context, users ...domain.RawUser) error {
 	start := time.Now()
 	if len(users) == 0 {
 		return nil
 	}
-	raws := make([][]byte, len(users))
 	for i, u := range users {
-		if u == nil {
-			return logError(actionSaveUsers, "用户为空", sql.ErrNoRows, "index", i)
+		if len(u.Raw) == 0 {
+			return logError(actionSaveUsers, "用户缺少 TL 原始字节", sql.ErrNoRows, "index", i, "user_id", u.ID)
 		}
-		raw, err := encodeEntity(u)
-		if err != nil {
-			return logError(actionSaveUsers, "编码用户失败", err, "index", i)
-		}
-		raws[i] = raw
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -51,10 +39,9 @@ func (s *sqliteStore) SaveUsers(ctx context.Context, users ...*tg.User) error {
 	}
 	defer stmt.Close()
 	now := time.Now().Unix()
-	for i, u := range users {
-		username, _ := u.GetUsername()
-		if _, err := stmt.ExecContext(ctx, u.GetID(), username, raws[i], now); err != nil {
-			return logError(actionSaveUsers, "写入用户失败", err, "user_id", u.GetID())
+	for _, u := range users {
+		if _, err := stmt.ExecContext(ctx, u.ID, u.Username, u.Raw, now); err != nil {
+			return logError(actionSaveUsers, "写入用户失败", err, "user_id", u.ID)
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -65,73 +52,33 @@ func (s *sqliteStore) SaveUsers(ctx context.Context, users ...*tg.User) error {
 	return nil
 }
 
-func (s *sqliteStore) FindUser(ctx context.Context, id int64) (*tg.User, bool, error) {
+func (s *sqliteStore) FindUser(ctx context.Context, id int64) (domain.RawUser, bool, error) {
 	start := time.Now()
-	var raw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT raw FROM user WHERE id = ?`, id).Scan(&raw)
+	var u domain.RawUser
+	err := s.db.QueryRowContext(ctx, `SELECT id, username, raw FROM user WHERE id = ?`, id).
+		Scan(&u.ID, &u.Username, &u.Raw)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			return nil, false, nil
+			return domain.RawUser{}, false, nil
 		}
-		return nil, false, logError(actionFindUser, "读取用户失败", err, "user_id", id)
-	}
-	var u tg.User
-	var b bin.Buffer
-	b.ResetTo(raw)
-	if err := u.Decode(&b); err != nil {
-		slog.Default().Warn("用户解码失败，删除缓存条目", "action", actionFindUser,
-			"user_id", id, "raw_len", len(raw), "err", err)
-		if _, delErr := s.db.ExecContext(ctx, `DELETE FROM user WHERE id = ?`, id); delErr != nil {
-			slog.Default().Warn("删除损坏用户失败", "action", actionFindUser, "user_id", id, "err", delErr)
-		}
-		return nil, false, nil
+		return domain.RawUser{}, false, logError(actionFindUser, "读取用户失败", err, "user_id", id)
 	}
 	slog.Default().Debug("用户读取完成", "action", actionFindUser, "user_id", id,
-		"raw_len", len(raw), "duration_ms", time.Since(start).Milliseconds())
-	return &u, true, nil
+		"raw_len", len(u.Raw), "duration_ms", time.Since(start).Milliseconds())
+	return u, true, nil
 }
 
-// ensureChatPhoto 保证可编码的会话对象 Photo 字段非 nil。
-// tg.Chat / tg.Channel 的 Encode 遇到 nil Photo 会报错，这里浅拷贝后补空值，
-// 不修改调用方传入的对象；其他类型（如 ChatForbidden）无此要求，原样返回。
-func ensureChatPhoto(c tg.ChatClass) bin.Encoder {
-	switch v := c.(type) {
-	case *tg.Chat:
-		if v.Photo == nil {
-			copy := *v
-			copy.Photo = &tg.ChatPhotoEmpty{}
-			return &copy
-		}
-	case *tg.Channel:
-		if v.Photo == nil {
-			copy := *v
-			copy.Photo = &tg.ChatPhotoEmpty{}
-			return &copy
-		}
-	}
-	return c
-}
-
-func (s *sqliteStore) SaveChats(ctx context.Context, chats ...tg.ChatClass) error {
+// SaveChats 原样写入 RawChat；raw 写入时自带构造器 ID，
+// 解码还原具体类型由 telegram 适配器用 tg.DecodeChat 完成。
+func (s *sqliteStore) SaveChats(ctx context.Context, chats ...domain.RawChat) error {
 	start := time.Now()
 	if len(chats) == 0 {
 		return nil
 	}
-	// raw 写入时自带 TypeID（tg.ChatClass.Encode 会写入构造器 ID），
-	// 解码时用 tg.DecodeChat 还原具体类型，无需单独存 TypeID 列。
-	raws := make([][]byte, len(chats))
 	for i, c := range chats {
-		if c == nil {
-			return logError(actionSaveChats, "会话为空", sql.ErrNoRows, "index", i)
+		if len(c.Raw) == 0 {
+			return logError(actionSaveChats, "会话缺少 TL 原始字节", sql.ErrNoRows, "index", i, "chat_id", c.ID)
 		}
-		// tg.Chat / tg.Channel 的 Encode 要求 Photo 非 nil；用浅拷贝补一个
-		// ChatPhotoEmpty，避免修改调用方传入的对象。
-		encodable := ensureChatPhoto(c)
-		raw, err := encodeEntity(encodable)
-		if err != nil {
-			return logError(actionSaveChats, "编码会话失败", err, "index", i)
-		}
-		raws[i] = raw
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -147,13 +94,9 @@ func (s *sqliteStore) SaveChats(ctx context.Context, chats ...tg.ChatClass) erro
 		return logError(actionSaveChats, "准备保存会话语句失败", err)
 	}
 	defer stmt.Close()
-	for i, c := range chats {
-		title := ""
-		if named, ok := c.(interface{ GetTitle() string }); ok {
-			title = named.GetTitle()
-		}
-		if _, err := stmt.ExecContext(ctx, c.GetID(), title, raws[i]); err != nil {
-			return logError(actionSaveChats, "写入会话失败", err, "chat_id", c.GetID())
+	for _, c := range chats {
+		if _, err := stmt.ExecContext(ctx, c.ID, c.Title, c.Raw); err != nil {
+			return logError(actionSaveChats, "写入会话失败", err, "chat_id", c.ID)
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -164,28 +107,18 @@ func (s *sqliteStore) SaveChats(ctx context.Context, chats ...tg.ChatClass) erro
 	return nil
 }
 
-func (s *sqliteStore) FindChat(ctx context.Context, id int64) (tg.ChatClass, bool, error) {
+func (s *sqliteStore) FindChat(ctx context.Context, id int64) (domain.RawChat, bool, error) {
 	start := time.Now()
-	var raw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT raw FROM chat WHERE id = ?`, id).Scan(&raw)
+	var c domain.RawChat
+	err := s.db.QueryRowContext(ctx, `SELECT id, title, raw FROM chat WHERE id = ?`, id).
+		Scan(&c.ID, &c.Title, &c.Raw)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			return nil, false, nil
+			return domain.RawChat{}, false, nil
 		}
-		return nil, false, logError(actionFindChat, "读取会话失败", err, "chat_id", id)
-	}
-	var b bin.Buffer
-	b.ResetTo(raw)
-	c, err := tg.DecodeChat(&b)
-	if err != nil {
-		slog.Default().Warn("会话解码失败，删除缓存条目", "action", actionFindChat,
-			"chat_id", id, "raw_len", len(raw), "err", err)
-		if _, delErr := s.db.ExecContext(ctx, `DELETE FROM chat WHERE id = ?`, id); delErr != nil {
-			slog.Default().Warn("删除损坏会话失败", "action", actionFindChat, "chat_id", id, "err", delErr)
-		}
-		return nil, false, nil
+		return domain.RawChat{}, false, logError(actionFindChat, "读取会话失败", err, "chat_id", id)
 	}
 	slog.Default().Debug("会话读取完成", "action", actionFindChat, "chat_id", id,
-		"raw_len", len(raw), "duration_ms", time.Since(start).Milliseconds())
+		"raw_len", len(c.Raw), "duration_ms", time.Since(start).Milliseconds())
 	return c, true, nil
 }

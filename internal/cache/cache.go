@@ -1,35 +1,39 @@
-// Package cache 提供可丢弃的本地缓存：消息 TL 二进制、实体、缩略图与头像。
+// Package cache 提供可丢弃的本地缓存：消息 / 实体的 TL 原始字节、文件与头像。
 //
-// 约定（docs/026）：
+// 约定（docs/026 + docs/035 v2 §4.3）：
 //   - 缓存可随时整目录删除，读失败即视为未命中，由上层回退网络；
-//   - 消息以 tg.Message 的 TL 二进制原样保存，不复制字段；
-//   - 本包依赖 gotd/td/tg，是 ui/view 与 gotd 之间的隔离层之一。
+//   - 消息 / 实体以 TL 二进制原样保存（raw 列是唯一权威副本），不复制业务字段；
+//   - 本包不依赖 gotd/td：端口只搬运 domain.RawMessage / RawUser / RawChat
+//     （元数据 + TL 原始字节），TL 编解码责任全部在 internal/telegram 适配器；
+//   - 冗余索引列（date / sender_id / kind 等）由调用方（适配器）提供，
+//     cache 信任调用方，只负责存取与排序。
 package cache
 
 import (
 	"context"
 
-	"github.com/gotd/td/tg"
+	"github.com/idealisan/white-sail/internal/domain"
 )
 
 // Store 是缓存库统一入口。任何方法失败都应被上层视为「未命中」。
 type Store interface {
-	// 消息
-	LoadMessage(ctx context.Context, chatID int64, id int) (*tg.Message, bool, error)
-	SaveMessages(ctx context.Context, msgs ...*tg.Message) error
+	// 消息（字节形态：元数据 + TL 原始字节）
+	LoadMessage(ctx context.Context, chatID int64, id int) (domain.RawMessage, bool, error)
+	// SaveMessages 拒绝 Raw 为空的条目（缓存只收全保真消息）。
+	SaveMessages(ctx context.Context, msgs ...domain.RawMessage) error
 	DeleteMessage(ctx context.Context, chatID int64, id int) error
 	// History 返回某会话最近 limit 条消息，按 (Date, ID) 升序。
-	History(ctx context.Context, chatID int64, limit int) ([]*tg.Message, error)
-	LoadBefore(ctx context.Context, chatID int64, beforeID int, limit int) ([]*tg.Message, error)
-	LoadAfter(ctx context.Context, chatID int64, afterID int, limit int) ([]*tg.Message, error)
+	History(ctx context.Context, chatID int64, limit int) ([]domain.RawMessage, error)
+	LoadBefore(ctx context.Context, chatID int64, beforeID int, limit int) ([]domain.RawMessage, error)
+	LoadAfter(ctx context.Context, chatID int64, afterID int, limit int) ([]domain.RawMessage, error)
 	// LastMessage 返回 chats.last_message_id 指向的那条消息；未命中返回 nil。
-	LastMessage(ctx context.Context, chatID int64, id int) (*tg.Message, error)
+	LastMessage(ctx context.Context, chatID int64, id int) (*domain.RawMessage, error)
 
-	// 实体（对应 gotd peers.Cache 语义）
-	SaveUsers(ctx context.Context, users ...*tg.User) error
-	FindUser(ctx context.Context, id int64) (*tg.User, bool, error)
-	SaveChats(ctx context.Context, chats ...tg.ChatClass) error
-	FindChat(ctx context.Context, id int64) (tg.ChatClass, bool, error)
+	// 实体（字节形态，对应 gotd peers.Cache 语义）
+	SaveUsers(ctx context.Context, users ...domain.RawUser) error
+	FindUser(ctx context.Context, id int64) (domain.RawUser, bool, error)
+	SaveChats(ctx context.Context, chats ...domain.RawChat) error
+	FindChat(ctx context.Context, id int64) (domain.RawChat, bool, error)
 
 	// 文件缓存
 	LoadFile(ctx context.Context, id string) ([]byte, bool, error)

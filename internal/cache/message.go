@@ -6,71 +6,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/gotd/td/bin"
-	"github.com/gotd/td/tg"
-
 	"github.com/idealisan/white-sail/internal/domain"
 )
-
-// EncodeMessage 把 tg.Message 编码为 TL 二进制。
-func EncodeMessage(m *tg.Message) ([]byte, error) {
-	if m == nil {
-		return nil, sql.ErrNoRows
-	}
-	var b bin.Buffer
-	if err := m.Encode(&b); err != nil {
-		return nil, err
-	}
-	return append([]byte(nil), b.Buf...), nil
-}
-
-// DecodeMessage 从 TL 二进制还原 tg.Message。
-func DecodeMessage(raw []byte) (*tg.Message, error) {
-	var m tg.Message
-	var b bin.Buffer
-	b.ResetTo(raw)
-	if err := m.Decode(&b); err != nil {
-		return nil, err
-	}
-	return &m, nil
-}
-
-// messageMeta 是从 tg.Message 提取出的索引列，不参与业务判断。
-type messageMeta struct {
-	chatID   int64
-	id       int
-	date     int
-	senderID int64
-	outgoing bool
-	kind     string
-}
-
-func extractMessageMeta(m *tg.Message) messageMeta {
-	meta := messageMeta{kind: domain.Kind(m.Media)}
-	if m == nil {
-		return meta
-	}
-	meta.id = m.ID
-	meta.date = m.Date
-	meta.outgoing = m.Out
-	switch p := m.PeerID.(type) {
-	case *tg.PeerUser:
-		meta.chatID = p.UserID
-	case *tg.PeerChat:
-		meta.chatID = p.ChatID
-	case *tg.PeerChannel:
-		meta.chatID = p.ChannelID
-	}
-	switch p := m.FromID.(type) {
-	case *tg.PeerUser:
-		meta.senderID = p.UserID
-	case *tg.PeerChat:
-		meta.senderID = p.ChatID
-	case *tg.PeerChannel:
-		meta.senderID = p.ChannelID
-	}
-	return meta
-}
 
 func boolInt(v bool) int {
 	if v {
@@ -90,35 +27,20 @@ func (s *sqliteStore) DeleteMessage(ctx context.Context, chatID int64, id int) e
 	return nil
 }
 
-// decodeOrDelete 解码 raw；解码失败即删除该行并视为未命中。
-func (s *sqliteStore) decodeOrDelete(ctx context.Context, chatID int64, id int, raw []byte) (*tg.Message, bool) {
-	m, err := DecodeMessage(raw)
-	if err != nil {
-		slog.Default().Warn("消息解码失败，删除缓存条目", "action", actionLoadMessage,
-			"chat_id", chatID, "message_id", id, "raw_len", len(raw), "err", err)
-		if delErr := s.DeleteMessage(ctx, chatID, id); delErr != nil {
-			slog.Default().Warn("删除损坏消息失败", "action", actionLoadMessage,
-				"chat_id", chatID, "message_id", id, "err", delErr)
-		}
-		return nil, false
-	}
-	return m, true
-}
-
-func (s *sqliteStore) LoadMessage(ctx context.Context, chatID int64, id int) (*tg.Message, bool, error) {
+func (s *sqliteStore) LoadMessage(ctx context.Context, chatID int64, id int) (domain.RawMessage, bool, error) {
 	start := time.Now()
-	var raw []byte
-	err := s.db.QueryRowContext(ctx, `SELECT raw FROM message WHERE chat_id = ? AND id = ?`, chatID, id).Scan(&raw)
+	var m domain.RawMessage
+	var outgoing int
+	err := s.db.QueryRowContext(ctx, `SELECT chat_id, id, date, sender_id, outgoing, kind, raw
+		FROM message WHERE chat_id = ? AND id = ?`, chatID, id).
+		Scan(&m.ChatID, &m.ID, &m.Date, &m.SenderID, &outgoing, &m.Kind, &m.Raw)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			return nil, false, nil
+			return domain.RawMessage{}, false, nil
 		}
-		return nil, false, logError(actionLoadMessage, "读取消息失败", err, "chat_id", chatID, "message_id", id)
+		return domain.RawMessage{}, false, logError(actionLoadMessage, "读取消息失败", err, "chat_id", chatID, "message_id", id)
 	}
-	m, ok := s.decodeOrDelete(ctx, chatID, id, raw)
-	if !ok {
-		return nil, false, nil
-	}
+	m.Outgoing = outgoing != 0
 	// 更新时间戳（失败不影响命中结果）。
 	if _, err := s.db.ExecContext(ctx, `UPDATE message SET last_access = ? WHERE chat_id = ? AND id = ?`,
 		time.Now().Unix(), chatID, id); err != nil {
@@ -126,25 +48,22 @@ func (s *sqliteStore) LoadMessage(ctx context.Context, chatID int64, id int) (*t
 			"chat_id", chatID, "message_id", id, "err", err)
 	}
 	slog.Default().Debug("消息读取完成", "action", actionLoadMessage, "chat_id", chatID,
-		"message_id", id, "raw_len", len(raw), "duration_ms", time.Since(start).Milliseconds())
+		"message_id", id, "raw_len", len(m.Raw), "duration_ms", time.Since(start).Milliseconds())
 	return m, true, nil
 }
 
-func (s *sqliteStore) SaveMessages(ctx context.Context, msgs ...*tg.Message) error {
+// SaveMessages 原样写入调用方提供的元数据与 TL 原始字节；
+// Raw 为空的条目报错（缓存只收全保真消息，本地乐观消息不落缓存）。
+func (s *sqliteStore) SaveMessages(ctx context.Context, msgs ...domain.RawMessage) error {
 	start := time.Now()
 	if len(msgs) == 0 {
 		return nil
 	}
-	raws := make([][]byte, len(msgs))
 	for i, m := range msgs {
-		if m == nil {
-			return logError(actionSaveMessages, "消息为空", sql.ErrNoRows, "index", i)
+		if len(m.Raw) == 0 {
+			return logError(actionSaveMessages, "消息缺少 TL 原始字节", sql.ErrNoRows,
+				"index", i, "chat_id", m.ChatID, "message_id", m.ID)
 		}
-		raw, err := EncodeMessage(m)
-		if err != nil {
-			return logError(actionSaveMessages, "编码消息失败", err, "index", i, "message_id", m.ID)
-		}
-		raws[i] = raw
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -166,12 +85,11 @@ func (s *sqliteStore) SaveMessages(ctx context.Context, msgs ...*tg.Message) err
 	}
 	defer stmt.Close()
 	now := time.Now().Unix()
-	for i, m := range msgs {
-		meta := extractMessageMeta(m)
-		if _, err := stmt.ExecContext(ctx, meta.chatID, meta.id, meta.date, meta.senderID,
-			boolInt(meta.outgoing), meta.kind, raws[i], now, now); err != nil {
+	for _, m := range msgs {
+		if _, err := stmt.ExecContext(ctx, m.ChatID, m.ID, m.Date, m.SenderID,
+			boolInt(m.Outgoing), m.Kind, m.Raw, now, now); err != nil {
 			return logError(actionSaveMessages, "写入消息失败", err,
-				"chat_id", meta.chatID, "message_id", meta.id)
+				"chat_id", m.ChatID, "message_id", m.ID)
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -182,21 +100,17 @@ func (s *sqliteStore) SaveMessages(ctx context.Context, msgs ...*tg.Message) err
 	return nil
 }
 
-// scanMessages 按 (chat_id, id, raw) 顺序扫描查询结果，并逐个解码。
-// 解码失败的行会被删除并跳过，视为未命中。
-func (s *sqliteStore) scanMessages(ctx context.Context, rows *sql.Rows) ([]*tg.Message, error) {
-	var result []*tg.Message
+// scanRawMessages 按 (chat_id, id, date, sender_id, outgoing, kind, raw) 顺序扫描。
+// 本包不解码 TL：raw 是否损坏由 telegram 适配器在取出后判断，再决定是否删行。
+func (s *sqliteStore) scanRawMessages(rows *sql.Rows) ([]domain.RawMessage, error) {
+	var result []domain.RawMessage
 	for rows.Next() {
-		var chatID int64
-		var id int
-		var raw []byte
-		if err := rows.Scan(&chatID, &id, &raw); err != nil {
+		var m domain.RawMessage
+		var outgoing int
+		if err := rows.Scan(&m.ChatID, &m.ID, &m.Date, &m.SenderID, &outgoing, &m.Kind, &m.Raw); err != nil {
 			return nil, err
 		}
-		m, ok := s.decodeOrDelete(ctx, chatID, id, raw)
-		if !ok {
-			continue
-		}
+		m.Outgoing = outgoing != 0
 		result = append(result, m)
 	}
 	if err := rows.Err(); err != nil {
@@ -206,20 +120,20 @@ func (s *sqliteStore) scanMessages(ctx context.Context, rows *sql.Rows) ([]*tg.M
 }
 
 // History 返回某会话最近 limit 条消息，按 (Date, ID) 升序。
-func (s *sqliteStore) History(ctx context.Context, chatID int64, limit int) ([]*tg.Message, error) {
+func (s *sqliteStore) History(ctx context.Context, chatID int64, limit int) ([]domain.RawMessage, error) {
 	start := time.Now()
 	if limit <= 0 {
 		limit = defaultPageSize
 	}
 	// 先按日期倒序取最近 limit 条，再反转成升序。
-	rows, err := s.db.QueryContext(ctx, `SELECT chat_id, id, raw FROM (
-		SELECT chat_id, id, raw, date FROM message WHERE chat_id = ?
+	rows, err := s.db.QueryContext(ctx, `SELECT chat_id, id, date, sender_id, outgoing, kind, raw FROM (
+		SELECT chat_id, id, date, sender_id, outgoing, kind, raw FROM message WHERE chat_id = ?
 		ORDER BY date DESC, id DESC LIMIT ?) ORDER BY date ASC, id ASC`, chatID, limit)
 	if err != nil {
 		return nil, logError(actionHistory, "读取历史消息失败", err, "chat_id", chatID, "limit", limit)
 	}
 	defer rows.Close()
-	msgs, err := s.scanMessages(ctx, rows)
+	msgs, err := s.scanRawMessages(rows)
 	if err != nil {
 		return nil, logError(actionHistory, "扫描历史消息失败", err, "chat_id", chatID)
 	}
@@ -229,20 +143,20 @@ func (s *sqliteStore) History(ctx context.Context, chatID int64, limit int) ([]*
 }
 
 // LoadBefore 返回 id < beforeID 的最近 limit 条消息，按 (Date, ID) 升序。
-func (s *sqliteStore) LoadBefore(ctx context.Context, chatID int64, beforeID int, limit int) ([]*tg.Message, error) {
+func (s *sqliteStore) LoadBefore(ctx context.Context, chatID int64, beforeID int, limit int) ([]domain.RawMessage, error) {
 	start := time.Now()
 	if limit <= 0 {
 		limit = defaultPageSize
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT chat_id, id, raw FROM (
-		SELECT chat_id, id, raw, date FROM message WHERE chat_id = ? AND id < ?
+	rows, err := s.db.QueryContext(ctx, `SELECT chat_id, id, date, sender_id, outgoing, kind, raw FROM (
+		SELECT chat_id, id, date, sender_id, outgoing, kind, raw FROM message WHERE chat_id = ? AND id < ?
 		ORDER BY date DESC, id DESC LIMIT ?) ORDER BY date ASC, id ASC`, chatID, beforeID, limit)
 	if err != nil {
 		return nil, logError(actionLoadBefore, "读取更早消息失败", err,
 			"chat_id", chatID, "before_id", beforeID, "limit", limit)
 	}
 	defer rows.Close()
-	msgs, err := s.scanMessages(ctx, rows)
+	msgs, err := s.scanRawMessages(rows)
 	if err != nil {
 		return nil, logError(actionLoadBefore, "扫描更早消息失败", err, "chat_id", chatID)
 	}
@@ -253,19 +167,19 @@ func (s *sqliteStore) LoadBefore(ctx context.Context, chatID int64, beforeID int
 }
 
 // LoadAfter 返回 id > afterID 的最早 limit 条消息，按 (Date, ID) 升序。
-func (s *sqliteStore) LoadAfter(ctx context.Context, chatID int64, afterID int, limit int) ([]*tg.Message, error) {
+func (s *sqliteStore) LoadAfter(ctx context.Context, chatID int64, afterID int, limit int) ([]domain.RawMessage, error) {
 	start := time.Now()
 	if limit <= 0 {
 		limit = defaultPageSize
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT chat_id, id, raw FROM message
+	rows, err := s.db.QueryContext(ctx, `SELECT chat_id, id, date, sender_id, outgoing, kind, raw FROM message
 		WHERE chat_id = ? AND id > ? ORDER BY date ASC, id ASC LIMIT ?`, chatID, afterID, limit)
 	if err != nil {
 		return nil, logError(actionLoadAfter, "读取更新消息失败", err,
 			"chat_id", chatID, "after_id", afterID, "limit", limit)
 	}
 	defer rows.Close()
-	msgs, err := s.scanMessages(ctx, rows)
+	msgs, err := s.scanRawMessages(rows)
 	if err != nil {
 		return nil, logError(actionLoadAfter, "扫描更新消息失败", err, "chat_id", chatID)
 	}
@@ -276,7 +190,7 @@ func (s *sqliteStore) LoadAfter(ctx context.Context, chatID int64, afterID int, 
 }
 
 // LastMessage 返回 chats.last_message_id 指向的那条消息；未命中返回 nil。
-func (s *sqliteStore) LastMessage(ctx context.Context, chatID int64, id int) (*tg.Message, error) {
+func (s *sqliteStore) LastMessage(ctx context.Context, chatID int64, id int) (*domain.RawMessage, error) {
 	start := time.Now()
 	if id == 0 {
 		return nil, nil
@@ -290,5 +204,5 @@ func (s *sqliteStore) LastMessage(ctx context.Context, chatID int64, id int) (*t
 	}
 	slog.Default().Debug("最后一条消息读取完成", "action", actionLastMessage,
 		"chat_id", chatID, "message_id", id, "duration_ms", time.Since(start).Milliseconds())
-	return m, nil
+	return &m, nil
 }

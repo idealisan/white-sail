@@ -10,11 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotd/td/tg"
+	"github.com/idealisan/white-sail/internal/domain"
 )
 
 // testDir 在项目内 TMP/ 下生成唯一的缓存目录，不使用系统临时目录。
-// 全部测试数据均为合成数据，不读取任何真实用户消息。
+// 全部测试数据均为合成字节，不读取任何真实用户消息；
+// 本包不解码 TL，raw 列原样存取（编解码覆盖在 internal/telegram 的 convert_test）。
 func testDir(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join("..", "..", "TMP", "cache-tests")
@@ -36,97 +37,18 @@ func openTestStore(t *testing.T) (Store, string) {
 	return s, dir
 }
 
-// syntheticText 构造一条纯文本合成消息（全部字段为假数据）。
-func syntheticText(chatID int64, id, date int, text string) *tg.Message {
-	m := &tg.Message{ID: id, Date: date, Message: text, PeerID: &tg.PeerChat{ChatID: chatID}}
-	m.SetFromID(&tg.PeerUser{UserID: 700001})
-	return m
-}
-
-// syntheticPhoto 构造一条带图片媒体（含尺寸列表）的合成消息。
-func syntheticPhoto(chatID int64, id, date int) *tg.Message {
-	photo := &tg.Photo{
-		ID:            900001,
-		AccessHash:    123456,
-		FileReference: []byte{1, 2, 3},
-		Date:          date,
-		Sizes: []tg.PhotoSizeClass{
-			&tg.PhotoSize{Type: "m", W: 320, H: 240, Size: 8000},
-			&tg.PhotoSize{Type: "y", W: 1280, H: 960, Size: 40000},
-		},
-		DCID: 2,
-	}
-	media := &tg.MessageMediaPhoto{}
-	media.SetPhoto(photo)
-	m := &tg.Message{ID: id, Date: date, Message: "synthetic photo", PeerID: &tg.PeerChat{ChatID: chatID}}
-	m.SetMedia(media)
-	return m
-}
-
-// syntheticVoice 构造一条带语音消息的合成消息。
-func syntheticVoice(chatID int64, id, date int) *tg.Message {
-	doc := &tg.Document{
-		ID:            800001,
-		AccessHash:    654321,
-		FileReference: []byte{4, 5},
-		Date:          date,
-		MimeType:      "audio/ogg",
-		Size:          12000,
-		DCID:          2,
-		Attributes: []tg.DocumentAttributeClass{
-			&tg.DocumentAttributeAudio{Voice: true, Duration: 7},
-		},
-	}
-	media := &tg.MessageMediaDocument{Voice: true}
-	media.SetDocument(doc)
-	m := &tg.Message{ID: id, Date: date, Message: "", PeerID: &tg.PeerChat{ChatID: chatID}}
-	m.SetMedia(media)
-	m.SetOut(true)
-	return m
-}
-
-func TestTLRoundTrip(t *testing.T) {
-	cases := []struct {
-		name string
-		msg  *tg.Message
-	}{
-		{"text", syntheticText(1001, 1, 100, "synthetic text message")},
-		{"photo", syntheticPhoto(1001, 2, 101)},
-		{"voice", syntheticVoice(1001, 3, 102)},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			raw, err := EncodeMessage(tc.msg)
-			if err != nil {
-				t.Fatalf("EncodeMessage 失败: %v", err)
-			}
-			got, err := DecodeMessage(raw)
-			if err != nil {
-				t.Fatalf("DecodeMessage 失败: %v", err)
-			}
-			if got.ID != tc.msg.ID || got.Date != tc.msg.Date || got.Message != tc.msg.Message {
-				t.Fatalf("TL 往返字段不一致: got id=%d date=%d text=%q; want id=%d date=%d text=%q",
-					got.ID, got.Date, got.Message, tc.msg.ID, tc.msg.Date, tc.msg.Message)
-			}
-			if got.Out != tc.msg.Out {
-				t.Errorf("Out 不一致: got %v want %v", got.Out, tc.msg.Out)
-			}
-			// 再编码一次，断言二进制完全一致（无损）。
-			raw2, err := EncodeMessage(got)
-			if err != nil {
-				t.Fatalf("二次编码失败: %v", err)
-			}
-			if !bytes.Equal(raw, raw2) {
-				t.Errorf("TL 往返后有损: raw=%d bytes, raw2=%d bytes", len(raw), len(raw2))
-			}
-		})
+// syntheticRaw 构造一条合成消息的缓存形态：元数据 + 假 TL 字节。
+func syntheticRaw(chatID int64, id, date int, senderID int64, outgoing bool, kind string, payload string) domain.RawMessage {
+	return domain.RawMessage{
+		ChatID: chatID, ID: id, Date: int64(date), SenderID: senderID,
+		Outgoing: outgoing, Kind: kind, Raw: []byte(payload),
 	}
 }
 
-func TestSaveLoadAndCorruptMessage(t *testing.T) {
+func TestSaveLoadRawPassthrough(t *testing.T) {
 	s, _ := openTestStore(t)
 	ctx := context.Background()
-	msg := syntheticText(2001, 10, 200, "corruption test synthetic only")
+	msg := syntheticRaw(2001, 10, 200, 700001, true, "text", "fake-tl-payload-0001")
 
 	if err := s.SaveMessages(ctx, msg); err != nil {
 		t.Fatalf("SaveMessages 失败: %v", err)
@@ -135,42 +57,40 @@ func TestSaveLoadAndCorruptMessage(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("LoadMessage 未命中: ok=%v err=%v", ok, err)
 	}
-	if got.Message != msg.Message || got.ID != msg.ID {
-		t.Fatalf("LoadMessage 内容不一致: id=%d", got.ID)
+	if got.ID != msg.ID || got.ChatID != msg.ChatID || got.Date != msg.Date ||
+		got.SenderID != msg.SenderID || got.Outgoing != msg.Outgoing || got.Kind != msg.Kind {
+		t.Fatalf("元数据往返不一致: got %+v want %+v", got, msg)
+	}
+	// raw 原样透传：即使是"损坏"字节，cache 也不解码、不删除，只负责搬运。
+	if !bytes.Equal(got.Raw, msg.Raw) {
+		t.Fatalf("raw 应原样往返: got %d bytes want %d bytes", len(got.Raw), len(msg.Raw))
 	}
 
-	// 注入坏字节：解码失败应删除该行并视为未命中。
-	raw, err := EncodeMessage(msg)
-	if err != nil {
-		t.Fatalf("EncodeMessage 失败: %v", err)
-	}
-	// 覆写 TL 构造器 ID 为一个不存在的 ID，确保 tg.Message.Decode 必定报错。
-	corrupt := append([]byte(nil), raw...)
-	if len(corrupt) < 4 {
-		t.Fatalf("编码结果过短: %d", len(corrupt))
-	}
-	corrupt[0] = 0xde
-	corrupt[1] = 0xad
-	corrupt[2] = 0xbe
-	corrupt[3] = 0xef
+	// 覆写为垃圾字节后仍原样返回（解码责任在 telegram 适配器）。
+	corrupt := []byte{0xde, 0xad, 0xbe, 0xef}
 	if _, err := s.(*sqliteStore).db.ExecContext(ctx,
 		`UPDATE message SET raw = ? WHERE chat_id = ? AND id = ?`, corrupt, 2001, 10); err != nil {
-		t.Fatalf("注入损坏字节失败: %v", err)
+		t.Fatalf("注入测试字节失败: %v", err)
 	}
 	got, ok, err = s.LoadMessage(ctx, 2001, 10)
-	if err != nil {
-		t.Fatalf("损坏数据应视为未命中而非报错: %v", err)
+	if err != nil || !ok {
+		t.Fatalf("损坏字节仍应命中（cache 不解码）: ok=%v err=%v", ok, err)
 	}
-	if ok || got != nil {
-		t.Fatalf("损坏数据应视为未命中, got=%v ok=%v", got, ok)
+	if !bytes.Equal(got.Raw, corrupt) {
+		t.Fatalf("损坏字节应原样返回: %v", got.Raw)
 	}
-	var count int
-	if err := s.(*sqliteStore).db.QueryRowContext(ctx,
-		`SELECT count(*) FROM message WHERE chat_id = ? AND id = ?`, 2001, 10).Scan(&count); err != nil {
-		t.Fatalf("查询损坏行失败: %v", err)
+}
+
+func TestSaveMessagesRejectsEmptyRaw(t *testing.T) {
+	s, _ := openTestStore(t)
+	ctx := context.Background()
+	bad := domain.RawMessage{ChatID: 1, ID: 1, Date: 1, Kind: "text"} // Raw 为空
+	if err := s.SaveMessages(ctx, bad); err == nil {
+		t.Fatal("Raw 为空应报错（缓存只收全保真消息）")
 	}
-	if count != 0 {
-		t.Errorf("损坏行应被自动删除, count=%d", count)
+	// 空切片是 no-op。
+	if err := s.SaveMessages(ctx); err != nil {
+		t.Fatalf("空切片应为 no-op: %v", err)
 	}
 }
 
@@ -178,10 +98,10 @@ func TestHistoryAscending(t *testing.T) {
 	s, _ := openTestStore(t)
 	ctx := context.Background()
 	// 故意乱序写入，验证按 (Date, ID) 升序返回。
-	msgs := []*tg.Message{
-		syntheticText(3001, 30, 300, "third"),
-		syntheticText(3001, 10, 100, "first"),
-		syntheticText(3001, 20, 200, "second"),
+	msgs := []domain.RawMessage{
+		syntheticRaw(3001, 30, 300, 1, false, "text", "third"),
+		syntheticRaw(3001, 10, 100, 1, false, "text", "first"),
+		syntheticRaw(3001, 20, 200, 1, true, "photo", "second"),
 	}
 	if err := s.SaveMessages(ctx, msgs...); err != nil {
 		t.Fatalf("SaveMessages 失败: %v", err)
@@ -215,6 +135,12 @@ func TestHistoryAscending(t *testing.T) {
 	last, err := s.LastMessage(ctx, 3001, 30)
 	if err != nil || last == nil || last.ID != 30 {
 		t.Errorf("LastMessage 未命中: last=%v err=%v", last, err)
+	}
+	if last != nil && string(last.Raw) != "third" {
+		t.Errorf("LastMessage raw 错误: %q", last.Raw)
+	}
+	if lastNil, err := s.LastMessage(ctx, 3001, 0); err != nil || lastNil != nil {
+		t.Errorf("id=0 应返回 nil,nil: %v %v", lastNil, err)
 	}
 }
 
@@ -320,7 +246,7 @@ func TestEvict(t *testing.T) {
 func TestEntitiesRoundTrip(t *testing.T) {
 	s, _ := openTestStore(t)
 	ctx := context.Background()
-	u := &tg.User{ID: 700001, FirstName: "Synthetic", Username: "synthetic_user"}
+	u := domain.RawUser{ID: 700001, Username: "synthetic_user", Raw: []byte("fake-user-tl")}
 	if err := s.SaveUsers(ctx, u); err != nil {
 		t.Fatalf("SaveUsers 失败: %v", err)
 	}
@@ -328,11 +254,17 @@ func TestEntitiesRoundTrip(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("FindUser 未命中: ok=%v err=%v", ok, err)
 	}
-	if got.ID != u.ID || got.Username != u.Username {
-		t.Errorf("用户往返不一致: got id=%d username=%q", got.ID, got.Username)
+	if got.ID != u.ID || got.Username != u.Username || !bytes.Equal(got.Raw, u.Raw) {
+		t.Errorf("用户往返不一致: got %+v", got)
+	}
+	if _, ok, err := s.FindUser(ctx, 999999); err != nil || ok {
+		t.Errorf("未知用户应未命中: ok=%v err=%v", ok, err)
+	}
+	if err := s.SaveUsers(ctx, domain.RawUser{ID: 1, Username: "x"}); err == nil {
+		t.Error("Raw 为空的用户应报错")
 	}
 
-	c := &tg.Chat{ID: 800001, Title: "Synthetic Chat"}
+	c := domain.RawChat{ID: 800001, Title: "Synthetic Chat", Raw: []byte("fake-chat-tl")}
 	if err := s.SaveChats(ctx, c); err != nil {
 		t.Fatalf("SaveChats 失败: %v", err)
 	}
@@ -340,8 +272,10 @@ func TestEntitiesRoundTrip(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("FindChat 未命中: ok=%v err=%v", ok, err)
 	}
-	decoded, ok := gotChat.(*tg.Chat)
-	if !ok || decoded.ID != c.ID || decoded.Title != c.Title {
-		t.Errorf("会话往返不一致: got=%T", gotChat)
+	if gotChat.ID != c.ID || gotChat.Title != c.Title || !bytes.Equal(gotChat.Raw, c.Raw) {
+		t.Errorf("会话往返不一致: got %+v", gotChat)
+	}
+	if err := s.SaveChats(ctx, domain.RawChat{ID: 2}); err == nil {
+		t.Error("Raw 为空的会话应报错")
 	}
 }
