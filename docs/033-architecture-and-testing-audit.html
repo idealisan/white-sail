@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>033 - 架构与测试方法审计报告</title>
+<style>
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; max-width: 980px; margin: 24px auto; padding: 0 16px; line-height: 1.7; color: #1f2328; }
+  h1 { font-size: 24px; } h2 { font-size: 19px; margin-top: 28px; border-bottom: 1px solid #d8dee4; padding-bottom: 4px; } h3 { font-size: 16px; }
+  code { background: #f0f2f5; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  pre { background: #f6f8fa; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12.5px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; margin: 10px 0; }
+  th, td { border: 1px solid #d8dee4; padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: #f6f8fa; }
+  .sub { color: #656d76; font-size: 14px; }
+  .badge { display: inline-block; border-radius: 10px; padding: 1px 10px; font-size: 13px; }
+  .ok { background: #e8f7ee; color: #1a7f37; } .warn { background: #fff8e6; color: #9a6700; } .bad { background: #ffebe9; color: #cf222e; }
+  .note { border-left: 4px solid #9a6700; background: #fff8e6; padding: 8px 12px; border-radius: 0 6px 6px 0; font-size: 14px; }
+  .okbox { border-left: 4px solid #1a7f37; background: #e8f7ee; padding: 8px 12px; border-radius: 0 6px 6px 0; font-size: 14px; }
+  footer { margin-top: 32px; color: #656d76; font-size: 13px; border-top: 1px solid #d8dee4; padding-top: 12px; }
+</style>
+</head>
+<body>
+<div class="sub">审计日期：2026-12-07 · 范围：main <code>9a97c7c</code> 起全部代码 · 关联：<a href="001-product-design.html">001 架构设计</a>、<a href="024-component-tree.html">024 组件树</a>、<a href="023-render-screenshot-tests.html">023 截图测试</a>、<a href="026-cache-and-persistence-design.html">026 缓存设计</a></div>
+<h1>033 - 架构与测试方法审计报告</h1>
+
+<h2>0. 结论摘要</h2>
+<table>
+<tr><th style="width:34%">审计问题</th><th>结论</th></tr>
+<tr><td><b>Q1：架构是否还需要优化？</b></td><td><span class="badge ok">整体健康，有局部优化空间</span> 设计上是「单向数据流 + 接口隔离 + 依赖注入」，不是 MVP，代码里无 Presenter 残留；gotd/td 被严格隔离在 telegram/domain/app/cache 层，view/tui 零依赖。优化点集中在：app.App 状态字段过散、<code>tg.*</code> 类型渗入 app 内部状态、<code>view.State</code> 全量推送、EventHandler 大接口、telegram 包 RPC 层不可测。</td></tr>
+<tr><td><b>Q2：td 库是否已 mock、测试是否充分？</b></td><td><span class="badge warn">接口层已 mock，RPC 层未 mock</span> <code>telegram.Client</code> 接口已有完整内存 mock（testutil），app 层 30 个测试走 mock 全链路，UI 有 mock 驱动的 flow 测试与截图。但 telegram 包内部直接持有 <code>*td.Client</code> 具体类型，Dialogs/History/SendText/updates 分发等联网路径没有 invoker 级 mock，只能靠真实账号实测，是最大的测试缺口。</td></tr>
+</table>
+
+<h2>1. 架构现状（证据）</h2>
+<h3>1.1 分层与依赖边界 — 健康</h3>
+<pre><code>cmd/whitesail, cmd/whitesail-tui, cmd/tui-shot
+  └─ internal/app        控制器：实现 view.EventHandler，组装 view.State（生产代码 2416 行）
+       ├─ internal/telegram  gotd/td 封装，对外暴露 Client 接口（生产代码 1478 行）
+       ├─ internal/domain    基于 tg.* 的纯函数（604 行）
+       ├─ internal/store     SQLite 持久化接口（400 行）
+       ├─ internal/cache     可丢弃缓存接口，TL 二进制原样存（1040 行）
+       └─ internal/view      中立契约：State / Renderer / EventHandler（538 行，单文件）
+            ├─ internal/ui（mygo GUI，生产代码 4712 行，components 子包 3043 行）
+            └─ internal/tui（Bubble Tea，2286 行）
+</code></pre>
+<ul>
+<li><b>gotd 依赖隔离</b>：<code>grep gotd/td</code> 实测 — view / tui <b>0 处</b>；ui 生产代码 <b>0 处</b>（仅 <code>*_test.go</code> 用 tg 构造合成数据）；domain / app / telegram / cache 允许依赖（domain/settings.go 注释明确定义了这条边界规则）。</li>
+<li><b>依赖注入</b>：<code>app.Deps{Store, Cache, DataDir, NewClient ClientFactory}</code>，测试可注入假客户端；<code>BindRenderer</code> 注入视图，app 不依赖任何 GUI/TUI 框架（AC-14）。</li>
+<li><b>接口齐备</b>：<code>telegram.Client</code>（13 个方法）+ <code>AuthFlow</code>；<code>store.Store</code>（5 个方法）；<code>cache.Store</code>（13 个方法）；<code>view.Renderer</code> + <code>view.EventHandler</code>（33 个方法，另有 Callbacks 函数适配器）。</li>
+<li><b>单向数据流</b>：001 §4 设计即「状态纯函数渲染」，事件 → app 处理 → SetState 推快照，与 MVP 无关；代码中无 MVP/Presenter 命名残留。</li>
+<li><b>渲染组件化</b>：任务 A（019）后 ui 渲染为纯函数组件树（docs/024），TUI 与 GUI 共用 view.State。</li>
+</ul>
+
+<h3>1.2 优化点（按建议优先级）</h3>
+<table>
+<tr><th style="width:6%">编号</th><th style="width:22%">优化点</th><th>证据</th><th style="width:12%">优先级</th></tr>
+<tr><td>A1</td><td><b>app.App 状态过散</b>：一个结构体平铺十几个 map/字段（allChats / lastMessages / history / hasMore / hasMoreNewer / avatars / users / pending / pinnedAtRead / search / filter），chats.go 单文件 804 行</td><td>internal/app/app.go:57-94；按会话聚合成 chatState 子结构或独立 chatStore 类型，app 只持有索引</td><td>P1</td></tr>
+<tr><td>A2</td><td><b>tg.* 类型渗入 app 内部状态</b>：App 直接持有 <code>map[int64]*tg.Message</code> 等，convert 层虽映射到 view，但内部仍是原始类型</td><td>有意的边界（ui/view 不泄漏），但可让 domain 定义自有轻量 Message 类型，app 内部不再碰 tg，只在 telegram 边界转换一次</td><td>P2</td></tr>
+<tr><td>A3</td><td><b>view.State 全量快照推送</b>：每次 SetState 推完整 State（全部会话 + 全部消息行），大列表/长会话有复制与重渲染开销</td><td>view.Renderer 只有 SetState；可改为不可变共享结构 + 脏标记，或增量事件（如只推变化的 chat 行）</td><td>P2</td></tr>
+<tr><td>A4</td><td><b>EventHandler 大接口持续膨胀</b>：33 个方法，登录/聊天/代理/设置混在一个接口里</td><td>view.go:301-339；可按域拆成 AuthEvents / ChatEvents / ProxyEvents / SettingsEvents 几个小接口，App 分别嵌入实现</td><td>P2</td></tr>
+<tr><td>A5</td><td><b>telegram 包 RPC 层耦合具体 *td.Client</b>：client.raw 是具体类型，无法注入 invoker mock（详见 §2 缺口 T1）</td><td>internal/telegram/client.go:130-140；把 raw 抽成最小 RPC 接口（Invoke(ctx, input)）即可用 gotd 的 tdtest 或自写 invoker mock</td><td>P1（解锁测试）</td></tr>
+<tr><td>A6</td><td><b>view.go 单文件 538 行</b>：State 字段平铺，登录/代理/设置子状态可分子结构</td><td>internal/view/view.go；拆 LoginState / ProxyState 等，降低新功能接线成本</td><td>P3</td></tr>
+<tr><td>A7</td><td><b>ui 组装层仍偏大</b>：mainwindow.go 581 行、settings.go 485 行（App 持有布局组装逻辑）</td><td>组件化已完成（components/），下一步可把「屏级组装」也下沉成 Screen 组件，App 只做事件路由</td><td>P3</td></tr>
+</table>
+
+<h2>2. 测试方法审计</h2>
+<h3>2.1 已有的 mock 体系 — 较完整</h3>
+<ul>
+<li><b>testutil 统一 mock</b>（internal/testutil/mock.go，481 行）：<code>telegram.Client</code> 内存实现（可配置返回值、HistoryFn/SendTextFn 钩子、<code>Emit</code> 模拟服务端推送）、<code>AuthFlow</code>、<code>store.Store</code>、<code>cache.Store</code>、Renderer spy；编译期断言 <code>_ telegram.Client = (*Client)(nil)</code> 等保证 mock 不漂移；另有合成数据 helper（Msg/User/Dialog/PhotoMsg…），全部合成数据。</li>
+<li><b>appkit 工厂</b>（internal/testutil/appkit）：用 mock 依赖创建<b>真实 app.App</b> + spy renderer，让数据走完整 app 投影链路；DataDir 落在项目内 TMP/。</li>
+<li><b>分层测试数量</b>（<code>func Test</code> 计数，2026-12-07 实测）：app 30（含登录/乐观发送/更新推送/头像管道/已读位置等集成测试）、telegram 28（media 解析 17 + proxy 9 + code delivery 2，均纯函数）、ui 121（含 mock_flow 3 个端到端 + gui_shot 渲染测试）、ui/components 78、tui 34、store 6（真 SQLite，TMP 数据目录）、cache 6（真文件 + TL 二进制往返）、domain 8、appkit 1。合计约 <b>304 个测试函数</b>，CI gofmt/vet/test 全绿。</li>
+<li><b>渲染回归</b>：gui_shot 24+ case 像素对比、tui-shot 13 case，均合成数据（docs/023）。</li>
+</ul>
+
+<h3>2.2 缺口与建议</h3>
+<table>
+<tr><th style="width:6%">编号</th><th style="width:26%">缺口</th><th>说明与建议</th><th style="width:12%">优先级</th></tr>
+<tr><td>T1</td><td><b>td RPC 层没有 mock</b></td><td>telegram 包的 Dialogs / History(Before/After/Around) / SendText / Self / Avatar / Peers 直接调用 <code>raw *td.Client</code> 的 API，updates.go 的 Update 分发也没有单测。建议把 raw 抽成 <code>Invoke(ctx, input, output) error</code> 最小接口，测试用自写 invoker（按 method 路由返回合成 tg 响应）或 gotd 自带的 tdtest，可离线覆盖会话组装、历史分页、updates 分发、peer 缓存等逻辑。这是「对 td 库做 mock」目前缺的一层——现有 mock 停在 telegram.Client 接口之上，td 库本身没被 mock。</td><td>P1</td></tr>
+<tr><td>T2</td><td><b>组件级测试多直接拼 view 数据</b></td><td>components/*_test.go 大多手工构造 view.MessageRow 再渲染（合理的单元粒度），但 testutil 约定「应走真实 app 投影链路」只在 mock_flow/gui_shot 层落地（3 个 flow）。建议按功能域补充 mock_flow 级测试（如媒体消息端到端、群聊发送者解析端到端），让「td 数据 → app 投影 → view.State → 渲染」整条链路有更多覆盖。</td><td>P2</td></tr>
+<tr><td>T3</td><td><b>无覆盖率门禁</b></td><td>CI 只跑 <code>go test ./...</code>，没有 <code>-coverprofile</code> 与阈值断言。建议先加 <code>go test -cover ./...</code> 输出覆盖率总览，再对 app/telegram 设门槛（如 60%），避免回退。</td><td>P2</td></tr>
+<tr><td>T4</td><td><b>缺少 property/fuzz 测试</b></td><td>消息解析（mediaFromTG 各分支）、换行（wrapText）、脱敏（maskPhone/sanitizeAddr）、TL 二进制缓存往返等适合 <code>testing/quick</code> 或 Go fuzz。尤其 media 解析分支多、易回归（今天刚修过 FixedWidth 就是一例）。</td><td>P3</td></tr>
+<tr><td>T5</td><td><b>代理连通性测试依赖本地 listener</b></td><td>proxy_test 的 HTTP CONNECT 测试起本地 listener，OK；但 TestThroughProxy 只做错误分类（不写真实出网），可接受。真实账号实测按 AGENTS.md 由用户手动做，代理不碰真实会话——保持。</td><td>—</td></tr>
+</table>
+
+<div class="note"><b>铁律保持</b>：所有 mock/夹具均为合成数据，绝不读取真实 Telegram 会话与消息；日志与断言不含凭据、完整手机号、代理密码（store 测试 TestLogsDoNotLeakCredentials 与 proxy 测试 TestProxyPasswordNotLogged 已有断言保驾）。</div>
+
+<h2>3. 建议路线图</h2>
+<ol>
+<li><b>先做 A5 + T1</b>（telegram 包 RPC 接口化 + invoker mock）：解锁联网路径的离线测试，收益最大，改动局限在 telegram 包内部。</li>
+<li><b>再做 A1</b>（app 状态聚合）：chats.go 804 行拆 chatStore，降低后续功能出错率。</li>
+<li><b>然后 T3</b>（覆盖率门禁）防止回退；A3/A4 视性能与接线成本安排；T2 补 flow 测试；T4 加 fuzz。</li>
+</ol>
+
+<h2>4. 审计方法与证据索引</h2>
+<ul>
+<li>依赖边界：各包 <code>grep gotd/td</code>（view/tui 0 处；ui 仅测试文件）。</li>
+<li>接口清单：telegram/client.go:27-65、store/store.go:62-72、cache/cache.go:16-43、view/view.go:301-339。</li>
+<li>规模：python 按包统计生产代码行数（app 2416 / ui 4712 / components 3043 / tui 2286 / telegram 1478 / view 538）。</li>
+<li>测试数：各包 <code>grep "^func Test"</code>（app 30 / telegram 28 / ui 121 / components 78 / tui 34 / store 6 / cache 6 / domain 8 / appkit 1）。</li>
+<li>验证：2026-12-07 本地 <code>go build ./... && go vet ./... && GOGC=25 go test ./...</code> 全绿（含今日修复的 TestMediaBubbleFixedWidth，见 commit 4f3c033）。</li>
+</ul>
+
+<footer>White Sail · 033 架构与测试审计 · 2026-12-07 · 审计人：AI 代理（应用户要求）</footer>
+</body>
+</html>
