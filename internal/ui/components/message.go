@@ -79,6 +79,7 @@ func MessageItem(c *ui.Context, p MessageItemProps) {
 
 // MessageAvatar 显示消息头像。
 // 自己的消息用自己头像；对方消息用发送者头像（群聊里是发言成员，不是群头像）。
+// 已注销用户绘制空白头像；频道消息通过 FindChat 回退到会话（频道）头像占位。
 // app 已把发送者昵称、首字、颜色、头像路径投影到 MessageRow，这里只渲染。
 func MessageAvatar(c *ui.Context, p MessageItemProps) {
 	msg := p.Msg
@@ -92,17 +93,25 @@ func MessageAvatar(c *ui.Context, p MessageItemProps) {
 		})
 		return
 	}
+	// 已注销/不存在的用户：绘制空白头像，不显示首字。
+	if msg.SenderDeleted {
+		Avatar(c, AvatarProps{
+			Initial: "",
+			Color:   avatarColor(msg.SenderColor),
+			Size:    34,
+			Source:  nil,
+			Label:   "头像：已注销用户",
+		})
+		return
+	}
 	initial := msg.SenderInitial
 	if initial == "" {
-		// 兼容旧 view 数据：回退到会话头像占位。
+		// 兼容旧 view 数据：回退到会话头像占位（频道消息用频道头像）。
 		if p.FindChat != nil {
 			if chat := p.FindChat(msg.ChatID); chat != nil {
 				initial = chat.Initial
 			}
 		}
-	}
-	if initial == "" {
-		initial = "?"
 	}
 	Avatar(c, AvatarProps{
 		Initial: initial,

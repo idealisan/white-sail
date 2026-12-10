@@ -186,6 +186,8 @@ type MessageRow struct {
 	// SenderInitial / SenderColor 是发送者头像占位（昵称首字 + 确定性颜色）。
 	SenderInitial string
 	SenderColor   uint32
+	// SenderDeleted 为 true 时表示发送者已注销/不存在，渲染层应绘制空白头像。
+	SenderDeleted bool
 	Text          string // 纯文本；媒体消息的 caption 也放这里
 	AvatarPath    string // 本地头像文件（发送者/自己）；为空时回退首字母占位
 	TimeLabel     string

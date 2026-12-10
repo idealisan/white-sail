@@ -155,3 +155,44 @@ func TestGroupMessageShowsSenderAvatar(t *testing.T) {
 		t.Fatalf("群聊消息应显示发送者头像首字，实际文本: %v", tester.Texts())
 	}
 }
+
+// TestMessageAvatarDeletedUser 已注销用户应绘制空白头像，不显示“我”或“？”占位。
+func TestMessageAvatarDeletedUser(t *testing.T) {
+	msg := view.MessageRow{
+		ID: 1, ChatID: 7, SenderID: 9,
+		SenderName: "", SenderInitial: "", SenderColor: 0,
+		SenderDeleted: true,
+		Text:          "", TimeLabel: "",
+	}
+	tester := renderComponent(func(c *ui.Context) {
+		MessageAvatar(c, MessageItemProps{Msg: msg})
+	}, false)
+	if tester.HasText("?") {
+		t.Fatalf("已注销用户头像不应显示 ? 占位，实际文本: %v", tester.Texts())
+	}
+	if tester.HasText("我") {
+		t.Fatalf("已注销用户头像不应显示 我，实际文本: %v", tester.Texts())
+	}
+}
+
+// TestMessageAvatarChannelViaFindChat 频道消息通过 FindChat 回退到频道头像首字。
+func TestMessageAvatarChannelViaFindChat(t *testing.T) {
+	msg := view.MessageRow{
+		ID: 1, ChatID: 7, SenderID: 0,
+		SenderName: "", SenderInitial: "", SenderColor: 0,
+		SenderDeleted: false,
+		Text:          "", TimeLabel: "",
+	}
+	findChat := func(chatID int64) *view.ChatRow {
+		if chatID == 7 {
+			return &view.ChatRow{ID: 7, Title: "频道", Initial: "频", AvatarColor: 0x4A90D9}
+		}
+		return nil
+	}
+	tester := renderComponent(func(c *ui.Context) {
+		MessageAvatar(c, MessageItemProps{Msg: msg, FindChat: findChat})
+	}, false)
+	if !tester.HasText("频") {
+		t.Fatalf("频道消息应显示频道首字，实际文本: %v", tester.Texts())
+	}
+}

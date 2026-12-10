@@ -265,28 +265,35 @@ func (a *App) messageRows(msgs []*domain.Message, statuses map[int]view.MessageS
 		if m == nil {
 			continue
 		}
-		name := "我"
+		name := ""
 		avatarPath := a.avatarPathFor(m.ChatID)
-		senderInitial := "我"
-		senderColor := domain.AvatarColor("我", 0)
+		senderInitial := ""
+		senderColor := uint32(0)
+		senderDeleted := false
 		if m.Out {
+			name = "我"
 			avatarPath = a.selfAvatarPath()
+			senderInitial = "我"
+			senderColor = domain.AvatarColor("我", 0)
 		} else {
 			sender := m.SenderName(a.users)
 			if sender != "" {
 				name = sender
-			}
-			senderID := m.SenderID
-			// 发送者头像优先用用户缓存；没有时用首字占位。
-			if senderID > 0 {
-				if p := a.avatarPathFor(senderID); p != "" {
-					avatarPath = p
-				} else {
-					avatarPath = ""
+				senderInitial = firstRune(name)
+				senderColor = domain.AvatarColor(name, m.SenderID)
+			} else {
+				// 发送者名称为空：频道消息或已注销用户。
+				// 不默认用“我”，避免把频道/已注销用户的头像错成自己的头像。
+				name = ""
+				senderInitial = ""
+				senderColor = 0
+				// senderID > 0 且用户不在缓存中，判定为已注销用户；
+				// senderID == 0 通常为频道消息，头像路径保留会话头像（avatarPathFor(ChatID)）。
+				if m.SenderID > 0 {
+					senderDeleted = true
 				}
+				// 不再用 sender 的头像路径覆盖 avatarPath，保留会话头像路径。
 			}
-			senderInitial = firstRune(name)
-			senderColor = domain.AvatarColor(name, senderID)
 		}
 		status := view.MessageSent
 		if s, ok := statuses[m.ID]; ok {
@@ -304,6 +311,7 @@ func (a *App) messageRows(msgs []*domain.Message, statuses map[int]view.MessageS
 			SenderName:    name,
 			SenderInitial: senderInitial,
 			SenderColor:   senderColor,
+			SenderDeleted: senderDeleted,
 			Text:          m.Text,
 			AvatarPath:    avatarPath,
 			TimeLabel:     m.TimeLabel(time.Local),

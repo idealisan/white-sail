@@ -113,3 +113,55 @@ func TestMessageRowsSenderName(t *testing.T) {
 		t.Fatalf("群聊发送者应为真实用户名，实际 %q", rows[0].SenderName)
 	}
 }
+
+// TestMessageRowsDeletedUser 已注销用户：SenderName 为空、SenderDeleted 为 true，
+// 不得默认成“我”。
+func TestMessageRowsDeletedUser(t *testing.T) {
+	a := newTestRowsApp()
+	// SenderID 9 不在 users 中，模拟已注销用户。
+	rows := a.messageRows([]*domain.Message{
+		{ID: 1, ChatID: 7, SenderID: 9, Text: "hi", Date: 1700000000, Kind: domain.KindText},
+	}, nil)
+	if len(rows) != 1 {
+		t.Fatalf("rows=%d", len(rows))
+	}
+	r := rows[0]
+	if r.SenderName != "" {
+		t.Fatalf("已注销用户 SenderName 应为空，实际 %q", r.SenderName)
+	}
+	if !r.SenderDeleted {
+		t.Fatalf("已注销用户 SenderDeleted 应为 true")
+	}
+	if r.SenderInitial != "" {
+		t.Fatalf("已注销用户 SenderInitial 应为空，实际 %q", r.SenderInitial)
+	}
+	if r.SenderColor != 0 {
+		t.Fatalf("已注销用户 SenderColor 应为 0，实际 %d", r.SenderColor)
+	}
+}
+
+// TestMessageRowsChannel 频道消息：SenderID 为 0，SenderName 为空，
+// SenderDeleted 为 false，AvatarPath 保留会话头像路径。
+func TestMessageRowsChannel(t *testing.T) {
+	a := newTestRowsApp()
+	a.avatars[7] = "/avatars/channel-7.jpg"
+	rows := a.messageRows([]*domain.Message{
+		{ID: 1, ChatID: 7, SenderID: 0, Text: "channel post", Date: 1700000000, Kind: domain.KindText},
+	}, nil)
+	if len(rows) != 1 {
+		t.Fatalf("rows=%d", len(rows))
+	}
+	r := rows[0]
+	if r.SenderName != "" {
+		t.Fatalf("频道消息 SenderName 应为空，实际 %q", r.SenderName)
+	}
+	if r.SenderDeleted {
+		t.Fatalf("频道消息 SenderDeleted 应为 false")
+	}
+	if r.SenderInitial != "" {
+		t.Fatalf("频道消息 SenderInitial 应为空，实际 %q", r.SenderInitial)
+	}
+	if r.AvatarPath != "/avatars/channel-7.jpg" {
+		t.Fatalf("频道消息 AvatarPath 应保留会话头像路径，实际 %q", r.AvatarPath)
+	}
+}

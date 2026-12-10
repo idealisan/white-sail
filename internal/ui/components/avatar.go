@@ -28,9 +28,11 @@ func Avatar(c *ui.Context, p AvatarProps) {
 		})
 		return
 	}
-	box.Children(func() {
-		ui.Text(c, p.Initial).FontSize(avatarFontSize(p.Size)).FontWeight(600).TextColor(avatarWhite)
-	})
+	if p.Initial != "" {
+		box.Children(func() {
+			ui.Text(c, p.Initial).FontSize(avatarFontSize(p.Size)).FontWeight(600).TextColor(avatarWhite)
+		})
+	}
 }
 
 // avatarFontSize 按头像边长取首字字号：现有各调用点（40→16、38→15、34→13、
