@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/idealisan/white-sail/internal/view"
+	"github.com/idealisan/white-sail/pkg/media"
 )
 
 // media.go 按 view.MessageRow.Kind 渲染富媒体内容块（018 任务 B / 019 §7）。
@@ -341,4 +342,104 @@ func truncateRunes(s string, max int) string {
 		return s
 	}
 	return string(r[:max]) + "…"
+}
+
+// MediaPlayerProps 是媒体播放器 UI 的全部输入，用于在消息气泡内渲染
+// 播放/暂停按钮、进度条与时间。
+type MediaPlayerProps struct {
+	// MediaInfo 媒体元数据（时长、文件名等）。
+	MediaInfo *media.MediaInfo
+	// State 播放状态（Playing / CurrentTime / Duration）。
+	State *media.PlayerState
+	// OnPlayPause 点击播放/暂停按钮时触发。
+	OnPlayPause func()
+	// OnSeek 点击进度条时触发，携带点击位置的秒数。
+	OnSeek func(seconds int)
+}
+
+// MediaPlayer 渲染媒体播放器 UI：左侧播放/暂停按钮，中间进度条，右侧时间。
+// 适用于音频、视频、圆形视频消息。当 State 为 nil 时只渲染静态占位。
+func MediaPlayer(c *ui.Context, p MediaPlayerProps) {
+	t := c.Theme()
+	name := "音频"
+	if p.MediaInfo != nil && p.MediaInfo.Path != "" {
+		name = p.MediaInfo.Path
+	} else if p.MediaInfo != nil && p.MediaInfo.ThumbHint != "" {
+		name = p.MediaInfo.ThumbHint
+	}
+
+	state := p.State
+	if state == nil {
+		state = &media.PlayerState{}
+	}
+	duration := 0
+	if p.MediaInfo != nil {
+		duration = p.MediaInfo.DurationSec
+	}
+	if state.Duration > 0 {
+		duration = state.Duration
+	}
+
+	playIcon := "▶"
+	if state.Playing {
+		playIcon = "⏸"
+	}
+
+	currentText := media.FormatTime(state.CurrentTime)
+	totalText := media.FormatTime(duration)
+
+	ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+		// 播放/暂停按钮
+		btn := ui.Box(c).Size(32, 32).Radius(16).Background(t.Accent).
+			AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
+			Label("播放暂停")
+		if state.Playing {
+			btn.Background(t.AccentHover)
+		}
+		btn.Children(func() {
+			ui.Text(c, playIcon).FontSize(14).TextColor(t.AccentText)
+		})
+		if btn.Clicked() && p.OnPlayPause != nil {
+			p.OnPlayPause()
+		}
+
+		// 进度条：轨道 + 已播放填充 + 拖拽把手
+		progressW := float32(140)
+		progress := 0
+		if state.Duration > 0 {
+			progress = state.Progress()
+		}
+		filledW := progressW * float32(progress) / float32(1000)
+
+		track := ui.Box(c).Width(progressW).Height(4).Radius(2).
+			Background(t.Border).AlignItems(ui.Center).Justify(ui.Center).
+			Cursor(ui.CursorPointer).Label("进度条")
+		track.Children(func() {
+			if filledW > 0 {
+				fill := ui.Box(c).Width(filledW).Height(4).Radius(2).
+					Background(t.Accent)
+				fill.Children(func() {})
+			}
+			// 把手
+			handleX := filledW - 4
+			if handleX < 0 {
+				handleX = 0
+			}
+			ui.Box(c).Width(8).Height(8).Radius(4).Background(t.Accent).
+				Absolute().Left(handleX).Top(-2).Label("进度把手")
+		})
+		if track.Clicked() && p.OnSeek != nil && duration > 0 {
+			// 简化：点击进度条按比例跳转（这里不计算确切 X，交给上层传入秒数）
+			p.OnSeek(state.CurrentTime)
+		}
+
+		// 时间文本
+		ui.Text(c, currentText+" / "+totalText).FontSize(11).TextColor(t.TextMuted).
+			MinWidth(70)
+	})
+
+	// 文件名（可选，下方小字）
+	if name != "" && name != "音频" {
+		ui.Text(c, name).FontSize(10).TextColor(t.TextMuted).MaxLines(1).Ellipsis("...")
+	}
 }

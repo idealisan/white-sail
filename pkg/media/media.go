@@ -180,6 +180,45 @@ func ThumbFileName(mediaPath string) string {
 	return base + ".thumb.jpg"
 }
 
+// PlayerState 是媒体播放器的播放状态，供 UI 渲染层使用。
+type PlayerState struct {
+	// Playing 是否正在播放。
+	Playing bool
+	// CurrentTime 当前播放位置（秒）。
+	CurrentTime int
+	// Duration 总时长（秒），未知时为 0。
+	Duration int
+}
+
+// FormatTime 把秒数格式化为 m:ss（超过 1 小时为 h:mm:ss）。
+func FormatTime(sec int) string {
+	if sec < 0 {
+		sec = 0
+	}
+	h := sec / 3600
+	m := (sec % 3600) / 60
+	s := sec % 60
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
+	}
+	return fmt.Sprintf("%d:%02d", m, s)
+}
+
+// Progress 把当前播放位置换算为 0~1000 的千分比进度。
+func (ps *PlayerState) Progress() int {
+	if ps.Duration <= 0 {
+		return 0
+	}
+	p := ps.CurrentTime * 1000 / ps.Duration
+	if p > 1000 {
+		p = 1000
+	}
+	if p < 0 {
+		p = 0
+	}
+	return p
+}
+
 // CheckFile 检查媒体文件是否存在并可读。
 func CheckFile(path string) error {
 	if path == "" {

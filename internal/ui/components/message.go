@@ -25,6 +25,8 @@ type MessageItemProps struct {
 	// 圆形视频（KindVideoNote）在 message block 内播放；普通视频（KindVideo）
 	// 在单独窗口播放。
 	OnMediaPlay func(info *media.MediaInfo)
+	// MediaState 媒体播放状态；非 nil 时在气泡内渲染播放器 UI（播放/暂停、进度条、时间）。
+	MediaState *media.PlayerState
 }
 
 // MessageItem 渲染整条消息：一个长方形区域 = 头像 + Bubble（真气泡）+ 外置时间。
@@ -78,6 +80,22 @@ func MessageItem(c *ui.Context, p MessageItemProps) {
 						Kind: msg.Kind, Media: msg.Media,
 						Caption: msg.Text, CaptionColor: captionColor,
 					})
+					// 有播放状态时，在媒体占位下方渲染播放器 UI。
+					if p.MediaState != nil {
+						MediaPlayer(c, MediaPlayerProps{
+							MediaInfo: mediaInfo,
+							State:     p.MediaState,
+							OnPlayPause: func() {
+								if p.OnMediaPlay != nil {
+									p.OnMediaPlay(mediaInfo)
+								}
+							},
+							OnSeek: func(seconds int) {
+								// 拖拽进度由上层处理，当前仅占位。
+								_ = seconds
+							},
+						})
+					}
 				},
 				OnClick: func() {
 					if p.OnMediaPlay != nil {

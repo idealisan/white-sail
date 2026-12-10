@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/idealisan/white-sail/internal/view"
+	"github.com/idealisan/white-sail/pkg/media"
 )
 
 // media_test.go 富媒体消息（018-B / 019 §7）组件级回归测试：各 Kind 渲染后能数到
@@ -269,6 +270,98 @@ func TestURLDomain(t *testing.T) {
 	for in, want := range cases {
 		if got := urlDomain(in); got != want {
 			t.Fatalf("urlDomain(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestMediaPlayerRenders 播放器 UI 应渲染播放/暂停按钮、进度条与时间文本。
+func TestMediaPlayerRenders(t *testing.T) {
+	info := &media.MediaInfo{
+		Path:        "test.mp4",
+		DurationSec: 120,
+		ThumbHint:   "📷 640×360",
+	}
+
+	// 暂停态
+	tester := renderComponent(func(c *ui.Context) {
+		MediaPlayer(c, MediaPlayerProps{
+			MediaInfo:   info,
+			State:       &media.PlayerState{Playing: false, CurrentTime: 30, Duration: 120},
+			OnPlayPause: func() {},
+			OnSeek:      func(sec int) {},
+		})
+	}, false)
+	for _, want := range []string{"▶", "0:30 / 2:00"} {
+		if !tester.HasText(want) {
+			t.Fatalf("播放器应显示 %q，实际文本: %v", want, tester.Texts())
+		}
+	}
+
+	// 播放态
+	tester = renderComponent(func(c *ui.Context) {
+		MediaPlayer(c, MediaPlayerProps{
+			MediaInfo:   info,
+			State:       &media.PlayerState{Playing: true, CurrentTime: 60, Duration: 120},
+			OnPlayPause: func() {},
+			OnSeek:      func(sec int) {},
+		})
+	}, false)
+	if !tester.HasText("⏸") {
+		t.Fatalf("播放态应显示 ⏸，实际文本: %v", tester.Texts())
+	}
+	if !tester.HasText("1:00 / 2:00") {
+		t.Fatalf("播放器应显示 1:00 / 2:00，实际文本: %v", tester.Texts())
+	}
+}
+
+// TestMediaPlayerNoState State 为 nil 时不应崩溃，且显示默认时间。
+func TestMediaPlayerNoState(t *testing.T) {
+	tester := renderComponent(func(c *ui.Context) {
+		MediaPlayer(c, MediaPlayerProps{
+			MediaInfo:   &media.MediaInfo{Path: "test.mp4"},
+			State:       nil,
+			OnPlayPause: func() {},
+			OnSeek:      func(sec int) {},
+		})
+	}, false)
+	if !tester.HasText("▶") {
+		t.Fatalf("无状态时应显示 ▶，实际文本: %v", tester.Texts())
+	}
+}
+
+// TestPlayerStateProgress Progress 换算应正确。
+func TestPlayerStateProgress(t *testing.T) {
+	ps := &media.PlayerState{CurrentTime: 30, Duration: 120}
+	if got := ps.Progress(); got != 250 {
+		t.Fatalf("30/120 的进度应为 250，实际 %d", got)
+	}
+
+	ps = &media.PlayerState{CurrentTime: 0, Duration: 0}
+	if got := ps.Progress(); got != 0 {
+		t.Fatalf("时长为 0 时进度应为 0，实际 %d", got)
+	}
+
+	ps = &media.PlayerState{CurrentTime: 120, Duration: 120}
+	if got := ps.Progress(); got != 1000 {
+		t.Fatalf("播放完毕时进度应为 1000，实际 %d", got)
+	}
+}
+
+// TestFormatTime 时间格式化应正确。
+func TestFormatTime(t *testing.T) {
+	cases := []struct {
+		sec  int
+		want string
+	}{
+		{0, "0:00"},
+		{42, "0:42"},
+		{95, "1:35"},
+		{3661, "1:01:01"},
+		{3599, "59:59"},
+	}
+	for _, tc := range cases {
+		if got := media.FormatTime(tc.sec); got != tc.want {
+			t.Fatalf("FormatTime(%d) = %q, want %q", tc.sec, got, tc.want)
 		}
 	}
 }
