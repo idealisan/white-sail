@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/idealisan/white-sail/internal/view"
+	"github.com/idealisan/white-sail/pkg/media"
 )
 
 // MessageItemProps 是一条消息（列表项）的全部输入。
@@ -20,6 +21,10 @@ type MessageItemProps struct {
 	FindChat func(chatID int64) *view.ChatRow
 	// AvatarSource 是上层注入的本地头像加载器；nil 时回退首字母占位。
 	AvatarSource func(path string) ui.ImageSource
+	// OnMediaPlay 在媒体消息气泡被点击时触发，由上层使用 pkg.media 播放。
+	// 圆形视频（KindVideoNote）在 message block 内播放；普通视频（KindVideo）
+	// 在单独窗口播放。
+	OnMediaPlay func(info *media.MediaInfo)
 }
 
 // MessageItem 渲染整条消息：一个长方形区域 = 头像 + Bubble（真气泡）+ 外置时间。
@@ -48,6 +53,17 @@ func MessageItem(c *ui.Context, p MessageItemProps) {
 			if msg.Outgoing {
 				captionColor = t.AccentText
 			}
+			// 构造媒体信息，用于点击播放。本地文件路径由上层在 OnMediaPlay 中
+			// 填入（媒体下载/缓存是后续任务，当前 view 层尚未提供本地路径）。
+			mediaInfo := &media.MediaInfo{
+				Kind:        media.ExtToKind(string(msg.Kind)),
+				MimeType:    msg.Media.MimeType,
+				SizeBytes:   msg.Media.SizeBytes,
+				DurationSec: int(msg.Media.DurationSec),
+				Width:       int(msg.Media.Width),
+				Height:      int(msg.Media.Height),
+				ThumbHint:   msg.Media.ThumbHint,
+			}
 			Bubble(c, BubbleProps{
 				Outgoing: msg.Outgoing,
 				Status:   msg.Status,
@@ -62,6 +78,11 @@ func MessageItem(c *ui.Context, p MessageItemProps) {
 						Kind: msg.Kind, Media: msg.Media,
 						Caption: msg.Text, CaptionColor: captionColor,
 					})
+				},
+				OnClick: func() {
+					if p.OnMediaPlay != nil {
+						p.OnMediaPlay(mediaInfo)
+					}
 				},
 			})
 		} else {

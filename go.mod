@@ -8,6 +8,7 @@ require (
 	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/egoist/mygo v0.9.0
 	github.com/gotd/td v0.167.1
+	github.com/muesli/termenv v0.16.0
 	golang.org/x/net v0.61.0
 	modernc.org/sqlite v1.64.0
 )
@@ -41,6 +42,7 @@ require (
 	github.com/gotd/ige v0.3.0 // indirect
 	github.com/gotd/log v0.1.0 // indirect
 	github.com/gotd/neo v0.1.5 // indirect
+	github.com/idealisan/white-sail/pkg/media v0.0.0-00010101000000-000000000000 // indirect
 	github.com/klauspost/compress v1.19.2 // indirect
 	github.com/lucasb-eyer/go-colorful v1.3.0 // indirect
 	github.com/mattn/go-colorable v0.1.15 // indirect
@@ -49,7 +51,6 @@ require (
 	github.com/mattn/go-runewidth v0.0.19 // indirect
 	github.com/muesli/ansi v0.0.0-20230316100256-276c6243b2f6 // indirect
 	github.com/muesli/cancelreader v0.2.2 // indirect
-	github.com/muesli/termenv v0.16.0 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/ogen-go/ogen v1.23.0 // indirect
 	github.com/refraction-networking/utls v1.8.2 // indirect
@@ -69,7 +70,7 @@ require (
 	golang.org/x/image v0.46.0 // indirect
 	golang.org/x/mod v0.42.0 // indirect
 	golang.org/x/sync v0.24.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
 	golang.org/x/tools v0.52.0 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
@@ -82,3 +83,6 @@ require (
 // mygo 仓库在 github.com/idealisan/mygo，但其 go.mod 声明的 module path 是
 // github.com/egoist/mygo。反向 replace 可让包内 import 与 internal 包路径保持一致。
 replace github.com/egoist/mygo => github.com/idealisan/mygo v0.9.0
+
+// 媒体模块为独立 module，通过 replace 引用，便于主项目集成纯 Go / purego 媒体支持。
+replace github.com/idealisan/white-sail/pkg/media => ./pkg/media

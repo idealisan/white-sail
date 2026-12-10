@@ -26,11 +26,15 @@ func Bubble(c *ui.Context, p BubbleProps) {
 	}
 
 	padR := bubblePadR(p.Outgoing)
-	bubble := ui.Column(c).Padding(9, padR, 9, 14).Radius(10)
+	bubble := ui.Box(c).Padding(9, padR, 9, 14).Radius(10).
+		AlignItems(ui.Start).Justify(ui.Start)
 	if p.FixedWidth > 0 {
 		bubble.Width(p.FixedWidth)
 	} else {
 		bubble.MaxWidthPercent(100).Shrink(1)
+	}
+	if p.OnClick != nil {
+		bubble.Cursor(ui.CursorPointer)
 	}
 	bubble.Draw(func(painter *ui.Painter, r ui.Rect) {
 		shape := BubbleShape(r, 10, p.Outgoing)
@@ -45,6 +49,9 @@ func Bubble(c *ui.Context, p BubbleProps) {
 		}
 		StatusTicks(c, StatusTicksProps{Outgoing: p.Outgoing, Status: p.Status, Dark: t.Dark})
 	})
+	if p.OnClick != nil && bubble.Clicked() {
+		p.OnClick()
+	}
 }
 
 // bubblePadR 是气泡右 padding：outgoing 34（给内部右下角的状态勾留出空间），

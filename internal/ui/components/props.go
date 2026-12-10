@@ -54,4 +54,6 @@ type BubbleProps struct {
 	// 自动包裹（018-B 富媒体卡片气泡用）；零值保持现有「短消息包裹、长消息
 	// 吃满剩余宽度」的行为（见 Bubble 注释）。
 	FixedWidth float32
+	// OnClick 为非 nil 时，气泡可点击，点击后触发（用于媒体消息播放）。
+	OnClick func()
 }
