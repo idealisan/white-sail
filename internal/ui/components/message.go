@@ -57,14 +57,28 @@ func MessageItem(c *ui.Context, p MessageItemProps) {
 			}
 			// 构造媒体信息，用于点击播放。本地文件路径由上层在 OnMediaPlay 中
 			// 填入（媒体下载/缓存是后续任务，当前 view 层尚未提供本地路径）。
+			// msg.Media 可能为 nil（如纯文本但 Kind 被设为媒体类型），需做空保护。
+			var mimeType string
+			var sizeBytes int64
+			var durationSec int
+			var width, height int
+			var thumbHint string
+			if msg.Media != nil {
+				mimeType = msg.Media.MimeType
+				sizeBytes = msg.Media.SizeBytes
+				durationSec = int(msg.Media.DurationSec)
+				width = int(msg.Media.Width)
+				height = int(msg.Media.Height)
+				thumbHint = msg.Media.ThumbHint
+			}
 			mediaInfo := &media.MediaInfo{
 				Kind:        media.ExtToKind(string(msg.Kind)),
-				MimeType:    msg.Media.MimeType,
-				SizeBytes:   msg.Media.SizeBytes,
-				DurationSec: int(msg.Media.DurationSec),
-				Width:       int(msg.Media.Width),
-				Height:      int(msg.Media.Height),
-				ThumbHint:   msg.Media.ThumbHint,
+				MimeType:    mimeType,
+				SizeBytes:   sizeBytes,
+				DurationSec: durationSec,
+				Width:       width,
+				Height:      height,
+				ThumbHint:   thumbHint,
 			}
 			Bubble(c, BubbleProps{
 				Outgoing: msg.Outgoing,
