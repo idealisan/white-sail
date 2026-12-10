@@ -16,6 +16,7 @@ package media
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -177,4 +178,23 @@ func DefaultThumbDir() (string, error) {
 func ThumbFileName(mediaPath string) string {
 	base := strings.TrimSuffix(filepath.Base(mediaPath), filepath.Ext(mediaPath))
 	return base + ".thumb.jpg"
+}
+
+// CheckFile 检查媒体文件是否存在并可读。
+func CheckFile(path string) error {
+	if path == "" {
+		return ErrFileNotFound
+	}
+	abs, err := EnsureAbsPath(path)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(abs)
+	if err != nil {
+		return ErrFileNotFound
+	}
+	if info.IsDir() {
+		return fmt.Errorf("%w: %s is a directory", ErrFileNotFound, abs)
+	}
+	return nil
 }

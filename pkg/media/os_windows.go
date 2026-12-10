@@ -133,13 +133,13 @@ func (p *winPlayer) init() error {
 	p.startupAddr = p.mfplat.NewProc("MFStartup").Addr()
 	p.shutdownAddr = p.mfplat.NewProc("MFShutdown").Addr()
 	// 初始化 COM（单线程住处）。
-	hr, _, _ := syscall.Syscall(p.coinitAddr, 2, 0, coinitApartmentThreaded, 0)
-	if hr != 0 {
+	hr, _, _ := syscall.Syscall(p.coinitAddr, 2, uintptr(0), uintptr(coinitApartmentThreaded), uintptr(0))
+	if hr != 0 && hr != 1 { // 1 = S_FALSE，表示 COM 已由本线程初始化过，非错误
 		return fmt.Errorf("CoInitializeEx failed: hr=0x%08X", hr)
 	}
 	// 启动 Media Foundation（轻量模式）。
-	hr, _, _ = syscall.Syscall(p.startupAddr, 2, 2, mfStartupLite, 0)
-	if hr != 0 {
+	hr, _, _ = syscall.Syscall(p.startupAddr, 2, uintptr(2), uintptr(mfStartupLite), uintptr(0))
+	if hr != 0 && hr != 1 {
 		return fmt.Errorf("MFStartup failed: hr=0x%08X", hr)
 	}
 	p.initialized = true
@@ -148,14 +148,14 @@ func (p *winPlayer) init() error {
 
 func (p *winPlayer) createEngine() (unsafe.Pointer, error) {
 	var ppv unsafe.Pointer
-	hr, _, _ := syscall.Syscall6(
-		p.cocreateAddr, 7,
+	hr, _, _ := syscall.SyscallN(
+		p.cocreateAddr,
 		uintptr(unsafe.Pointer(&CLSID_MFMediaEngine)),
-		0,
-		clsctxInprocServer,
+		uintptr(0),
+		uintptr(clsctxInprocServer),
 		uintptr(unsafe.Pointer(&IID_IMFMediaEngine)),
 		uintptr(unsafe.Pointer(&ppv)),
-		0,
+		uintptr(0),
 	)
 	if hr != 0 {
 		return nil, fmt.Errorf("CoCreateInstance IMFMediaEngine failed: hr=0x%08X", hr)
@@ -187,7 +187,7 @@ func (p *winPlayer) callVTable(unk unsafe.Pointer, index uintptr, args ...uintpt
 	case 3:
 		return syscall.Syscall(fnPtr, 3, callArgs[0], callArgs[1], callArgs[2])
 	default:
-		return syscall.Syscall(fnPtr, 1, callArgs[0], 0, 0)
+		return syscall.SyscallN(fnPtr, callArgs...)
 	}
 }
 
@@ -282,12 +282,12 @@ func newThumbnailerOS() (Thumbnailer, error) {
 	t.cocreateAddr = t.ole32.NewProc("CoCreateInstance").Addr()
 	t.startupAddr = t.mfplat.NewProc("MFStartup").Addr()
 	t.shutdownAddr = t.mfplat.NewProc("MFShutdown").Addr()
-	hr, _, _ := syscall.Syscall(t.coinitAddr, 2, 0, coinitApartmentThreaded, 0)
-	if hr != 0 {
+	hr, _, _ := syscall.Syscall(t.coinitAddr, 2, uintptr(0), uintptr(coinitApartmentThreaded), uintptr(0))
+	if hr != 0 && hr != 1 {
 		return nil, fmt.Errorf("CoInitializeEx failed: hr=0x%08X", hr)
 	}
-	hr, _, _ = syscall.Syscall(t.startupAddr, 2, 2, mfStartupLite, 0)
-	if hr != 0 {
+	hr, _, _ = syscall.Syscall(t.startupAddr, 2, uintptr(2), uintptr(mfStartupLite), uintptr(0))
+	if hr != 0 && hr != 1 {
 		return nil, fmt.Errorf("MFStartup failed: hr=0x%08X", hr)
 	}
 	t.initialized = true
